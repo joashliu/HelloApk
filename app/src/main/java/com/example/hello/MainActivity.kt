@@ -10839,6 +10839,8 @@ fun PivotContent(
     // 右邊「總計」統計欄；預設隱藏
     var showTotalColumn by rememberSaveable { mutableStateOf(false) }
     var scrollJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var scrollToken by remember { mutableIntStateOf(0) }
+    val listAlpha = remember { androidx.compose.animation.core.Animatable(1f) }
 
     val categoryHeaderIndex = remember(pivotUi.rows) {
         val map = LinkedHashMap<String, Int>()
@@ -10850,7 +10852,7 @@ fun PivotContent(
         map
     }
 
-    // 預先計好每行精準像素位置，滾動時唔使再靠 animateScrollToItem 估距離／瞬移
+    // 預先計好每行精準像素位置
     val rowLayoutMetrics = remember(pivotUi.rows, stickyHeightPx, rowHeightPx, grandTotalHeightPx) {
         val offsets = IntArray(pivotUi.rows.size + 1)
         var y = 0
@@ -10869,55 +10871,124 @@ fun PivotContent(
         val months = pivotUi.months
         val year = pivotUi.selectedYear
         scrollJob?.cancel()
+        val token = ++scrollToken
         scrollJob = scope.launch {
-            val vertical = launch {
-                val curIdx = listState.firstVisibleItemIndex.coerceIn(0, rowOffsetsPx.lastIndex)
-                val curY = rowOffsetsPx[curIdx] + listState.firstVisibleItemScrollOffset
-                val viewportH = listState.layoutInfo.viewportSize.height
-                val maxScrollY = if (viewportH > 0) {
-                    (totalContentHeightPx - viewportH).coerceAtLeast(0)
-                } else {
-                    totalContentHeightPx
-                }
-                val targetY = rowOffsetsPx[index].coerceIn(0, maxScrollY)
-                val delta = (targetY - curY).toFloat()
-                if (kotlin.math.abs(delta) > 1f) {
-                    val distanceDp = kotlin.math.abs(delta) / density.density
-                    val durationMs = (260f + distanceDp * 0.24f).roundToInt().coerceIn(280, 580)
-                    var prev = 0f
-                    listState.scroll {
-                        androidx.compose.animation.core.animate(
-                            initialValue = 0f,
-                            targetValue = delta,
-                            animationSpec = tween(
-                                durationMillis = durationMs,
-                                easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
+            try {
+                val vertical = launch {
+                    val curIdx = listState.firstVisibleItemIndex.coerceIn(0, rowOffsetsPx.lastIndex)
+                    val curY = rowOffsetsPx[curIdx] + listState.firstVisibleItemScrollOffset
+                    val viewportH = listState.layoutInfo.viewportSize.height
+                    val maxScrollY = if (viewportH > 0) {
+                        (totalContentHeightPx - viewportH).coerceAtLeast(0)
+                    } else {
+                        totalContentHeightPx
+                    }
+                    val targetY = rowOffsetsPx[index].coerceIn(0, maxScrollY)
+                    val totalDelta = targetY - curY
+                    if (kotlin.math.abs(totalDelta) <= 2) return@launch
+
+                    // 假滾動：遠過約 7 行就直接跳去目標隔離 5 行，只真滾最後嗰幾行
+                    val glidePx = rowHeightPx * 5
+                    val needJump = kotlin.math.abs(totalDelta) > (glidePx * 1.4f).roundToInt()
+
+                    if (needJump) {
+                        val jumpY = if (totalDelta > 0) {
+                            (targetY - glidePx).coerceAtLeast(curY)
+                        } else {
+                            (targetY + glidePx).coerceAtMost(maxScrollY)
+                        }
+                        var jumpIdx = 0
+                        for (i in rowOffsetsPx.indices) {
+                            if (rowOffsetsPx[i] <= jumpY) jumpIdx = i else break
+                        }
+                        val jumpOffset = (jumpY - rowOffsetsPx[jumpIdx]).coerceAtLeast(0)
+
+                        listAlpha.snapTo(0.2f)
+                        listState.scrollToItem(jumpIdx, jumpOffset)
+                        // 等 1 幀等目標附近幾行排版好，先開始滑入煞車，避免起手掉幀
+                        androidx.compose.runtime.withFrameNanos { }
+
+                        val landedIdx = listState.firstVisibleItemIndex.coerceIn(0, rowOffsetsPx.lastIndex)
+                        val landedY = rowOffsetsPx[landedIdx] + listState.firstVisibleItemScrollOffset
+                        val landedViewportH = listState.layoutInfo.viewportSize.height
+                        val landedMaxY = if (landedViewportH > 0) {
+                            (totalContentHeightPx - landedViewportH).coerceAtLeast(0)
+                        } else {
+                            totalContentHeightPx
+                        }
+                        val finalTargetY = rowOffsetsPx[index].coerceIn(0, landedMaxY)
+                        val glideDelta = (finalTargetY - landedY).toFloat()
+
+                        val fadeJob = launch {
+                            listAlpha.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
                             )
-                        ) { value, _ ->
-                            val step = value - prev
-                            prev = value
-                            scrollBy(step)
+                        }
+                        if (kotlin.math.abs(glideDelta) > 1f) {
+                            var prev = 0f
+                            listState.scroll {
+                                androidx.compose.animation.core.animate(
+                                    initialValue = 0f,
+                                    targetValue = glideDelta,
+                                    animationSpec = tween(
+                                        durationMillis = 320,
+                                        // 純減速煞車曲線：一出現就已經高速滑緊再順住停定
+                                        easing = androidx.compose.animation.core.CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+                                    )
+                                ) { value, _ ->
+                                    val step = value - prev
+                                    prev = value
+                                    scrollBy(step)
+                                }
+                            }
+                        }
+                        fadeJob.join()
+                    } else {
+                        val distanceDp = kotlin.math.abs(totalDelta) / density.density
+                        val durationMs = (200f + distanceDp * 0.45f).roundToInt().coerceIn(220, 340)
+                        var prev = 0f
+                        listState.scroll {
+                            androidx.compose.animation.core.animate(
+                                initialValue = 0f,
+                                targetValue = totalDelta.toFloat(),
+                                animationSpec = tween(
+                                    durationMillis = durationMs,
+                                    easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
+                                )
+                            ) { value, _ ->
+                                val step = value - prev
+                                prev = value
+                                scrollBy(step)
+                            }
                         }
                     }
                 }
-            }
-            val nowMeta = getTimestampMeta(System.currentTimeMillis())
-            if (year == nowMeta.year && months.isNotEmpty()) {
-                val monthKey = "$year-${pad2(nowMeta.month)}"
-                val monthIdx = months.indexOf(monthKey)
-                if (monthIdx >= 0) {
-                    val target = (monthIdx * colWidthPx).coerceIn(0, hState.maxValue)
-                    if (kotlin.math.abs(hState.value - target) > 2) {
-                        launch {
-                            hState.animateScrollTo(
-                                value = target,
-                                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
-                            )
+                val nowMeta = getTimestampMeta(System.currentTimeMillis())
+                if (year == nowMeta.year && months.isNotEmpty()) {
+                    val monthKey = "$year-${pad2(nowMeta.month)}"
+                    val monthIdx = months.indexOf(monthKey)
+                    if (monthIdx >= 0) {
+                        val target = (monthIdx * colWidthPx).coerceIn(0, hState.maxValue)
+                        if (kotlin.math.abs(hState.value - target) > 2) {
+                            launch {
+                                hState.animateScrollTo(
+                                    value = target,
+                                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+                                )
+                            }
                         }
                     }
                 }
+                vertical.join()
+            } finally {
+                // 就算中途俾手指掃斷或連撳另一粒 chip，都保證唔會卡喺半透明
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    if (scrollToken == token && listAlpha.value < 1f) {
+                        listAlpha.snapTo(1f)
+                    }
+                }
             }
-            vertical.join()
         }
     }
 
@@ -11101,7 +11172,12 @@ fun PivotContent(
                         }
                         HorizontalDivider(color = DIVIDER_COLOR, thickness = 0.5.dp)
 
-                        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = listAlpha.value }
+                        ) {
                             pivotUi.rows.forEach { row ->
                                 if (row.isCategory) {
                                     stickyHeader(key = "cat_${row.category}", contentType = "cat") {
