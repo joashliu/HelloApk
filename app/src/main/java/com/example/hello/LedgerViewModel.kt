@@ -142,6 +142,14 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     fun setCalendarMonthKey(v: String)          { _calendarMonthKey.value = v }
     fun setCalendarFilterCategory(v: String?)   { _calendarFilterCategory.value = v }
 
+    fun onCalendarPageEnter() {
+        val futureCutoff = System.currentTimeMillis() + 60_000L
+        val deleting = _deletingIds.value
+        val latestCategory = _records.value
+            .firstOrNull { it.timestamp <= futureCutoff && it.id !in deleting }
+            ?.category
+        _calendarFilterCategory.value = latestCategory
+    }
     private val _timeBucket = MutableStateFlow(System.currentTimeMillis() / 600_000L)
 
     private val noteIndexState: StateFlow<NoteIndex> = combine(_records, _timeBucket) { records, _ ->
