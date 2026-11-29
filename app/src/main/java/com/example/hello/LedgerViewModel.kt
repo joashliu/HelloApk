@@ -430,11 +430,14 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
 internal fun buildNoteIndex(records: List<Record>): NoteIndex {
     if (records.isEmpty()) return NoteIndex()
     val now = System.currentTimeMillis()
-    val secNow = getTimestampMeta(now).secOfDay
+    val nowMeta = getTimestampMeta(now)
+    val secNow = nowMeta.secOfDay
+    val dowNow = nowMeta.dayOfWeek
 
     val usageCountByNote = HashMap<String, Int>()
     val minDistByNote = LinkedHashMap<String, Int>()
     val recentAmountByNote = HashMap<String, Double>()
+    val amountMatchSameDowByNote = HashMap<String, Boolean>()
     val amountMatchDistByNote = HashMap<String, Int>()
     val amountMatchTsByNote = HashMap<String, Long>()
     val categoryTsByNote = HashMap<String, Long>()
@@ -455,7 +458,9 @@ internal fun buildNoteIndex(records: List<Record>): NoteIndex {
             allNoteNames.add(note)
         }
 
-        val sec = getTimestampMeta(r.timestamp).secOfDay
+        val recMeta = getTimestampMeta(r.timestamp)
+        val sec = recMeta.secOfDay
+        val isSameDow = recMeta.dayOfWeek == dowNow
         val d = abs(secNow - sec)
         val dist = if (d < 86400 - d) d else 86400 - d
         val prevMin = minDistByNote[note]
@@ -463,15 +468,19 @@ internal fun buildNoteIndex(records: List<Record>): NoteIndex {
             minDistByNote[note] = dist
         }
 
+        val prevSameDow = amountMatchSameDowByNote[note]
         val prevDist = amountMatchDistByNote[note]
         val prevTs = amountMatchTsByNote[note] ?: 0L
         val betterAmount = when {
-            prevDist == null -> true
+            prevDist == null || prevSameDow == null -> true
+            isSameDow && !prevSameDow -> true
+            !isSameDow && prevSameDow -> false
             dist < prevDist -> true
             dist == prevDist && r.timestamp >= prevTs -> true
             else -> false
         }
         if (betterAmount) {
+            amountMatchSameDowByNote[note] = isSameDow
             amountMatchDistByNote[note] = dist
             amountMatchTsByNote[note] = r.timestamp
             recentAmountByNote[note] = r.amount
