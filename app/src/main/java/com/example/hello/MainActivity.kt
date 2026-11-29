@@ -1194,23 +1194,43 @@ private val CN_DIGIT_MAP = mapOf(
 
 // ---------- 正则片段 ----------
 
-private const val CN_INT_CHARS  = "零〇○一二兩两三四五六七八九十百千壹贰貳叁肆伍陸陆柒捌玖"
+private const val CN_INT_CHARS  = "零〇○一二兩两三四五六七八九十百千廿卅壹贰貳叁肆伍陸陆柒捌玖"
 private const val CN_FRAC_CHARS = "零〇○一二兩两三四五六七八九狗壹贰貳叁肆伍陸陆柒捌玖"
 
 private const val INT_PART  = "(?:\\d+|[$CN_INT_CHARS]+)"
-private const val FRAC_PART = "(?:[$CN_FRAC_CHARS]+|半)"
-// 关键修复：把中文句号、间隔号、顿号、全角点都算作「口语小数点」
-private const val DOT_CHARS = "[.。·・個个點点、]"
+// 关键修复：小数部分必须包含阿拉伯数字 \d+，否则 1.37 会匹配不到小数而被截成 1. + 37
+private const val FRAC_PART = "(?:\\d+|[$CN_FRAC_CHARS]+|半)"
+// 把半角点、全角点、中文句号、间隔号、顿号、口语「個/个/點/点」都算作小数点
+private const val DOT_CHARS = "[.．。·・個个點点、]"
+private const val HALF_UNIT_OPT = "[個个蚊元塊块]?"
 private const val CURRENCY_OPT = "(?:块钱|塊錢|[蚊元塊块圓圆钱錢币幣])?"
 private const val CURRENCY_REQ = "(?:块钱|塊錢|[蚊元塊块圓圆钱錢币幣])"
 
-private val LEADING_DECIMAL = Regex("^($INT_PART)$DOT_CHARS($FRAC_PART)$CURRENCY_OPT(.+)\$")
-private val LEADING_HALF    = Regex("^($INT_PART)半$CURRENCY_OPT(.+)\$")
-private val LEADING_CURR    = Regex("^($INT_PART)$CURRENCY_REQ(.+)\$")
+private val SEP_NORMALIZE_REGEX by lazy {
+    val cnNum = "[$CN_INT_CHARS$CN_FRAC_CHARS]"
+    val digitLike = "(?:\\d|$cnNum)"
+    Regex("($digitLike)\\s*$DOT_CHARS\\s*(?=$digitLike)")
+}
 
-private val TRAILING_DECIMAL = Regex("^(.*?)($INT_PART)$DOT_CHARS($FRAC_PART)$CURRENCY_OPT\$")
-private val TRAILING_HALF    = Regex("^(.*?)($INT_PART)半$CURRENCY_OPT\$")
-private val TRAILING_INT     = Regex("^(.*?)($INT_PART)[個个]?$CURRENCY_OPT\$")
+private val LEADING_DECIMAL by lazy {
+    Regex("^($INT_PART)\\s*$DOT_CHARS\\s*($FRAC_PART)(?![\\d.])\\s*$CURRENCY_OPT[\\s，,、]*(.+)\$")
+}
+private val LEADING_HALF by lazy {
+    Regex("^($INT_PART)\\s*$HALF_UNIT_OPT\\s*半\\s*$CURRENCY_OPT[\\s，,、]*(.+)\$")
+}
+private val LEADING_CURR by lazy {
+    Regex("^($INT_PART)(?![\\d.])\\s*$CURRENCY_REQ[\\s，,、]*(.+)\$")
+}
+
+private val TRAILING_DECIMAL by lazy {
+    Regex("^(.*?)[\\s，,、]*(?<![\\d.])($INT_PART)\\s*$DOT_CHARS\\s*($FRAC_PART)\\s*$CURRENCY_OPT\$")
+}
+private val TRAILING_HALF by lazy {
+    Regex("^(.*?)[\\s，,、]*(?<![\\d.])($INT_PART)\\s*$HALF_UNIT_OPT\\s*半\\s*$CURRENCY_OPT\$")
+}
+private val TRAILING_INT by lazy {
+    Regex("^(.*?)[\\s，,、]*(?<![\\d.])($INT_PART)\\s*[個个]?$CURRENCY_OPT\$")
+}
 
 // ---------- 工具 ----------
 
@@ -1227,6 +1247,8 @@ fun parseChineseInteger(s: String): Int? {
     for (c in t) {
         when {
             c in CN_DIGIT_MAP -> unit = CN_DIGIT_MAP[c]!!
+            c == '廿' -> { result += 20; unit = 0 }
+            c == '卅' -> { result += 30; unit = 0 }
             c == '十' -> { result += (if (unit == 0) 1 else unit) * 10; unit = 0 }
             c == '百' -> { result += (if (unit == 0) 1 else unit) * 100; unit = 0 }
             c == '千' -> { result += (if (unit == 0) 1 else unit) * 1000; unit = 0 }
@@ -1241,31 +1263,34 @@ private fun parseAmount(intStr: String, fracStr: String?): Double? {
     val intPart = intStr.toIntOrNull() ?: parseChineseInteger(intStr) ?: return null
     if (fracStr.isNullOrEmpty()) return intPart.toDouble()
     if (fracStr == "半") return intPart + 0.5
-    var frac = 0.0
-    var div = 10.0
-    for (c in fracStr) {
-        val d = when {
-            c in '0'..'9' -> c - '0'
-            else -> CN_DIGIT_MAP[c] ?: return null
+    val digits = buildString(fracStr.length) {
+        for (c in fracStr) {
+            val d = when {
+                c in '0'..'9' -> c - '0'
+                else -> CN_DIGIT_MAP[c] ?: return null
+            }
+            append(d)
         }
-        frac += d / div
-        div *= 10
     }
-    return intPart + frac
+    return "$intPart.$digits".toDoubleOrNull()
 }
 
-// 把「数字 + 奇怪分隔符 + 数字」中的分隔符统一成 '.'
-// 只动数字两侧，绝不会误伤项目名里的标点
+// 把「数字 + 分隔符（含可选空格）+ 数字」统一成 '.'，同时不破坏项目名本身的空格与标点
 private fun normalizeNumericSeparators(s: String): String {
-    val sep = "[.。·・個个點点、]"
-    val cnNum = "[$CN_INT_CHARS$CN_FRAC_CHARS]"
-    val digitLike = "(?:\\d|$cnNum)"
-    val re = Regex("($digitLike)$sep(?=$digitLike)")
-    return re.replace(s, "$1.")
+    val cleaned = s
+        .replace('\u00A0', ' ')
+        .replace('\u3000', ' ')
+        .trim()
+        .trimEnd('。', '！', '!', '？', '?', '，', ',', '、', '.')
+        .trim()
+    return SEP_NORMALIZE_REGEX.replace(cleaned, "$1.")
 }
+
+private fun isNumericOnly(s: String): Boolean =
+    s.isNotEmpty() && s.all { it in '0'..'9' || it in CN_FRAC_CHARS || it == '.' || it == '半' }
 
 fun capitalizeNoteFirstLetter(name: String): String {
-    val t = name.trim()
+    val t = name.trim().trim('，', ',', '、', '。', '！', '!', '？', '?').trim()
     if (t.isEmpty()) return t
     val idx = t.indexOfFirst { it.isLetter() }
     if (idx < 0) return t
@@ -1282,47 +1307,47 @@ fun parseVoiceLedgerInput(raw: String): Pair<String, Double?> {
     val original = raw.trim()
     if (original.isEmpty()) return "" to null
 
-    // 关键一步：先规范化数字间的分隔符，再压空白
-    val compact = normalizeNumericSeparators(original).replace(Regex("\\s+"), "")
+    val normalized = normalizeNumericSeparators(original)
+    if (normalized.isEmpty()) return "" to null
 
-    // 1) 金额在前（需明确信号）
-    LEADING_DECIMAL.find(compact)?.let { m ->
+    // 1) 金额在前（需明确信号，且剩余部分不能是纯数字以免把 1.37 拆成 1.3 + 7）
+    LEADING_DECIMAL.find(normalized)?.let { m ->
         val amt = parseAmount(m.groupValues[1], m.groupValues[2])
-        val rest = m.groupValues[3]
-        if (amt != null && amt > 0 && rest.isNotEmpty())
-            return capitalizeNoteFirstLetter(rest) to amt
+        val rest = capitalizeNoteFirstLetter(m.groupValues[3])
+        if (amt != null && amt > 0 && rest.isNotEmpty() && !isNumericOnly(rest))
+            return rest to amt
     }
-    LEADING_HALF.find(compact)?.let { m ->
+    LEADING_HALF.find(normalized)?.let { m ->
         val amt = parseAmount(m.groupValues[1], "半")
-        val rest = m.groupValues[2]
-        if (amt != null && amt > 0 && rest.isNotEmpty())
-            return capitalizeNoteFirstLetter(rest) to amt
+        val rest = capitalizeNoteFirstLetter(m.groupValues[2])
+        if (amt != null && amt > 0 && rest.isNotEmpty() && !isNumericOnly(rest))
+            return rest to amt
     }
-    LEADING_CURR.find(compact)?.let { m ->
+    LEADING_CURR.find(normalized)?.let { m ->
         val amt = parseAmount(m.groupValues[1], null)
-        val rest = m.groupValues[2]
-        if (amt != null && amt > 0 && rest.isNotEmpty())
-            return capitalizeNoteFirstLetter(rest) to amt
+        val rest = capitalizeNoteFirstLetter(m.groupValues[2])
+        if (amt != null && amt > 0 && rest.isNotEmpty() && !isNumericOnly(rest))
+            return rest to amt
     }
 
-    // 2) 金额在后
-    TRAILING_DECIMAL.find(compact)?.let { m ->
+    // 2) 金额在后（【项目名称 + 金额】，完整提取 1.37 / 2.75 / 6个半 等）
+    TRAILING_DECIMAL.find(normalized)?.let { m ->
         val amt = parseAmount(m.groupValues[2], m.groupValues[3])
         if (amt != null && amt > 0)
             return capitalizeNoteFirstLetter(m.groupValues[1]) to amt
     }
-    TRAILING_HALF.find(compact)?.let { m ->
+    TRAILING_HALF.find(normalized)?.let { m ->
         val amt = parseAmount(m.groupValues[2], "半")
         if (amt != null && amt > 0)
             return capitalizeNoteFirstLetter(m.groupValues[1]) to amt
     }
-    TRAILING_INT.find(compact)?.let { m ->
+    TRAILING_INT.find(normalized)?.let { m ->
         val amt = parseAmount(m.groupValues[2], null)
         if (amt != null && amt > 0)
             return capitalizeNoteFirstLetter(m.groupValues[1]) to amt
     }
 
-    return capitalizeNoteFirstLetter(original) to null
+    return capitalizeNoteFirstLetter(normalized) to null
 }
 
 fun compactAmount(value: Double): String {
