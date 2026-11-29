@@ -8317,20 +8317,72 @@ fun LedgerKeyboardPanel(
 
                 val currentStyle = CATEGORY_STYLES[state.category]
                 val menuVisibleState = remember { MutableTransitionState(false) }
+                val hostView = androidx.compose.ui.platform.LocalView.current
+                val latestState by rememberUpdatedState(state)
+                val latestOnStateChange by rememberUpdatedState(onStateChange)
+
+                val buttonCoordsHolder = remember {
+                    arrayOf<androidx.compose.ui.layout.LayoutCoordinates?>(null)
+                }
+                var flyingCat by remember { mutableStateOf<String?>(null) }
+                var flyingWasSelected by remember { mutableStateOf(false) }
+                var flyingStartRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+                var flyingEndRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+                var flyingTriggerId by remember { mutableIntStateOf(0) }
+
+                LaunchedEffect(showKeyboard) {
+                    if (!showKeyboard) {
+                        menuVisibleState.targetState = false
+                        flyingCat = null
+                    }
+                }
+
+                // 飛行期間淡出舊文字讓位，落地交接瞬間即時還原 1f 避免閃爍
+                val btnContentAlpha by animateFloatAsState(
+                    targetValue = if (flyingCat != null) 0.25f else 1f,
+                    animationSpec = if (flyingCat != null) tween(120) else snap(),
+                    label = "catBtnContentAlpha"
+                )
+
                 Box {
                     Button(
-                        onClick = { menuVisibleState.targetState = true },
+                        onClick = {
+                            if (flyingCat != null) {
+                                val pending = flyingCat!!
+                                flyingCat = null
+                                latestOnStateChange(
+                                    latestState.copy(
+                                        category = pending,
+                                        currency = "HKD",
+                                        focusedField = "amount"
+                                    )
+                                )
+                            }
+                            menuVisibleState.targetState = true
+                        },
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.width(110.dp).fillMaxHeight(),
+                        modifier = Modifier
+                            .width(110.dp)
+                            .fillMaxHeight()
+                            .onGloballyPositioned { buttonCoordsHolder[0] = it },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = SURFACE_ELEVATED, contentColor = TEXT_PRIMARY)
+                            containerColor = SURFACE_ELEVATED, contentColor = TEXT_PRIMARY
+                        )
                     ) {
-                        if (currentStyle != null) {
-                            Icon(currentStyle.icon, null, tint = currentStyle.fgColor,
-                                modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
+                        Row(
+                            modifier = Modifier.graphicsLayer { alpha = btnContentAlpha },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            if (currentStyle != null) {
+                                Icon(
+                                    currentStyle.icon, null, tint = currentStyle.fgColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                            }
+                            Text(state.category, maxLines = 1, fontSize = 14.sp)
                         }
-                        Text(state.category, maxLines = 1, fontSize = 14.sp)
                     }
 
                     if (menuVisibleState.currentState || menuVisibleState.targetState) {
@@ -8339,15 +8391,25 @@ fun LedgerKeyboardPanel(
                             onDismissRequest = { menuVisibleState.targetState = false },
                             properties = PopupProperties(focusable = true)
                         ) {
+                            val popupView = androidx.compose.ui.platform.LocalView.current
+                            val chipCoordsMap = remember {
+                                HashMap<String, androidx.compose.ui.layout.LayoutCoordinates>()
+                            }
                             val staggerMs = 25
                             val rowEnterDur = 200
 
                             androidx.compose.animation.AnimatedVisibility(
                                 visibleState = menuVisibleState,
                                 enter = fadeIn(tween(100, easing = LinearEasing)) +
-                                        scaleIn(initialScale = 0.92f, animationSpec = tween(220, easing = LinearOutSlowInEasing)),
-                                exit = fadeOut(tween(150, easing = FastOutLinearInEasing)) +
-                                       scaleOut(targetScale = 0.9f, animationSpec = tween(150, easing = FastOutLinearInEasing))
+                                    scaleIn(
+                                        initialScale = 0.92f,
+                                        animationSpec = tween(220, easing = LinearOutSlowInEasing)
+                                    ),
+                                exit = fadeOut(tween(140, easing = FastOutLinearInEasing)) +
+                                    scaleOut(
+                                        targetScale = 0.92f,
+                                        animationSpec = tween(140, easing = FastOutLinearInEasing)
+                                    )
                             ) {
                                 var isReady by remember { mutableStateOf(false) }
                                 LaunchedEffect(menuVisibleState.targetState) {
@@ -8371,7 +8433,7 @@ fun LedgerKeyboardPanel(
                                                 animationSpec = if (isReady) {
                                                     tween(rowEnterDur, enterDelay, LinearOutSlowInEasing)
                                                 } else {
-                                                    tween(150, 0, FastOutLinearInEasing)
+                                                    tween(130, 0, FastOutLinearInEasing)
                                                 },
                                                 label = "rowAlpha_$rowIdx"
                                             )
@@ -8381,7 +8443,7 @@ fun LedgerKeyboardPanel(
                                                 animationSpec = if (isReady) {
                                                     tween(rowEnterDur, enterDelay, LinearOutSlowInEasing)
                                                 } else {
-                                                    tween(150, 0, FastOutLinearInEasing)
+                                                    tween(130, 0, FastOutLinearInEasing)
                                                 },
                                                 label = "rowScale_$rowIdx"
                                             )
@@ -8405,6 +8467,11 @@ fun LedgerKeyboardPanel(
                                                         Modifier
                                                             .weight(1f)
                                                             .height(44.dp)
+                                                            .onGloballyPositioned { chipCoordsMap[cat] = it }
+                                                            .graphicsLayer {
+                                                                // 飛緊嗰粒喺選單內隱藏，避免重影
+                                                                alpha = if (flyingCat == cat) 0f else 1f
+                                                            }
                                                             .clip(chipShape)
                                                             .background(
                                                                 if (sel) (s?.fgColor ?: BRAND_PRIMARY)
@@ -8414,30 +8481,66 @@ fun LedgerKeyboardPanel(
                                                                 interactionSource = remember { MutableInteractionSource() },
                                                                 indication = null
                                                             ) {
-                                                                onStateChange(
-                                                                    state.copy(
-                                                                        category = cat,
-                                                                        currency = "HKD",
-                                                                        focusedField = "amount"
+                                                                if (flyingCat != null) return@clickable
+                                                                val cCoords = chipCoordsMap[cat]?.takeIf { it.isAttached }
+                                                                val bCoords = buttonCoordsHolder[0]?.takeIf { it.isAttached }
+                                                                if (cCoords != null && bCoords != null) {
+                                                                    val pLoc = IntArray(2)
+                                                                    popupView.getLocationOnScreen(pLoc)
+                                                                    val cBounds = cCoords.boundsInRoot()
+                                                                    val startR = androidx.compose.ui.geometry.Rect(
+                                                                        left = pLoc[0] + cBounds.left,
+                                                                        top = pLoc[1] + cBounds.top,
+                                                                        right = pLoc[0] + cBounds.right,
+                                                                        bottom = pLoc[1] + cBounds.bottom
                                                                     )
-                                                                )
-                                                                menuVisibleState.targetState = false
+
+                                                                    val hLoc = IntArray(2)
+                                                                    hostView.getLocationOnScreen(hLoc)
+                                                                    val bBounds = bCoords.boundsInRoot()
+                                                                    val endR = androidx.compose.ui.geometry.Rect(
+                                                                        left = hLoc[0] + bBounds.left,
+                                                                        top = hLoc[1] + bBounds.top,
+                                                                        right = hLoc[0] + bBounds.right,
+                                                                        bottom = hLoc[1] + bBounds.bottom
+                                                                    )
+
+                                                                    flyingCat = cat
+                                                                    flyingWasSelected = sel
+                                                                    flyingStartRect = startR
+                                                                    flyingEndRect = endR
+                                                                    flyingTriggerId++
+                                                                    menuVisibleState.targetState = false
+                                                                } else {
+                                                                    latestOnStateChange(
+                                                                        latestState.copy(
+                                                                            category = cat,
+                                                                            currency = "HKD",
+                                                                            focusedField = "amount"
+                                                                        )
+                                                                    )
+                                                                    menuVisibleState.targetState = false
+                                                                }
                                                             },
                                                         horizontalArrangement = Arrangement.Center,
                                                         verticalAlignment = Alignment.CenterVertically
                                                     ) {
                                                         if (s != null) {
-                                                            Icon(s.icon, null,
+                                                            Icon(
+                                                                s.icon, null,
                                                                 tint = if (sel) Color.White else s.fgColor,
-                                                                modifier = Modifier.size(16.dp))
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
                                                             Spacer(Modifier.width(5.dp))
                                                         }
-                                                        Text(cat, fontSize = 13.sp,
+                                                        Text(
+                                                            cat, fontSize = 13.sp,
                                                             color = if (sel) Color.White
-                                                                    else (s?.fgColor ?: TEXT_PRIMARY),
+                                                            else (s?.fgColor ?: TEXT_PRIMARY),
                                                             fontWeight = if (sel) FontWeight.SemiBold
-                                                                         else FontWeight.Normal,
-                                                            maxLines = 1)
+                                                            else FontWeight.Normal,
+                                                            maxLines = 1
+                                                        )
                                                     }
                                                 }
                                                 if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -8448,8 +8551,150 @@ fun LedgerKeyboardPanel(
                             }
                         }
                     }
+
+                    // 頂層飛行交接層：將選中嘅 chip 由選單平滑飛落目標掣並變形對齊
+                    val activeCat = flyingCat
+                    val startR = flyingStartRect
+                    val endR = flyingEndRect
+                    if (activeCat != null && startR != null && endR != null) {
+                        val densityFly = LocalDensity.current
+                        androidx.compose.ui.window.Popup(
+                            popupPositionProvider = object : PopupPositionProvider {
+                                override fun calculatePosition(
+                                    anchorBounds: IntRect,
+                                    windowSize: IntSize,
+                                    layoutDirection: LayoutDirection,
+                                    popupContentSize: IntSize
+                                ): IntOffset = IntOffset.Zero
+                            },
+                            properties = PopupProperties(
+                                focusable = false,
+                                clippingEnabled = false,
+                                dismissOnBackPress = false,
+                                dismissOnClickOutside = false
+                            )
+                        ) {
+                            val flyView = androidx.compose.ui.platform.LocalView.current
+                            var flyOrigin by remember { mutableStateOf<IntOffset?>(null) }
+                            val flightProgress = remember(flyingTriggerId) { Animatable(0f) }
+
+                            val hasOrigin = flyOrigin != null
+                            LaunchedEffect(flyingTriggerId, hasOrigin) {
+                                if (!hasOrigin) return@LaunchedEffect
+                                flightProgress.snapTo(0f)
+                                flightProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = spring(
+                                        dampingRatio = 0.84f,
+                                        stiffness = 380f,
+                                        visibilityThreshold = 0.002f
+                                    )
+                                )
+                                latestOnStateChange(
+                                    latestState.copy(
+                                        category = activeCat,
+                                        currency = "HKD",
+                                        focusedField = "amount"
+                                    )
+                                )
+                                // 等底部 Button 重繪新類別後先收起飛行層，確保零閃爍
+                                androidx.compose.runtime.withFrameNanos { }
+                                flyingCat = null
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .onGloballyPositioned { coords ->
+                                        val loc = IntArray(2)
+                                        flyView.getLocationOnScreen(loc)
+                                        val r = coords.boundsInRoot()
+                                        flyOrigin = IntOffset(
+                                            (loc[0] + r.left).roundToInt(),
+                                            (loc[1] + r.top).roundToInt()
+                                        )
+                                    }
+                            ) {
+                                val origin = flyOrigin
+                                if (origin != null) {
+                                    val p = flightProgress.value
+                                    val pClamped = p.coerceIn(0f, 1f)
+                                    val lift = kotlin.math.sin(pClamped * kotlin.math.PI).toFloat()
+
+                                    val startX = startR.left - origin.x
+                                    val startY = startR.top - origin.y
+                                    val endX = endR.left - origin.x
+                                    val endY = endR.top - origin.y
+
+                                    val curX = startX + (endX - startX) * p
+                                    val curY = startY + (endY - startY) * p
+                                    val curW = with(densityFly) {
+                                        (startR.width + (endR.width - startR.width) * pClamped).toDp()
+                                    }
+                                    val curH = with(densityFly) {
+                                        (startR.height + (endR.height - startR.height) * pClamped).toDp()
+                                    }
+
+                                    val flyStyle = CATEGORY_STYLES[activeCat]
+                                    val startBg = if (flyingWasSelected) (flyStyle?.fgColor ?: BRAND_PRIMARY)
+                                                  else (flyStyle?.bgColor ?: SURFACE_ELEVATED)
+                                    val curBg = androidx.compose.ui.graphics.lerp(startBg, SURFACE_ELEVATED, pClamped)
+                                    val startIconTint = if (flyingWasSelected) Color.White
+                                                        else (flyStyle?.fgColor ?: TEXT_PRIMARY)
+                                    val curIconTint = androidx.compose.ui.graphics.lerp(
+                                        startIconTint,
+                                        flyStyle?.fgColor ?: TEXT_PRIMARY,
+                                        pClamped
+                                    )
+                                    val startTextColor = if (flyingWasSelected) Color.White
+                                                         else (flyStyle?.fgColor ?: TEXT_PRIMARY)
+                                    val curTextColor = androidx.compose.ui.graphics.lerp(
+                                        startTextColor,
+                                        TEXT_PRIMARY,
+                                        pClamped
+                                    )
+                                    val curCorner = androidx.compose.ui.unit.lerp(12.dp, 14.dp, pClamped)
+                                    val curIconSize = androidx.compose.ui.unit.lerp(16.dp, 18.dp, pClamped)
+                                    val curGap = androidx.compose.ui.unit.lerp(5.dp, 4.dp, pClamped)
+                                    val curFontSize = androidx.compose.ui.unit.lerp(13.sp, 14.sp, pClamped)
+                                    val curShape = RoundedCornerShape(curCorner)
+
+                                    Row(
+                                        modifier = Modifier
+                                            .offset { IntOffset(curX.roundToInt(), curY.roundToInt()) }
+                                            .size(curW, curH)
+                                            .graphicsLayer {
+                                                val s = 1f + 0.06f * lift
+                                                scaleX = s
+                                                scaleY = s
+                                            }
+                                            .shadow((8f * lift).dp, curShape)
+                                            .clip(curShape)
+                                            .background(curBg),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (flyStyle != null) {
+                                            Icon(
+                                                flyStyle.icon, null,
+                                                tint = curIconTint,
+                                                modifier = Modifier.size(curIconSize)
+                                            )
+                                            Spacer(Modifier.width(curGap))
+                                        }
+                                        Text(
+                                            activeCat,
+                                            fontSize = curFontSize,
+                                            color = curTextColor,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-            }
 
             Spacer(Modifier.height(10.dp))
 
