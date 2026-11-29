@@ -8096,9 +8096,19 @@ fun LedgerKeyboardPanel(
 
             Spacer(Modifier.height(10.dp))
 
-            Row(Modifier.fillMaxWidth().height(44.dp),
+            val catChipWidth = 110.dp
+            val catChipHeight = 44.dp
+            val catChipCorner = 14.dp
+            val catChipShape = RoundedCornerShape(catChipCorner)
+            val catIconSize = 17.dp
+            val catGap = 4.dp
+            val catFontSize = 14.sp
+
+            Row(
+                Modifier.fillMaxWidth().height(catChipHeight),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
+                verticalAlignment = Alignment.CenterVertically
+            ) {
 
                 val glowAlpha = remember { Animatable(0f) }
                 LaunchedEffect(nameFlashTrigger) {
@@ -8142,18 +8152,26 @@ fun LedgerKeyboardPanel(
                             val a = glowAlpha.value
                             if (a > 0.01f) {
                                 val radius = CornerRadius(14.dp.toPx())
-                                drawRoundRect(color = BRAND_PRIMARY_LIGHT.copy(alpha = a * 0.25f),
-                                    cornerRadius = radius)
-                                drawRoundRect(color = BRAND_PRIMARY.copy(alpha = a),
+                                drawRoundRect(
+                                    color = BRAND_PRIMARY_LIGHT.copy(alpha = a * 0.25f),
+                                    cornerRadius = radius
+                                )
+                                drawRoundRect(
+                                    color = BRAND_PRIMARY.copy(alpha = a),
                                     cornerRadius = radius,
-                                    style = Stroke(width = 2.5.dp.toPx()))
+                                    style = Stroke(width = 2.5.dp.toPx())
+                                )
                             }
                         }
                 ) {
                     if (state.editingNote || state.noteText.isNotBlank()) {
                         var tfValue by remember {
-                            mutableStateOf(TextFieldValue(text = state.noteText,
-                                selection = TextRange(0, state.noteText.length)))
+                            mutableStateOf(
+                                TextFieldValue(
+                                    text = state.noteText,
+                                    selection = TextRange(0, state.noteText.length)
+                                )
+                            )
                         }
                         val focusReq = remember { FocusRequester() }
 
@@ -8281,40 +8299,37 @@ fun LedgerKeyboardPanel(
                         }
 
                     } else {
-                        Button(
-                            onClick = { onStateChange(state.copy(editingNote = true)) },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxSize(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = SURFACE_ELEVATED, contentColor = TEXT_PRIMARY),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(SURFACE_ELEVATED)
+                                .clickable { onStateChange(state.copy(editingNote = true)) }
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
+                            Box(
+                                modifier = Modifier.width(iconSlotWidth),
+                                contentAlignment = Alignment.CenterStart
                             ) {
-                                Box(
-                                    modifier = Modifier.width(iconSlotWidth),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    if (iconReveal > 0.01f && matchedIconUrl.isNotBlank()) {
-                                        val iconFull = 22.dp
-                                        Box(
-                                            modifier = Modifier
-                                                .size(iconFull * iconReveal)
-                                                .clip(CircleShape),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            IconView(matchedIconUrl, state.noteText, size = iconFull)
-                                        }
+                                if (iconReveal > 0.01f && matchedIconUrl.isNotBlank()) {
+                                    val iconFull = 22.dp
+                                    Box(
+                                        modifier = Modifier
+                                            .size(iconFull * iconReveal)
+                                            .clip(CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        IconView(matchedIconUrl, state.noteText, size = iconFull)
                                     }
                                 }
-                                Text(
-                                    if (state.noteText.isBlank()) "輸入名稱" else state.noteText,
-                                    maxLines = 1, fontSize = 15.sp,
-                                    color = if (state.noteText.isBlank()) TEXT_TERTIARY else TEXT_PRIMARY
-                                )
                             }
+                            Text(
+                                if (state.noteText.isBlank()) "輸入名稱" else state.noteText,
+                                maxLines = 1,
+                                fontSize = 15.sp,
+                                color = if (state.noteText.isBlank()) TEXT_TERTIARY else TEXT_PRIMARY
+                            )
                         }
                     }
                 }
@@ -8348,31 +8363,30 @@ fun LedgerKeyboardPanel(
                     label = "catBtnContentAlpha"
                 )
 
-                Box {
-                    Button(
-                        onClick = {
-                            if (flyingCat != null) {
-                                val pending = flyingCat!!
-                                flyingCat = null
-                                latestOnStateChange(
-                                    latestState.copy(
-                                        category = pending,
-                                        currency = "HKD",
-                                        focusedField = "amount"
-                                    )
-                                )
-                            }
-                            menuVisibleState.targetState = true
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                Box(Modifier.fillMaxHeight()) {
+                    Row(
                         modifier = Modifier
-                            .width(110.dp)
-                            .fillMaxHeight()
-                            .onGloballyPositioned { buttonCoordsHolder[0] = it },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SURFACE_ELEVATED, contentColor = TEXT_PRIMARY
-                        )
+                            .width(catChipWidth)
+                            .height(catChipHeight)
+                            .onGloballyPositioned { buttonCoordsHolder[0] = it }
+                            .clip(catChipShape)
+                            .background(SURFACE_ELEVATED)
+                            .clickable {
+                                if (flyingCat != null) {
+                                    val pending = flyingCat!!
+                                    flyingCat = null
+                                    latestOnStateChange(
+                                        latestState.copy(
+                                            category = pending,
+                                            currency = "HKD",
+                                            focusedField = "amount"
+                                        )
+                                    )
+                                }
+                                menuVisibleState.targetState = true
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
                     ) {
                         Row(
                             modifier = Modifier.graphicsLayer { alpha = btnContentAlpha },
@@ -8382,11 +8396,17 @@ fun LedgerKeyboardPanel(
                             if (currentStyle != null) {
                                 Icon(
                                     currentStyle.icon, null, tint = currentStyle.fgColor,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(catIconSize)
                                 )
-                                Spacer(Modifier.width(4.dp))
+                                Spacer(Modifier.width(catGap))
                             }
-                            Text(state.category, maxLines = 1, fontSize = 14.sp)
+                            Text(
+                                state.category,
+                                maxLines = 1,
+                                fontSize = catFontSize,
+                                fontWeight = FontWeight.Medium,
+                                color = TEXT_PRIMARY
+                            )
                         }
                     }
 
@@ -8423,7 +8443,7 @@ fun LedgerKeyboardPanel(
 
                                 Column(
                                     modifier = Modifier
-                                        .width(248.dp)
+                                        .width(catChipWidth * 2 + 28.dp)
                                         .clip(RoundedCornerShape(18.dp))
                                         .background(SURFACE_CARD)
                                         .padding(10.dp),
@@ -8466,18 +8486,17 @@ fun LedgerKeyboardPanel(
                                                 pair.forEach { cat ->
                                                     val s = CATEGORY_STYLES[cat]
                                                     val sel = cat == state.category
-                                                    val chipShape = RoundedCornerShape(12.dp)
 
                                                     Row(
                                                         Modifier
                                                             .weight(1f)
-                                                            .height(44.dp)
+                                                            .height(catChipHeight)
                                                             .onGloballyPositioned { chipCoordsMap[cat] = it }
                                                             .graphicsLayer {
                                                                 // 飛緊嗰粒喺選單內隱藏，避免重影
                                                                 alpha = if (flyingCat == cat) 0f else 1f
                                                             }
-                                                            .clip(chipShape)
+                                                            .clip(catChipShape)
                                                             .background(
                                                                 if (sel) (s?.fgColor ?: BRAND_PRIMARY)
                                                                 else (s?.bgColor ?: SURFACE_ELEVATED)
@@ -8534,16 +8553,17 @@ fun LedgerKeyboardPanel(
                                                             Icon(
                                                                 s.icon, null,
                                                                 tint = if (sel) Color.White else s.fgColor,
-                                                                modifier = Modifier.size(16.dp)
+                                                                modifier = Modifier.size(catIconSize)
                                                             )
-                                                            Spacer(Modifier.width(5.dp))
+                                                            Spacer(Modifier.width(catGap))
                                                         }
                                                         Text(
-                                                            cat, fontSize = 13.sp,
+                                                            cat,
+                                                            fontSize = catFontSize,
                                                             color = if (sel) Color.White
                                                             else (s?.fgColor ?: TEXT_PRIMARY),
                                                             fontWeight = if (sel) FontWeight.SemiBold
-                                                            else FontWeight.Normal,
+                                                            else FontWeight.Medium,
                                                             maxLines = 1
                                                         )
                                                     }
@@ -8557,7 +8577,7 @@ fun LedgerKeyboardPanel(
                         }
                     }
 
-                    // 頂層飛行交接層：將選中嘅 chip 由選單平滑飛落目標掣並變形對齊
+                    // 頂層飛行交接層：同尺寸直接平滑飛落目標掣，零縮水
                     val activeCat = flyingCat
                     val startR = flyingStartRect
                     val endR = flyingEndRect
@@ -8602,7 +8622,7 @@ fun LedgerKeyboardPanel(
                                         focusedField = "amount"
                                     )
                                 )
-                                // 等底部 Button 重繪新類別後先收起飛行層，確保零閃爍
+                                // 等底部類別掣重繪新類別後先收起飛行層，確保零閃爍
                                 androidx.compose.runtime.withFrameNanos { }
                                 flyingCat = null
                             }
@@ -8658,23 +8678,13 @@ fun LedgerKeyboardPanel(
                                         TEXT_PRIMARY,
                                         pClamped
                                     )
-                                    val curCorner = androidx.compose.ui.unit.lerp(12.dp, 14.dp, pClamped)
-                                    val curIconSize = androidx.compose.ui.unit.lerp(16.dp, 18.dp, pClamped)
-                                    val curGap = androidx.compose.ui.unit.lerp(5.dp, 4.dp, pClamped)
-                                    val curFontSize = androidx.compose.ui.unit.lerp(13.sp, 14.sp, pClamped)
-                                    val curShape = RoundedCornerShape(curCorner)
 
                                     Row(
                                         modifier = Modifier
                                             .offset { IntOffset(curX.roundToInt(), curY.roundToInt()) }
                                             .size(curW, curH)
-                                            .graphicsLayer {
-                                                val s = 1f + 0.06f * lift
-                                                scaleX = s
-                                                scaleY = s
-                                            }
-                                            .shadow((8f * lift).dp, curShape)
-                                            .clip(curShape)
+                                            .shadow((6f * lift).dp, catChipShape)
+                                            .clip(catChipShape)
                                             .background(curBg),
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically
@@ -8683,13 +8693,13 @@ fun LedgerKeyboardPanel(
                                             Icon(
                                                 flyStyle.icon, null,
                                                 tint = curIconTint,
-                                                modifier = Modifier.size(curIconSize)
+                                                modifier = Modifier.size(catIconSize)
                                             )
-                                            Spacer(Modifier.width(curGap))
+                                            Spacer(Modifier.width(catGap))
                                         }
                                         Text(
                                             activeCat,
-                                            fontSize = curFontSize,
+                                            fontSize = catFontSize,
                                             color = curTextColor,
                                             fontWeight = FontWeight.Medium,
                                             maxLines = 1
