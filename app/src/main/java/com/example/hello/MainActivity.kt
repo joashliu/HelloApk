@@ -10817,14 +10817,14 @@ fun PivotContent(
 ) {
     val hState = rememberScrollState()
     val listState = rememberLazyListState()
-    
+
     // 🟢 1. 加入 isAtTop 判斷
-    val isAtTop by remember { 
-        derivedStateOf { 
-            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 20 
-        } 
+    val isAtTop by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 20
+        }
     }
-    
+
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val leftWidth = 148.dp
@@ -10833,8 +10833,12 @@ fun PivotContent(
     val rowHeight = 38.dp
     val stickyHeight = 40.dp
     val colWidthPx = remember(density, colWidth) { with(density) { colWidth.roundToPx() } }
+    val stickyHeightPx = remember(density, stickyHeight) { with(density) { stickyHeight.roundToPx() } }
+    val rowHeightPx = remember(density, rowHeight) { with(density) { rowHeight.roundToPx() } }
+    val grandTotalHeightPx = remember(density) { with(density) { 48.dp.roundToPx() } }
     // 右邊「總計」統計欄；預設隱藏
     var showTotalColumn by rememberSaveable { mutableStateOf(false) }
+    var scrollJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     val categoryHeaderIndex = remember(pivotUi.rows) {
         val map = LinkedHashMap<String, Int>()
@@ -10846,16 +10850,56 @@ fun PivotContent(
         map
     }
 
+    // 預先計好每行精準像素位置，滾動時唔使再靠 animateScrollToItem 估距離／瞬移
+    val rowLayoutMetrics = remember(pivotUi.rows, stickyHeightPx, rowHeightPx, grandTotalHeightPx) {
+        val offsets = IntArray(pivotUi.rows.size + 1)
+        var y = 0
+        for (i in pivotUi.rows.indices) {
+            offsets[i] = y
+            y += if (pivotUi.rows[i].isCategory) stickyHeightPx else rowHeightPx
+        }
+        offsets[pivotUi.rows.size] = y
+        offsets to (y + grandTotalHeightPx)
+    }
+    val rowOffsetsPx = rowLayoutMetrics.first
+    val totalContentHeightPx = rowLayoutMetrics.second
+
     fun scrollToCategory(cat: String) {
         val index = categoryHeaderIndex[cat] ?: return
         val months = pivotUi.months
         val year = pivotUi.selectedYear
-        scope.launch {
+        scrollJob?.cancel()
+        scrollJob = scope.launch {
             val vertical = launch {
-                listState.animateScrollToItem(
-                    index = index,
-                    scrollOffset = 0
-                )
+                val curIdx = listState.firstVisibleItemIndex.coerceIn(0, rowOffsetsPx.lastIndex)
+                val curY = rowOffsetsPx[curIdx] + listState.firstVisibleItemScrollOffset
+                val viewportH = listState.layoutInfo.viewportSize.height
+                val maxScrollY = if (viewportH > 0) {
+                    (totalContentHeightPx - viewportH).coerceAtLeast(0)
+                } else {
+                    totalContentHeightPx
+                }
+                val targetY = rowOffsetsPx[index].coerceIn(0, maxScrollY)
+                val delta = (targetY - curY).toFloat()
+                if (kotlin.math.abs(delta) > 1f) {
+                    val distanceDp = kotlin.math.abs(delta) / density.density
+                    val durationMs = (260f + distanceDp * 0.24f).roundToInt().coerceIn(280, 580)
+                    var prev = 0f
+                    listState.scroll {
+                        androidx.compose.animation.core.animate(
+                            initialValue = 0f,
+                            targetValue = delta,
+                            animationSpec = tween(
+                                durationMillis = durationMs,
+                                easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
+                            )
+                        ) { value, _ ->
+                            val step = value - prev
+                            prev = value
+                            scrollBy(step)
+                        }
+                    }
+                }
             }
             val nowMeta = getTimestampMeta(System.currentTimeMillis())
             if (year == nowMeta.year && months.isNotEmpty()) {
@@ -10863,11 +10907,13 @@ fun PivotContent(
                 val monthIdx = months.indexOf(monthKey)
                 if (monthIdx >= 0) {
                     val target = (monthIdx * colWidthPx).coerceIn(0, hState.maxValue)
-                    launch {
-                        hState.animateScrollTo(
-                            value = target,
-                            animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
-                        )
+                    if (kotlin.math.abs(hState.value - target) > 2) {
+                        launch {
+                            hState.animateScrollTo(
+                                value = target,
+                                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
+                            )
+                        }
                     }
                 }
             }
@@ -10899,16 +10945,16 @@ fun PivotContent(
                 .padding(horizontal = 16.dp)
                 .padding(top = 8.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 80.dp)
         ) {
-            
+
             // 🟢 2. 用 AnimatedVisibility 淨係包住「年份選擇 + 總計欄開關」
             androidx.compose.animation.AnimatedVisibility(
                 visible = isAtTop,
                 enter = androidx.compose.animation.expandVertically(
-                    animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 300f)
-                ) + androidx.compose.animation.fadeIn(),
+                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                ) + androidx.compose.animation.fadeIn(tween(160)),
                 exit = androidx.compose.animation.shrinkVertically(
-                    animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 300f)
-                ) + androidx.compose.animation.fadeOut()
+                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                ) + androidx.compose.animation.fadeOut(tween(140))
             ) {
                 // ===== 年份 + 總計欄開關（唔顯示大標題）=====
                 Row(
@@ -11058,7 +11104,7 @@ fun PivotContent(
                         LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                             pivotUi.rows.forEach { row ->
                                 if (row.isCategory) {
-                                    stickyHeader(key = "cat_${row.category}") {
+                                    stickyHeader(key = "cat_${row.category}", contentType = "cat") {
                                         PivotCategoryStickyRow(
                                             row = row,
                                             months = pivotUi.months,
@@ -11070,7 +11116,7 @@ fun PivotContent(
                                         )
                                     }
                                 } else {
-                                    item(key = "note_${row.category}_${row.note}") {
+                                    item(key = "note_${row.category}_${row.note}", contentType = "note") {
                                         PivotNoteRow(
                                             row = row,
                                             months = pivotUi.months,
@@ -11081,15 +11127,11 @@ fun PivotContent(
                                             iconUrl = pivotUi.noteIconMap[row.note] ?: "",
                                             showTotalColumn = showTotalColumn,
                                         )
-                                        HorizontalDivider(
-                                            color = DIVIDER_COLOR.copy(alpha = 0.5f),
-                                            thickness = 0.5.dp
-                                        )
                                     }
                                 }
                             }
 
-                            item(key = "grand_total") {
+                            item(key = "grand_total", contentType = "total") {
                                 Row(
                                     Modifier.fillMaxWidth().height(48.dp)
                                         .background(BRAND_PRIMARY_LIGHT.copy(alpha = 0.5f)),
@@ -11169,10 +11211,10 @@ fun PivotContent(
 }
 
 /**
- * 類別 chips 網格
- * - 優先完整顯示文字（唔截斷）
- * - 在「字完整」前提下盡量多欄（目標 ≥5，夠位先加）
- * - 等寬 + 末行佔位，避免大空隙
+- 類別 chips 網格
+- - 優先完整顯示文字（唔截斷）
+- - 在「字完整」前提下盡量多欄（目標 ≥5，夠位先加）
+- - 等寬 + 末行佔位，避免大空隙
  */
 @Composable
 private fun PivotCategoryChipGrid(
@@ -11300,84 +11342,90 @@ private fun PivotCategoryStickyRow(
     height: Dp,
     showTotalColumn: Boolean = false,
 ) {
-    Column(Modifier.fillMaxWidth().background(SURFACE_CARD)) {
-        Row(
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(height)
+            .background(SURFACE_ELEVATED)
+            .drawBehind {
+                val strokePx = 0.5.dp.toPx()
+                drawLine(
+                    color = DIVIDER_COLOR,
+                    start = Offset(0f, size.height - strokePx / 2f),
+                    end = Offset(size.width, size.height - strokePx / 2f),
+                    strokeWidth = strokePx
+                )
+            },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
             Modifier
-                .fillMaxWidth()
-                .height(height)
-                .background(SURFACE_ELEVATED),
-            verticalAlignment = Alignment.CenterVertically
+                .width(leftWidth)
+                .fillMaxHeight()
+                .padding(start = 12.dp, end = 8.dp),
+            contentAlignment = Alignment.CenterStart
         ) {
-            Box(
-                Modifier
-                    .width(leftWidth)
-                    .fillMaxHeight()
-                    .padding(start = 12.dp, end = 8.dp),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                val style = CATEGORY_STYLES[row.category]
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (style != null) {
-                        Icon(
-                            style.icon, null,
-                            tint = style.fgColor,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(Modifier.width(5.dp))
-                    }
-                    Text(
-                        row.category,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TEXT_PRIMARY,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+            val style = CATEGORY_STYLES[row.category]
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (style != null) {
+                    Icon(
+                        style.icon, null,
+                        tint = style.fgColor,
+                        modifier = Modifier.size(15.dp)
                     )
+                    Spacer(Modifier.width(5.dp))
                 }
+                Text(
+                    row.category,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TEXT_PRIMARY,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            Box(Modifier.weight(1f).clipToBounds()) {
-                Row(
-                    Modifier.horizontalScroll(hState).height(height),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    months.forEach { mk ->
-                        val cell = row.cells[mk]
-                        Box(
-                            Modifier.width(colWidth).fillMaxHeight(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (cell != null && cell.total != 0.0) {
-                                Text(
-                                    formatAmountNoDecimal(cell.total),
-                                    fontSize = 12.sp,
-                                    color = TEXT_PRIMARY,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                            } else {
-                                Text("–", fontSize = 12.sp, color = TEXT_TERTIARY)
-                            }
-                        }
-                    }
-                    if (showTotalColumn) {
-                        Box(
-                            Modifier.width(colWidth).fillMaxHeight()
-                                .background(BRAND_PRIMARY_LIGHT.copy(alpha = 0.35f)),
-                            contentAlignment = Alignment.Center
-                        ) {
+        }
+        Box(Modifier.weight(1f).clipToBounds()) {
+            Row(
+                Modifier.horizontalScroll(hState).height(height),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                months.forEach { mk ->
+                    val cell = row.cells[mk]
+                    Box(
+                        Modifier.width(colWidth).fillMaxHeight(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (cell != null && cell.total != 0.0) {
                             Text(
-                                formatAmountNoDecimal(row.rowTotal),
+                                formatAmountNoDecimal(cell.total),
                                 fontSize = 12.sp,
-                                color = BRAND_PRIMARY_DARK,
+                                color = TEXT_PRIMARY,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
                             )
+                        } else {
+                            Text("–", fontSize = 12.sp, color = TEXT_TERTIARY)
                         }
+                    }
+                }
+                if (showTotalColumn) {
+                    Box(
+                        Modifier.width(colWidth).fillMaxHeight()
+                            .background(BRAND_PRIMARY_LIGHT.copy(alpha = 0.35f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            formatAmountNoDecimal(row.rowTotal),
+                            fontSize = 12.sp,
+                            color = BRAND_PRIMARY_DARK,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
                     }
                 }
             }
         }
-        HorizontalDivider(color = DIVIDER_COLOR, thickness = 0.5.dp)
     }
 }
 
@@ -11396,7 +11444,16 @@ private fun PivotNoteRow(
         Modifier
             .fillMaxWidth()
             .height(height)
-            .background(SURFACE_CARD),
+            .background(SURFACE_CARD)
+            .drawBehind {
+                val strokePx = 0.5.dp.toPx()
+                drawLine(
+                    color = DIVIDER_COLOR.copy(alpha = 0.5f),
+                    start = Offset(0f, size.height - strokePx / 2f),
+                    end = Offset(size.width, size.height - strokePx / 2f),
+                    strokeWidth = strokePx
+                )
+            },
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
