@@ -3765,6 +3765,7 @@ private fun BoxScope.KeyboardAndFabLayer(
                 }
             }
         }
+    }
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun AnimatedFabLayer(
