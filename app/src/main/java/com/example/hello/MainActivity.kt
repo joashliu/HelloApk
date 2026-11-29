@@ -7705,7 +7705,7 @@ fun LedgerKeyboardPanel(
             Spacer(Modifier.height(10.dp))
 
             val isTransportContext = state.noteText == "地鐵" || state.noteText == "巴士"
-            
+
             androidx.compose.animation.AnimatedVisibility(
                 visible = isTransportContext,
                 enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
@@ -7715,11 +7715,11 @@ fun LedgerKeyboardPanel(
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("乘車工具", fontSize = 13.sp, color = TEXT_SECONDARY, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.weight(1f))
-                        
+
                         Surface(shape = RoundedCornerShape(12.dp), color = SURFACE_ELEVATED) {
                             Row(Modifier.padding(4.dp)) {
                                 val isBus = state.noteText == "巴士"
-                                
+
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
@@ -7727,15 +7727,15 @@ fun LedgerKeyboardPanel(
                                         .clickable(
                                             interactionSource = remember { MutableInteractionSource() },
                                             indication = null
-                                        ) { 
-                                            onStateChange(state.copy(noteText = "地鐵", category = "交通", focusedField = "amount")) 
+                                        ) {
+                                            onStateChange(state.copy(noteText = "地鐵", category = "交通", focusedField = "amount"))
                                         }
                                         .padding(horizontal = 16.dp, vertical = 6.dp)
                                 ) {
                                     Text("🚇 地鐵", fontSize = 13.sp, fontWeight = FontWeight.Bold,
                                         color = if (!isBus) Color.White else TEXT_SECONDARY)
                                 }
-                                
+
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
@@ -7743,8 +7743,8 @@ fun LedgerKeyboardPanel(
                                         .clickable(
                                             interactionSource = remember { MutableInteractionSource() },
                                             indication = null
-                                        ) { 
-                                            onStateChange(state.copy(noteText = "巴士", category = "交通", focusedField = "amount")) 
+                                        ) {
+                                            onStateChange(state.copy(noteText = "巴士", category = "交通", focusedField = "amount"))
                                         }
                                         .padding(horizontal = 16.dp, vertical = 6.dp)
                                 ) {
@@ -7864,7 +7864,7 @@ fun LedgerKeyboardPanel(
                         fontSize = 24.sp, color = TEXT_TERTIARY, fontWeight = FontWeight.Bold,
                         modifier = Modifier.align(Alignment.CenterStart)
                     )
-                    
+
                     val showText = if (state.amountText.isEmpty()) "0" else state.amountText
                     val highlightColor = if (state.selectAmountOnInput) Color(0xFFDBEAFE)
                                          else Color.Transparent
@@ -7881,7 +7881,7 @@ fun LedgerKeyboardPanel(
                             fontSize = 38.sp, fontWeight = FontWeight.Bold
                         )
                     }
-                    
+
                     if (state.amountText.isNotEmpty()) {
                         Box(
                             modifier = Modifier
@@ -7890,8 +7890,8 @@ fun LedgerKeyboardPanel(
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
-                                ) { 
-                                    onStateChange(state.copy(amountText = "", selectAmountOnInput = false, focusedField = "amount")) 
+                                ) {
+                                    onStateChange(state.copy(amountText = "", selectAmountOnInput = false, focusedField = "amount"))
                                 },
                             contentAlignment = Alignment.Center
                         ) {
@@ -8096,7 +8096,7 @@ fun LedgerKeyboardPanel(
 
             Spacer(Modifier.height(10.dp))
 
-            Row(Modifier.fillMaxWidth().height(64.dp),
+            Row(Modifier.fillMaxWidth().height(44.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
 
@@ -8176,7 +8176,7 @@ fun LedgerKeyboardPanel(
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(SURFACE_ELEVATED)
-                                .padding(start = 10.dp),
+                                .padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             // 圖標槽：闊度 0→30dp 推開文字；圓形視窗由中心向外揭示（非放大圖標）
@@ -8187,7 +8187,7 @@ fun LedgerKeyboardPanel(
                                 contentAlignment = Alignment.CenterStart
                             ) {
                                 if (iconReveal > 0.01f && matchedIconUrl.isNotBlank()) {
-                                    val iconFull = 24.dp
+                                    val iconFull = 22.dp
                                     Box(
                                         modifier = Modifier
                                             .size(iconFull * iconReveal)
@@ -8213,7 +8213,7 @@ fun LedgerKeyboardPanel(
                                 }
                             }
 
-                            TextField(
+                            BasicTextField(
                                 value = tfValue,
                                 onValueChange = { nv ->
                                     val now = android.os.SystemClock.uptimeMillis()
@@ -8226,43 +8226,27 @@ fun LedgerKeyboardPanel(
                                                 selection = TextRange(keep.length, keep.length)
                                             )
                                         }
-                                        return@TextField
+                                        return@BasicTextField
                                     }
                                     tfValue = nv
                                     onStateChange(state.copy(noteText = nv.text, editingNote = true))
                                 },
-                                placeholder = { Text("名稱") },
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                colors = TextFieldDefaults.colors(
-                                    focusedContainerColor = Color.Transparent,
-                                    unfocusedContainerColor = Color.Transparent,
-                                    focusedIndicatorColor = Color.Transparent,
-                                    unfocusedIndicatorColor = Color.Transparent,
-                                    disabledIndicatorColor = Color.Transparent
-                                ),
-                                trailingIcon = {
-                                    if (state.noteText.isNotEmpty()) {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = "清除",
-                                            tint = TEXT_SECONDARY,
-                                            modifier = Modifier
-                                                .size(20.dp)
-                                                .clickable(
-                                                    interactionSource = remember { MutableInteractionSource() },
-                                                    indication = null
-                                                ) {
-                                                    tfValue = TextFieldValue("")
-                                                    onStateChange(state.copy(noteText = "", editingNote = true))
-                                                    focusReq.requestFocus()
-                                                    keyboardController?.show()
-                                                }
-                                        )
-                                    }
-                                },
+                                textStyle = TextStyle(fontSize = 15.sp, color = TEXT_PRIMARY),
+                                cursorBrush = SolidColor(BRAND_PRIMARY),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                 keyboardActions = KeyboardActions(onDone = { onConfirm() }),
+                                decorationBox = { inner ->
+                                    Box(
+                                        Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        if (tfValue.text.isEmpty()) {
+                                            Text("名稱", fontSize = 15.sp, color = TEXT_TERTIARY)
+                                        }
+                                        inner()
+                                    }
+                                },
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
@@ -8274,6 +8258,26 @@ fun LedgerKeyboardPanel(
                                         }
                                     }
                             )
+
+                            if (state.noteText.isNotEmpty()) {
+                                Spacer(Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "清除",
+                                    tint = TEXT_SECONDARY,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {
+                                            tfValue = TextFieldValue("")
+                                            onStateChange(state.copy(noteText = "", editingNote = true))
+                                            focusReq.requestFocus()
+                                            keyboardController?.show()
+                                        }
+                                )
+                            }
                         }
 
                     } else {
@@ -8283,7 +8287,7 @@ fun LedgerKeyboardPanel(
                             modifier = Modifier.fillMaxSize(),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = SURFACE_ELEVATED, contentColor = TEXT_PRIMARY),
-                            contentPadding = PaddingValues(horizontal = 12.dp)
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -8361,6 +8365,7 @@ fun LedgerKeyboardPanel(
                             menuVisibleState.targetState = true
                         },
                         shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         modifier = Modifier
                             .width(110.dp)
                             .fillMaxHeight()
@@ -8418,7 +8423,7 @@ fun LedgerKeyboardPanel(
 
                                 Column(
                                     modifier = Modifier
-                                        .width(288.dp)
+                                        .width(248.dp)
                                         .clip(RoundedCornerShape(18.dp))
                                         .background(SURFACE_CARD)
                                         .padding(10.dp),
