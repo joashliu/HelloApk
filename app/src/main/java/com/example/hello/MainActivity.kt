@@ -7992,6 +7992,8 @@ fun LedgerKeyboardPanel(
                                             key(s) {
                                                 // pointerInteropFilter：系統 IME 開啟時仍收到原生 touch，唔會第一下只收鍵盤
                                                 var pressed by remember { mutableStateOf(false) }
+                                                val iconUrl = noteIconMap[s] ?: ""
+                                                val chipBgColor = rememberIconMutedBgColor(iconUrl)
                                                 Surface(
                                                     modifier = Modifier
                                                         .height(44.dp)
@@ -8018,19 +8020,20 @@ fun LedgerKeyboardPanel(
                                                             }
                                                         },
                                                     shape = RoundedCornerShape(12.dp),
-                                                    color = if (pressed) BRAND_PRIMARY_LIGHT else SURFACE_ELEVATED
+                                                    color = if (pressed) BRAND_PRIMARY_LIGHT else chipBgColor
                                                 ) {
                                                     Row(
                                                         Modifier.padding(horizontal = 10.dp).fillMaxHeight(),
                                                         horizontalArrangement = Arrangement.Center,
                                                         verticalAlignment = Alignment.CenterVertically
                                                     ) {
-                                                        IconView(noteIconMap[s] ?: "", s, size = 18.dp)
+                                                        IconView(iconUrl, s, size = 18.dp)
                                                         Spacer(Modifier.width(6.dp))
                                                         Text(
                                                             s,
                                                             fontSize = 13.sp,
                                                             color = TEXT_PRIMARY,
+                                                            fontWeight = FontWeight.Medium,
                                                             maxLines = 1,
                                                             overflow = TextOverflow.Ellipsis
                                                         )
@@ -9023,21 +9026,21 @@ fun IconSourceOption(icon: ImageVector, label: String, tint: Color = TEXT_PRIMAR
 }
 
 @Composable
-fun QuickInputChip(
-    name: String,
-    iconUrl: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null
-) {
+fun rememberIconMutedBgColor(iconUrl: String): Color {
     val ctx = LocalContext.current
     var extracted by remember(iconUrl) {
         mutableStateOf(if (iconUrl.isBlank()) null else dominantColorCache[iconUrl])
     }
 
     LaunchedEffect(iconUrl) {
-        if (iconUrl.isBlank()) { extracted = null; return@LaunchedEffect }
-        dominantColorCache[iconUrl]?.let { extracted = it; return@LaunchedEffect }
+        if (iconUrl.isBlank()) {
+            extracted = null
+            return@LaunchedEffect
+        }
+        dominantColorCache[iconUrl]?.let {
+            extracted = it
+            return@LaunchedEffect
+        }
         val computed = withContext(Dispatchers.IO) {
             try {
                 val request = ImageRequest.Builder(ctx)
@@ -9068,7 +9071,18 @@ fun QuickInputChip(
         }
     }
 
-    val bgColor = extracted ?: SURFACE_ELEVATED
+    return extracted ?: SURFACE_ELEVATED
+}
+
+@Composable
+fun QuickInputChip(
+    name: String,
+    iconUrl: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
+) {
+    val bgColor = rememberIconMutedBgColor(iconUrl)
 
     Surface(
         modifier = modifier
