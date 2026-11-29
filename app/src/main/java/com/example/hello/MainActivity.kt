@@ -3490,19 +3490,24 @@ private fun BoxScope.KeyboardAndFabLayer(
     )
     val focusManager = LocalFocusManager.current
     val imeBottomPx = WindowInsets.ime.getBottom(density)
+    val imeTargetBottomPx = WindowInsets.imeAnimationTarget.getBottom(density)
     val navBottomPx = WindowInsets.navigationBars.getBottom(density)
     val imeLiftDp = with(density) { (imeBottomPx - navBottomPx).coerceAtLeast(0).toDp() }
     val imeOpen = imeLiftDp > 0.dp
-    val bottomChromePad = if (imeOpen) 8.dp else NAV_HEIGHT + NAV_BOTTOM_PADDING + 12.dp
+    // 系統鍵盤一開始收起就會即刻變 false（唔使等鍵盤完全消失）
+    val imeTargetOpen = (imeTargetBottomPx - navBottomPx) > 0
+    // 令搜尋框同 FAB 落到導航欄上方就自然停低，唔會先跌到貼底再瞬移彈返上嚟
+    val restChromePad = NAV_HEIGHT + NAV_BOTTOM_PADDING + 12.dp
+    val bottomChromePad = (restChromePad - imeLiftDp).coerceAtLeast(8.dp)
 
-    // 系統鍵盤由開變關時，清走搜尋框焦點，避免殘留游標同建議列表
-    var prevImeOpen by remember { mutableStateOf(imeOpen) }
-    LaunchedEffect(imeOpen) {
-        if (prevImeOpen && !imeOpen && filterSearchHasFocus) {
+    // 系統鍵盤一開始收起就清走焦點，避免殘留游標同拖慢消失時機
+    var prevImeTargetOpen by remember { mutableStateOf(imeTargetOpen) }
+    LaunchedEffect(imeTargetOpen) {
+        if (prevImeTargetOpen && !imeTargetOpen && filterSearchHasFocus) {
             onFilterSearchFocusChange(false)
             focusManager.clearFocus(force = true)
         }
-        prevImeOpen = imeOpen
+        prevImeTargetOpen = imeTargetOpen
     }
 
     // OCR 懸浮掣避讓鍵盤：由 Controller 判斷「掣本身有冇喺鍵盤區域內」
@@ -3648,91 +3653,110 @@ private fun BoxScope.KeyboardAndFabLayer(
         )
 
         // [4] 搜尋建議浮出層
-        if (currentPage == 0 && filterModeOn && filterSearchHasFocus && imeOpen) {
-            val filterSuggestions = remember(filterSearch.text, allNoteNames) {
+        val filterSuggestions = remember(filterSearch.text, allNoteNames, currentPage, filterModeOn) {
+            if (currentPage == 0 && filterModeOn) {
                 filterNoteSuggestions(filterSearch.text, allNoteNames)
+            } else {
+                emptyList()
             }
-            if (filterSuggestions.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = bottomChromePad + 56.dp + 4.dp)
-                        .zIndex(20f)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = SURFACE_CARD,
-                        border = BorderStroke(0.5.dp, DIVIDER_COLOR),
+        }
+        val lastNonEmptySuggestions = remember { arrayOf<List<String>>(emptyList()) }
+        val renderSuggestions = if (filterSuggestions.isNotEmpty()) {
+            lastNonEmptySuggestions[0] = filterSuggestions
+            filterSuggestions
+        } else {
+            lastNonEmptySuggestions[0]
+        }
+        val showFilterSuggestions =
+            currentPage == 0 &&
+                filterModeOn &&
+                filterSearchHasFocus &&
+                imeTargetOpen &&
+                filterSuggestions.isNotEmpty()
+
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showFilterSuggestions,
+            enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                slideInVertically(tween(200, easing = FastOutSlowInEasing)) { it / 5 },
+            exit = fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+                slideOutVertically(tween(170, easing = FastOutSlowInEasing)) { it / 5 },
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = bottomChromePad + 56.dp + 4.dp)
+                .zIndex(20f)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = SURFACE_CARD,
+                border = BorderStroke(0.5.dp, DIVIDER_COLOR),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 260.dp)
+                    .animateContentSize(
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 350f),
+                        alignment = Alignment.BottomCenter
+                    )
+            ) {
+                BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp)) {
+                    val maxChipWidth = maxWidth
+                    val suggestScroll = rememberScrollState()
+                    FlowRow(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 260.dp)
-                            .animateContentSize(
-                                animationSpec = spring(dampingRatio = 0.85f, stiffness = 350f),
-                                alignment = Alignment.BottomCenter
-                            )
+                            .verticalScroll(suggestScroll)
+                            .padding(bottom = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp)) {
-                            val maxChipWidth = maxWidth
-                            val suggestScroll = rememberScrollState()
-                            FlowRow(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .verticalScroll(suggestScroll)
-                                    .padding(bottom = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                filterSuggestions.forEach { s ->
-                                    key(s) {
-                                        var pressed by remember { mutableStateOf(false) }
-                                        Surface(
-                                            modifier = Modifier
-                                                .height(44.dp)
-                                                .widthIn(max = maxChipWidth)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .pointerInteropFilter { ev ->
-                                                    when (ev.actionMasked) {
-                                                        android.view.MotionEvent.ACTION_DOWN -> {
-                                                            pressed = true
-                                                            true
-                                                        }
-                                                        android.view.MotionEvent.ACTION_UP -> {
-                                                            if (pressed) {
-                                                                pressed = false
-                                                                onFilterSearchChange(TextFieldValue(s))
-                                                                onFilterSearchFocusChange(false)
-                                                                focusManager.clearFocus(force = true)
-                                                            }
-                                                            true
-                                                        }
-                                                        android.view.MotionEvent.ACTION_CANCEL -> {
-                                                            pressed = false
-                                                            true
-                                                        }
-                                                        else -> true
+                        renderSuggestions.forEach { s ->
+                            key(s) {
+                                var pressed by remember { mutableStateOf(false) }
+                                Surface(
+                                    modifier = Modifier
+                                        .height(44.dp)
+                                        .widthIn(max = maxChipWidth)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .pointerInteropFilter { ev ->
+                                            when (ev.actionMasked) {
+                                                android.view.MotionEvent.ACTION_DOWN -> {
+                                                    pressed = true
+                                                    true
+                                                }
+                                                android.view.MotionEvent.ACTION_UP -> {
+                                                    if (pressed) {
+                                                        pressed = false
+                                                        onFilterSearchChange(TextFieldValue(s))
+                                                        onFilterSearchFocusChange(false)
+                                                        focusManager.clearFocus(force = true)
                                                     }
-                                                },
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = if (pressed) BRAND_PRIMARY_LIGHT else SURFACE_ELEVATED
-                                        ) {
-                                            Row(
-                                                Modifier.padding(horizontal = 10.dp).fillMaxHeight(),
-                                                horizontalArrangement = Arrangement.Center,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                IconView(noteIconMap[s] ?: "", s, size = 18.dp)
-                                                Spacer(Modifier.width(6.dp))
-                                                Text(
-                                                    s,
-                                                    fontSize = 13.sp,
-                                                    color = TEXT_PRIMARY,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
+                                                    true
+                                                }
+                                                android.view.MotionEvent.ACTION_CANCEL -> {
+                                                    pressed = false
+                                                    true
+                                                }
+                                                else -> true
                                             }
-                                        }
+                                        },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (pressed) BRAND_PRIMARY_LIGHT else SURFACE_ELEVATED
+                                ) {
+                                    Row(
+                                        Modifier.padding(horizontal = 10.dp).fillMaxHeight(),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        IconView(noteIconMap[s] ?: "", s, size = 18.dp)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            s,
+                                            fontSize = 13.sp,
+                                            color = TEXT_PRIMARY,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -3741,8 +3765,6 @@ private fun BoxScope.KeyboardAndFabLayer(
                 }
             }
         }
-    }
-}
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun AnimatedFabLayer(
