@@ -2359,10 +2359,12 @@ fun MainApp(
         }
     }
 
-    // ★ 比較頁快照 - 導航切換觸發
+    // ★ 比較頁快照 & 月曆頁預設類別 - 導航切換觸發
     LaunchedEffect(currentPage) {
         if (currentPage == 1) vm.onComparePageEnter()
         else vm.onComparePageExit()
+
+        if (currentPage == 2) vm.onCalendarPageEnter()
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
