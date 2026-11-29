@@ -3495,6 +3495,16 @@ private fun BoxScope.KeyboardAndFabLayer(
     val imeOpen = imeLiftDp > 0.dp
     val bottomChromePad = if (imeOpen) 8.dp else NAV_HEIGHT + NAV_BOTTOM_PADDING + 12.dp
 
+    // 系統鍵盤由開變關時，清走搜尋框焦點，避免殘留游標同建議列表
+    var prevImeOpen by remember { mutableStateOf(imeOpen) }
+    LaunchedEffect(imeOpen) {
+        if (prevImeOpen && !imeOpen && filterSearchHasFocus) {
+            onFilterSearchFocusChange(false)
+            focusManager.clearFocus(force = true)
+        }
+        prevImeOpen = imeOpen
+    }
+
     // OCR 懸浮掣避讓鍵盤：由 Controller 判斷「掣本身有冇喺鍵盤區域內」
     // —— 喺先抬升（啱啱好離開鍵盤頂邊）；唔喺就唔會刻意升高
     LaunchedEffect(imeBottomPx) {
@@ -3638,7 +3648,7 @@ private fun BoxScope.KeyboardAndFabLayer(
         )
 
         // [4] 搜尋建議浮出層
-        if (currentPage == 0 && filterModeOn && filterSearchHasFocus) {
+        if (currentPage == 0 && filterModeOn && filterSearchHasFocus && imeOpen) {
             val filterSuggestions = remember(filterSearch.text, allNoteNames) {
                 filterNoteSuggestions(filterSearch.text, allNoteNames)
             }
