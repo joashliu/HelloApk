@@ -3740,6 +3740,8 @@ private fun BoxScope.KeyboardAndFabLayer(
                         renderSuggestions.forEach { s ->
                             key(s) {
                                 var pressed by remember { mutableStateOf(false) }
+                                val iconUrl = noteIconMap[s] ?: ""
+                                val chipBgColor = rememberIconMutedBgColor(iconUrl)
                                 Surface(
                                     modifier = Modifier
                                         .height(44.dp)
@@ -3768,19 +3770,20 @@ private fun BoxScope.KeyboardAndFabLayer(
                                             }
                                         },
                                     shape = RoundedCornerShape(12.dp),
-                                    color = if (pressed) BRAND_PRIMARY_LIGHT else SURFACE_ELEVATED
+                                    color = if (pressed) BRAND_PRIMARY_LIGHT else chipBgColor
                                 ) {
                                     Row(
                                         Modifier.padding(horizontal = 10.dp).fillMaxHeight(),
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        IconView(noteIconMap[s] ?: "", s, size = 18.dp)
+                                        IconView(iconUrl, s, size = 18.dp)
                                         Spacer(Modifier.width(6.dp))
                                         Text(
                                             s,
                                             fontSize = 13.sp,
                                             color = TEXT_PRIMARY,
+                                            fontWeight = FontWeight.Medium,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
