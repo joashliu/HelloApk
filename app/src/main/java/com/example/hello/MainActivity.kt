@@ -8695,6 +8695,7 @@ fun LedgerKeyboardPanel(
                         }
                     }
                 }
+            }
 
             Spacer(Modifier.height(10.dp))
 
