@@ -4324,11 +4324,20 @@ fun LedgerContent(
     val headerExpandProgress = remember {
         Animatable(if (headerEnterFromHidden) 0f else 1f)
     }
+    // 同步標記：避免 LaunchedEffect 未跑前第一幀仲讀到舊值 1f 而閃現
+    var headerHiddenArmed by remember { mutableStateOf(false) }
+
     LaunchedEffect(headerEnterFromHidden) {
-        if (!headerEnterFromHidden) return@LaunchedEffect
-        if (headerExpandProgress.value > 0.01f) {
-            headerExpandProgress.snapTo(0f)
+        if (!headerEnterFromHidden) {
+            headerHiddenArmed = false
+            if (headerExpandProgress.value < 0.999f) {
+                headerExpandProgress.snapTo(1f)
+            }
+            return@LaunchedEffect
         }
+        headerHiddenArmed = false
+        headerExpandProgress.snapTo(0f)
+        headerHiddenArmed = true
         delay(HEADER_KEYBOARD_EXPAND_DELAY_MS)
         headerExpandProgress.animateTo(
             1f,
@@ -4336,7 +4345,7 @@ fun LedgerContent(
         )
         onHeaderEnterConsumed()
     }
-    val headerP = headerExpandProgress.value
+    val headerP = if (headerEnterFromHidden && !headerHiddenArmed) 0f else headerExpandProgress.value
     var quickInputCollapseOffset by remember { mutableFloatStateOf(0f) }
     var isAutoAnimating by remember { mutableStateOf(false) }
 
@@ -4677,7 +4686,11 @@ fun LedgerContent(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .graphicsLayer { alpha = 0.35f + 0.65f * headerP.coerceIn(0f, 1f) }
+                    .clipToBounds()
+                    .graphicsLayer {
+                        val p = headerP.coerceIn(0f, 1f)
+                        alpha = if (p <= 0.001f) 0f else (0.35f + 0.65f * p)
+                    }
                     .layout { measurable, constraints ->
                         // 用無限高量度真實全高，避免被「動畫中嘅矮高度」反餵
                         val loose = constraints.copy(
@@ -4697,7 +4710,6 @@ fun LedgerContent(
                             placeable.placeRelative(0, animatedH - fullH)
                         }
                     }
-                    .clipToBounds()
             ) {
             BoxWithConstraints(
                 modifier = Modifier
