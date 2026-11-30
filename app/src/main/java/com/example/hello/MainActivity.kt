@@ -5425,7 +5425,11 @@ fun TopStats(
                                 compactProgressProvider = progressProvider,
                                 iconNormal = Icons.Default.Receipt,
                                 iconColorNormal = Color(0xFFF59E0B),
-                                labelNormal = "均支",
+                                labelNormal = when {
+                                    !isFilterMode -> "均支"
+                                    categoryName == "飲食" -> "每餐平均"
+                                    else -> "每項平均"
+                                },
                                 valueNormal = formatAmountNoDecimal(avgExpense ?: 0.0),
                                 valueColorNormal = Color(0xFFF59E0B),
                                 animateValues = animateValues
