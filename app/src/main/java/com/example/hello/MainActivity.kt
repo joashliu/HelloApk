@@ -4748,6 +4748,7 @@ fun LedgerContent(
                             isFilterMode = filterMode,
                             filteredCount = displayCount,
                             showCategory = showCategoryChip, categoryName = cachedCategory,
+                            selectedFilterCategory = filterCategory,
                             avgExpense = avgExpense,
                             avgMorningLabel = avgMorningLabel,
                             avgAfternoonLabel = avgAfternoonLabel,
@@ -5201,11 +5202,13 @@ enum class StatBlockType { CAT, INC, EXP, AVG, BAL, COUNT, TIME_AM, TIME_PM }
 private data class BlockGeometry(val x: Dp, val y: Dp, val w: Dp, val h: Dp)
 
 @Composable
+@Composable
 fun TopStats(
     hasIncome: Boolean, hasExpense: Boolean,
     income: Double, expense: Double,
     isFilterMode: Boolean = false, filteredCount: Int? = null,
     showCategory: Boolean = false, categoryName: String = "",
+    selectedFilterCategory: String? = null,
     avgExpense: Double? = null,
     avgMorningLabel: String? = null,
     avgAfternoonLabel: String? = null,
@@ -5427,7 +5430,7 @@ fun TopStats(
                                 iconColorNormal = Color(0xFFF59E0B),
                                 labelNormal = when {
                                     !isFilterMode -> "均支"
-                                    categoryName == "飲食" -> "每餐平均"
+                                    selectedFilterCategory == "飲食" -> "每餐平均"
                                     else -> "每項平均"
                                 },
                                 valueNormal = formatAmountNoDecimal(avgExpense ?: 0.0),
