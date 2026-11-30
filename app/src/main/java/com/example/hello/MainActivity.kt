@@ -5202,7 +5202,6 @@ enum class StatBlockType { CAT, INC, EXP, AVG, BAL, COUNT, TIME_AM, TIME_PM }
 private data class BlockGeometry(val x: Dp, val y: Dp, val w: Dp, val h: Dp)
 
 @Composable
-@Composable
 fun TopStats(
     hasIncome: Boolean, hasExpense: Boolean,
     income: Double, expense: Double,
