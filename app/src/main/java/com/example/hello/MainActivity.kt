@@ -2294,13 +2294,106 @@ fun MainApp(
         }
     }
 
-    // 其他頁撳 FAB 返記帳頁：首幀由隱藏狀態開始滑入（避免閃爍）
+    // ★ 分頁轉場狀態：FAB 返記帳頁用短距離垂直微移（Shared Axis Y），一般導覽列切換用俐落淡入淡出
+    val pageDecelEasing = remember {
+        androidx.compose.animation.core.CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+    }
+    var leavingPage by remember { mutableStateOf<Int?>(null) }
+    var isFabVerticalTransition by remember { mutableStateOf(false) }
+    var pageTransitionToken by remember { mutableIntStateOf(0) }
+    var appliedTransitionToken by remember { mutableIntStateOf(0) }
+    val pageTransitionProgress = remember { Animatable(1f) }
+
+    fun switchToPage(target: Int, fabVertical: Boolean = false) {
+        if (target == currentPage) return
+        if (target !in visitedPages) visitedPages = visitedPages + target
+        leavingPage = currentPage
+        isFabVerticalTransition = fabVertical
+        pageTransitionToken++
+        currentPage = target
+    }
+
+    LaunchedEffect(pageTransitionToken) {
+        if (pageTransitionToken == 0) return@LaunchedEffect
+        pageTransitionProgress.snapTo(0f)
+        appliedTransitionToken = pageTransitionToken
+        pageTransitionProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = if (isFabVerticalTransition) 320 else 180,
+                easing = androidx.compose.animation.core.LinearEasing
+            )
+        )
+        leavingPage = null
+        isFabVerticalTransition = false
+    }
+
+    fun Modifier.pageTransitionLayer(pageIndex: Int): Modifier {
+        val active = currentPage == pageIndex
+        val isLeaving = leavingPage == pageIndex && pageIndex != currentPage
+        return this
+            .zIndex(
+                when {
+                    active -> 1f
+                    isLeaving -> 0f
+                    else -> -1f
+                }
+            )
+            .graphicsLayer {
+                if (!active && !isLeaving) {
+                    alpha = 0f
+                    translationX = 100_000f
+                    translationY = 0f
+                    return@graphicsLayer
+                }
+
+                // 同步防閃：LaunchedEffect 未跑 snapTo(0f) 前，第一幀強制由 0f 開始
+                val rawP = if (appliedTransitionToken != pageTransitionToken) {
+                    0f
+                } else {
+                    pageTransitionProgress.value.coerceIn(0f, 1f)
+                }
+
+                if (isFabVerticalTransition) {
+                    if (isLeaving) {
+                        // 舊頁：前段約 170ms 輕輕向下沉 36.dp 同時淡出
+                        val tOut = (rawP / 0.53f).coerceIn(0f, 1f)
+                        val easedOut = androidx.compose.animation.core.FastOutLinearInEasing.transform(tOut)
+                        val outAlpha = 1f - easedOut
+                        alpha = outAlpha
+                        translationY = easedOut * 36.dp.toPx()
+                        translationX = if (outAlpha <= 0.001f) 100_000f else 0f
+                    } else {
+                        // 記帳頁：接住舊頁淡出，由上方 -32.dp 順滑落返原位＋淡入（同下面升起嘅鍵盤配合）
+                        val tIn = ((rawP - 0.12f) / 0.88f).coerceIn(0f, 1f)
+                        val easedIn = pageDecelEasing.transform(tIn)
+                        alpha = easedIn
+                        translationY = (1f - easedIn) * (-32.dp.toPx())
+                        translationX = 0f
+                    }
+                } else {
+                    // 平時撳底部導覽列：俐落短淡入淡出
+                    if (isLeaving) {
+                        val outAlpha = (1f - rawP * 1.4f).coerceIn(0f, 1f)
+                        alpha = outAlpha
+                        translationY = 0f
+                        translationX = if (outAlpha <= 0.001f) 100_000f else 0f
+                    } else {
+                        alpha = rawP
+                        translationY = 0f
+                        translationX = 0f
+                    }
+                }
+            }
+    }
+
+    // 成頁已經由上向下微移進場，唔再單獨隱藏 TopStats 避免雙重位移
     var headerEnterFromHidden by remember { mutableStateOf(false) }
 
     fun goLedgerAndAdd(openKeyboard: () -> Unit = {}) {
         if (currentPage != 0) {
-            headerEnterFromHidden = true
-            currentPage = 0
+            headerEnterFromHidden = false
+            switchToPage(0, fabVertical = true)
         }
         openKeyboard()
     }
@@ -2663,7 +2756,7 @@ fun MainApp(
         if (keyboardLaunchToken > 0) {
             delay(400)
             if (filter.modeOn) exitFilterMode()
-            if (currentPage != 0) currentPage = 0
+            if (currentPage != 0) switchToPage(0, fabVertical = true)
 
             val note = prefillNoteOnLaunch
             val amt = prefillAmountOnLaunch
@@ -2723,20 +2816,11 @@ fun MainApp(
             )
 
             // ===== 4 個頁面容器 =====
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
 
                 // ===== Page 0: 記帳 =====
                 if (0 in visitedPages) {
-                    val active = currentPage == 0
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .zIndex(if (active) 0f else -1f)
-                            .graphicsLayer {
-                                alpha = if (active) 1f else 0f
-                                translationX = if (active) 0f else 100_000f
-                            }
-                    ) {
+                    Box(Modifier.fillMaxSize().pageTransitionLayer(0)) {
                         LedgerContent(
                             isFirstShow = !ledgerHasBeenShownOnce,
                             loading = ui.loading,
@@ -2800,16 +2884,7 @@ fun MainApp(
 
                 // ===== Page 1: 比較 =====
                 if (1 in visitedPages) {
-                    val active = currentPage == 1
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .zIndex(if (active) 0f else -1f)
-                            .graphicsLayer {
-                                alpha = if (active) 1f else 0f
-                                translationX = if (active) 0f else 100_000f
-                            }
-                    ) {
+                    Box(Modifier.fillMaxSize().pageTransitionLayer(1)) {
                         val compareMonthA by vm.compareMonthA.collectAsState()
                         val compareMonthB by vm.compareMonthB.collectAsState()
                         val compareUi by vm.compareUiState.collectAsState()
@@ -2837,15 +2912,7 @@ fun MainApp(
                 // ===== Page 2: 月曆 =====
                 if (2 in visitedPages) {
                     val active = currentPage == 2
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .zIndex(if (active) 0f else -1f)
-                            .graphicsLayer {
-                                alpha = if (active) 1f else 0f
-                                translationX = if (active) 0f else 100_000f
-                            }
-                    ) {
+                    Box(Modifier.fillMaxSize().pageTransitionLayer(2)) {
                         val calendarMonthKey by vm.calendarMonthKey.collectAsState()
                         val calendarFilterCategory by vm.calendarFilterCategory.collectAsState()
                         val calendarUi by vm.calendarUiState.collectAsState()
@@ -2876,16 +2943,7 @@ fun MainApp(
 
                 // ===== Page 3: 透視 =====
                 if (3 in visitedPages) {
-                    val active = currentPage == 3
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .zIndex(if (active) 0f else -1f)
-                            .graphicsLayer {
-                                alpha = if (active) 1f else 0f
-                                translationX = if (active) 0f else 100_000f
-                            }
-                    ) {
+                    Box(Modifier.fillMaxSize().pageTransitionLayer(3)) {
                         val pivotUi by vm.pivotUiState.collectAsState()
                         PivotContent(
                             pivotUi = pivotUi,
@@ -2978,7 +3036,7 @@ fun MainApp(
                     if (idx == 0 && currentPage == 0) {
                         scrollToTopTrigger++
                     }
-                    currentPage = idx
+                    switchToPage(idx, fabVertical = false)
                 },
                 modifier = Modifier
             )
@@ -2996,7 +3054,7 @@ fun MainApp(
             filterSearchFocusRequester = filterSearchFocusRequester,
             onFilterButtonTap = {
                 if (currentPage != 0) {
-                    currentPage = 0
+                    switchToPage(0, fabVertical = false)
                     vm.setFilterModeOn(true)
                 } else if (!filter.modeOn) {
                     vm.setFilterModeOn(true)
