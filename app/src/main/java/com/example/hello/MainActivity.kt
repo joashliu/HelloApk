@@ -5506,8 +5506,13 @@ private fun AnimatedStatBlock(
                 maxLines = 1,
                 softWrap = false,
                 modifier = Modifier.graphicsLayer {
-                    // 由淺灰（TEXT_SECONDARY 視覺）平滑過渡到深黑（TEXT_PRIMARY），零重組
-                    alpha = 0.62f + 0.38f * compactProgressProvider().coerceIn(0f, 1f)
+                    val p = compactProgressProvider().coerceIn(0f, 1f)
+                    // 筆數縮細時同圖示同步淡出隱藏「筆數」，其他 chips 照舊由淺灰過渡到深黑
+                    alpha = if (isCount) {
+                        0.62f * (1f - p * 2f).coerceIn(0f, 1f)
+                    } else {
+                        0.62f + 0.38f * p
+                    }
                 }
             )
             // ★ 固定 19.sp 排版一次，動畫期間由 GPU placeRelativeWithLayer 縮放，唔再每幀重算字體
@@ -5563,29 +5568,34 @@ private fun AnimatedStatBlock(
             val gapCompact = 6.dp.roundToPx()
             val scaledValW = (valueP.width * valueScale).roundToInt()
             val scaledUnitW = if (isCount) (unitP.width * valueScale * countReveal).roundToInt() else 0
-            val cTotalW = labelP.width + gapCompact + scaledValW + scaledUnitW
+            val cTotalW = if (isCount) {
+                scaledValW + scaledUnitW
+            } else {
+                labelP.width + gapCompact + scaledValW
+            }
             val cStartX = (constraints.maxWidth - cTotalW) / 2
 
-            val cLabelX = cStartX
+            val cLabelX = if (isCount) nLabelX else cStartX
+            val cIconX = if (isCount) nIconX else cLabelX
             val cLabelY = (constraints.maxHeight - labelP.height) / 2
-            val cValueVisualLeft = cLabelX + labelP.width + gapCompact
+            val cValueVisualLeft = if (isCount) cStartX else (cLabelX + labelP.width + gapCompact)
             val cValueX = cValueVisualLeft - (valueP.width - scaledValW) / 2
             val cValueY = (constraints.maxHeight - valueP.height) / 2
 
-            iconP.placeRelative(lerpI(nIconX, cLabelX, p), lerpI(nIconY, cLabelY, p))
+            val placedValueX = lerpI(nValueX, cValueX, p)
+            val placedValueY = lerpI(nValueY, cValueY, p)
+
+            iconP.placeRelative(lerpI(nIconX, cIconX, p), lerpI(nIconY, cLabelY, p))
             labelP.placeRelative(lerpI(nLabelX, cLabelX, p), lerpI(nLabelY, cLabelY, p))
-            valueP.placeRelativeWithLayer(
-                lerpI(nValueX, cValueX, p),
-                lerpI(nValueY, cValueY, p)
-            ) {
+            valueP.placeRelativeWithLayer(placedValueX, placedValueY) {
                 scaleX = valueScale
                 scaleY = valueScale
             }
             if (isCount && countReveal > 0.01f) {
                 val unitScaledFullW = (unitP.width * valueScale).roundToInt()
-                val unitVisualLeft = cValueVisualLeft + scaledValW
-                val unitX = unitVisualLeft - (unitP.width - unitScaledFullW) / 2
-                val unitY = (constraints.maxHeight - unitP.height) / 2
+                val actualValueVisualRight = placedValueX + (valueP.width + scaledValW) / 2
+                val unitX = actualValueVisualRight - (unitP.width - unitScaledFullW) / 2
+                val unitY = placedValueY + (valueP.height - unitP.height) / 2
                 unitP.placeRelativeWithLayer(unitX, unitY) {
                     scaleX = valueScale
                     scaleY = valueScale
