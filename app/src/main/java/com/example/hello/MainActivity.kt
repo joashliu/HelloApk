@@ -5236,9 +5236,10 @@ fun TopStats(
             if ((avgExpense ?: 0.0) > 0.0) list.add(StatBlockType.AVG)
             if (balance != 0.0) list.add(StatBlockType.BAL)
         }
-        if (list.isEmpty()) list.add(StatBlockType.COUNT)
+        if (list.isEmpty() && isFilterMode) list.add(StatBlockType.COUNT)
         list
     }
+    val isCurrentMonthEmpty = !isFilterMode && activeBlocks.isEmpty()
 
     BoxWithConstraints(
         modifier = Modifier
@@ -5328,6 +5329,42 @@ fun TopStats(
                     }
                 }
         ) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isCurrentMonthEmpty,
+                enter = fadeIn(tween(250)) + scaleIn(spring(0.85f, 300f), initialScale = 0.92f),
+                exit = fadeOut(tween(200)) + scaleOut(spring(0.85f, 300f), targetScale = 0.92f),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(10.dp))
+                        .drawBehind {
+                            val p = progressState.value.coerceIn(0f, 1f)
+                            if (p > 0.005f) {
+                                val r = CornerRadius(10.dp.toPx())
+                                drawRoundRect(
+                                    color = SURFACE_CARD.copy(alpha = p),
+                                    cornerRadius = r
+                                )
+                                drawRoundRect(
+                                    color = DIVIDER_COLOR.copy(alpha = 0.5f * p),
+                                    cornerRadius = r,
+                                    style = Stroke(width = 0.5.dp.toPx())
+                                )
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "本月尚未有紀錄",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TEXT_SECONDARY
+                    )
+                }
+            }
+
             allPossibleBlocks.forEach { block ->
                 val isVisible = activeBlocks.contains(block)
 
