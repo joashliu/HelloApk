@@ -8106,7 +8106,10 @@ fun LedgerKeyboardPanel(
     val ctx = LocalContext.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val panelScope = rememberCoroutineScope()
+    val latestState by rememberUpdatedState(state)
+    val latestOnStateChange by rememberUpdatedState(onStateChange)
     var noteFieldFocused by remember { mutableStateOf(false) }
+    var selectRateOnInput by remember { mutableStateOf(false) }
     // 揀建議後短暫忽略 TextField onValueChange（IME composing 強制 commit 會蓋掉）
     var suppressNoteInputUntil by remember { mutableLongStateOf(0L) }
     var pendingSuggestionNote by remember { mutableStateOf<String?>(null) }
@@ -8117,16 +8120,20 @@ fun LedgerKeyboardPanel(
     // 系統輸入法控制器：收返系統鍵盤時用（喺面板頂層聲明，俾數字鍵盤顯示區同 IME 監聽共用）
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    // 🟢 系統輸入法（IME）隱藏後自動改返顯示數字鍵盤：
-    //   有時系統輸入法會卡喺候選詞區域，令自訂數字鍵盤一直被蓋住、無法輸入數字。
-    //   一旦偵測到系統鍵盤收埋（imeOpen: true -> false）而焦點仍停留喺名稱／匯率輸入，
-    //   就自動收起輸入法、將焦點切返金額，令數字鍵盤重新顯示出嚟。
-    LaunchedEffect(imeOpen) {
-        if (!imeOpen && (state.focusedField == "note" || state.editingNote)) {
-            keyboardController?.hide()
+    fun clearNoteFocusSafely() {
+        keyboardController?.hide()
+        if (noteFieldFocused) {
             noteFieldFocused = false
-            focusManager.clearFocus(force = true)
-            onStateChange(state.copy(focusedField = "amount", editingNote = false))
+            runCatching { focusManager.clearFocus(force = false) }
+        }
+    }
+
+    // 🟢 系統輸入法（IME）隱藏後自動改返顯示數字鍵盤
+    LaunchedEffect(imeOpen) {
+        val cur = latestState
+        if (!imeOpen && (cur.focusedField == "note" || cur.editingNote)) {
+            clearNoteFocusSafely()
+            latestOnStateChange(cur.copy(focusedField = "amount", editingNote = false))
         }
     }
 
@@ -8135,34 +8142,34 @@ fun LedgerKeyboardPanel(
         val now = android.os.SystemClock.uptimeMillis()
         suppressNoteInputUntil = now + 400L
         pendingSuggestionNote = picked
-        onStateChange(
-            state.copy(
+        val s0 = latestState
+        latestOnStateChange(
+            s0.copy(
                 noteText = picked,
-                category = cat ?: state.category,
+                category = cat ?: s0.category,
                 editingNote = false,
                 focusedField = "amount"
             )
         )
-        noteFieldFocused = false
-        focusManager.clearFocus(force = true)
-        // 等 IME 強制 commit「SU」完成後，再寫一次真正選中嘅名稱
+        clearNoteFocusSafely()
+        // 等 IME 強制 commit「SU」完成後，再寫一次真正選中嘅名稱（保留用戶其後切換嘅欄位）
         panelScope.launch {
             delay(100)
-            onStateChange(
-                state.copy(
+            val s1 = latestState
+            latestOnStateChange(
+                s1.copy(
                     noteText = picked,
-                    category = cat ?: state.category,
-                    editingNote = false,
-                    focusedField = "amount"
+                    category = cat ?: s1.category,
+                    editingNote = false
                 )
             )
             delay(120)
-            onStateChange(
-                state.copy(
+            val s2 = latestState
+            latestOnStateChange(
+                s2.copy(
                     noteText = picked,
-                    category = cat ?: state.category,
-                    editingNote = false,
-                    focusedField = "amount"
+                    category = cat ?: s2.category,
+                    editingNote = false
                 )
             )
             pendingSuggestionNote = null
@@ -8172,17 +8179,23 @@ fun LedgerKeyboardPanel(
     LaunchedEffect(state.noteText) {
         if (state.noteText.isNotBlank()) {
             val lastCat = noteCategoryMap[state.noteText]
-            if (lastCat != null && lastCat != state.category) {
+            val cur = latestState
+            if (lastCat != null && lastCat != cur.category) {
                 // 只改 category，保留當前 noteText
-                onStateChange(state.copy(noteText = state.noteText, category = lastCat))
+                latestOnStateChange(cur.copy(noteText = cur.noteText, category = lastCat))
             }
         }
     }
 
     LaunchedEffect(state.focusedField) {
+        if (state.focusedField != "rate") {
+            selectRateOnInput = false
+        }
         if (state.focusedField == "amount" || state.focusedField == "rate") {
-            noteFieldFocused = false
-            focusManager.clearFocus(force = true)
+            if (noteFieldFocused) {
+                noteFieldFocused = false
+                runCatching { focusManager.clearFocus(force = false) }
+            }
         }
     }
 
@@ -8194,7 +8207,7 @@ fun LedgerKeyboardPanel(
     LaunchedEffect(state.editingNote, state.noteText, noteFieldFocused) {
         if (state.editingNote || noteFieldFocused) {
             kotlinx.coroutines.delay(80)
-            panelScrollState.animateScrollTo(panelScrollState.maxValue)
+            runCatching { panelScrollState.animateScrollTo(panelScrollState.maxValue) }
         }
     }
 
@@ -8389,19 +8402,37 @@ fun LedgerKeyboardPanel(
                                         .clickable(
                                             interactionSource = remember { MutableInteractionSource() },
                                             indication = null
-                                        ) { onStateChange(state.copy(focusedField = "rate")) }
+                                        ) {
+                                            clearNoteFocusSafely()
+                                            selectRateOnInput = true
+                                            val cur = latestState
+                                            latestOnStateChange(
+                                                cur.copy(focusedField = "rate", editingNote = false)
+                                            )
+                                        }
                                         .padding(horizontal = 8.dp, vertical = 4.dp)
                                 ) {
-                                    Text(state.exchangeRateText.ifEmpty { "0" },
-                                        fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                                        color = BRAND_PRIMARY)
+                                    Text(
+                                        state.exchangeRateText.ifEmpty { "0" },
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = BRAND_PRIMARY,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 val jpyAmt = state.amountText.toDoubleOrNull() ?: 0.0
                                 val rate = state.exchangeRateText.toDoubleOrNull() ?: 0.0
-                                val hkd = jpyAmt * rate
-                                Text("≈ $${formatAmount(hkd)}", fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold, color = TEXT_PRIMARY)
+                                val hkd = (jpyAmt * rate).takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+                                Text(
+                                    "≈ $${formatAmount(hkd)}",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TEXT_PRIMARY,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
@@ -8421,11 +8452,7 @@ fun LedgerKeyboardPanel(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) {
-                            // 🟢 點擊數字顯示區域：強制收起系統輸入法（可能有時卡喺候選詞區域），
-                            //   再將焦點切返金額、離開名稱編輯狀態，確保顯示出可用嘅數字鍵盤。
-                            keyboardController?.hide()
-                            noteFieldFocused = false
-                            focusManager.clearFocus(force = true)
+                            clearNoteFocusSafely()
                             onStateChange(state.copy(focusedField = "amount", editingNote = false))
                         }
                         .padding(start = 22.dp, end = 12.dp),
@@ -8618,6 +8645,7 @@ fun LedgerKeyboardPanel(
                                                             focusedField = "amount",
                                                             editingNote = false))
                                                     } else {
+                                                        selectRateOnInput = false
                                                         val t = state.exchangeRateText
                                                         onStateChange(state.copy(
                                                             exchangeRateText = if (t.isEmpty()) t else t.dropLast(1)))
@@ -8633,10 +8661,12 @@ fun LedgerKeyboardPanel(
                                                                 focusedField = "amount",
                                                                 editingNote = false))
                                                     } else {
-                                                        val t = state.exchangeRateText
-                                                        if (!t.contains("."))
+                                                        val base = if (selectRateOnInput) "" else state.exchangeRateText
+                                                        selectRateOnInput = false
+                                                        if (!base.contains(".") && base.length < 10) {
                                                             onStateChange(state.copy(
-                                                                exchangeRateText = if (t.isEmpty()) "0." else "$t."))
+                                                                exchangeRateText = if (base.isEmpty()) "0." else "$base."))
+                                                        }
                                                     }
                                                 }
                                                 else -> {
@@ -8655,8 +8685,10 @@ fun LedgerKeyboardPanel(
                                                             focusedField = "amount",
                                                             editingNote = false))
                                                     } else {
-                                                        val t = state.exchangeRateText
-                                                        onStateChange(state.copy(exchangeRateText = "$t$key"))
+                                                        val base = if (selectRateOnInput) "" else state.exchangeRateText
+                                                        selectRateOnInput = false
+                                                        val newT = if (base.length >= 10) base else "$base$key"
+                                                        onStateChange(state.copy(exchangeRateText = newT))
                                                     }
                                                 }
                                             }
@@ -8752,7 +8784,7 @@ fun LedgerKeyboardPanel(
 
                         LaunchedEffect(state.editingNote) {
                             if (state.editingNote) {
-                                focusReq.requestFocus()
+                                runCatching { focusReq.requestFocus() }
                             }
                         }
                         LaunchedEffect(state.noteText) {
@@ -8866,7 +8898,7 @@ fun LedgerKeyboardPanel(
                                         ) {
                                             tfValue = TextFieldValue("")
                                             onStateChange(state.copy(noteText = "", editingNote = true))
-                                            focusReq.requestFocus()
+                                            runCatching { focusReq.requestFocus() }
                                             keyboardController?.show()
                                         }
                                 )
@@ -8912,8 +8944,6 @@ fun LedgerKeyboardPanel(
                 val currentStyle = CATEGORY_STYLES[state.category]
                 val menuVisibleState = remember { MutableTransitionState(false) }
                 val hostView = androidx.compose.ui.platform.LocalView.current
-                val latestState by rememberUpdatedState(state)
-                val latestOnStateChange by rememberUpdatedState(onStateChange)
 
                 val buttonCoordsHolder = remember {
                     arrayOf<androidx.compose.ui.layout.LayoutCoordinates?>(null)
@@ -8928,6 +8958,7 @@ fun LedgerKeyboardPanel(
                     if (!showKeyboard) {
                         menuVisibleState.targetState = false
                         flyingCat = null
+                        selectRateOnInput = false
                     }
                 }
 
