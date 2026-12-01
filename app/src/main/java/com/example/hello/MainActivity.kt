@@ -2114,19 +2114,10 @@ private fun getCachedBlurEffect(radiusPx: Int): androidx.compose.ui.graphics.Ren
 private data class RepaymentReminderInfo(
     val note: String,
     val dueDay: Int,
-    val amount: Double,
+    val amount: Double = 0.0,
     val daysRemaining: Int = 0,
     val allPending: List<RepaymentReminderInfo> = emptyList()
 )
-
-private fun formatRepayAmount(amount: Double): String {
-    val rounded = (amount * 100.0).roundToInt() / 100.0
-    return if (rounded % 1.0 == 0.0) {
-        String.format(java.util.Locale.US, "%,.0f", rounded)
-    } else {
-        String.format(java.util.Locale.US, "%,.2f", rounded).trimEnd('0').trimEnd('.')
-    }
-}
 
 private fun formatRepayStatusText(daysRemaining: Int): String = when {
     daysRemaining < 0 -> "已逾期"
@@ -2135,12 +2126,12 @@ private fun formatRepayStatusText(daysRemaining: Int): String = when {
 }
 
 private fun formatRepayBannerCopy(item: RepaymentReminderInfo): String =
-    "💳 ${item.note}｜尚欠 $${formatRepayAmount(item.amount)}，${formatRepayStatusText(item.daysRemaining)}"
+    "${item.note}｜${formatRepayStatusText(item.daysRemaining)}"
 
 private fun repayBannerColors(daysRemaining: Int): Pair<Color, Color> = when {
-    daysRemaining < 0 -> Color(0xFFFEE2E2) to Color(0xFFDC2626)     // 逾期：淺紅底 + 紅字
-    daysRemaining <= 3 -> Color(0xFFFFF3E0) to Color(0xFFEA580C)    // 1–3日 / 今日到期：淺橙底 + 橙字
-    else -> Color(0xFFF3F4F6) to Color(0xFF374151)                  // 4日或以上：淺灰底 + 深灰字
+    daysRemaining < 0 -> Color(0xFFFEE2E2) to COLOR_EXPENSE          // 逾期：淺紅底 + 紅字
+    daysRemaining <= 3 -> Color(0xFFFFF3E0) to Color(0xFFEA580C)     // 1–3日 / 今日到期：淺橙底 + 橙字
+    else -> Color(0xFFF3F4F6) to Color(0xFF374151)                   // 4日或以上：淺灰底 + 深灰字
 }
 
 private fun computeRepaymentReminder(records: List<Record>): RepaymentReminderInfo? {
@@ -2160,33 +2151,31 @@ private fun computeRepaymentReminder(records: List<Record>): RepaymentReminderIn
         it.category == "還錢" && getTimestampMeta(it.timestamp).monthKey == nextMonthKey
     }
 
-    val curPaidByCard = curRepayments
-        .groupBy { it.note.trim().ifBlank { "還錢" } }
-        .mapValues { (_, list) -> list.sumOf { it.amount } }
-    val nextPaidByCard = nextRepayments
-        .groupBy { it.note.trim().ifBlank { "還錢" } }
-        .mapValues { (_, list) -> list.sumOf { it.amount } }
+    val curRepaidCards = curRepayments
+        .map { it.note.trim().ifBlank { "還錢" } }
+        .toSet()
+    val nextRepaidCards = nextRepayments
+        .map { it.note.trim().ifBlank { "還錢" } }
+        .toSet()
 
     val pending = mutableListOf<RepaymentReminderInfo>()
     val addedCards = mutableSetOf<String>()
 
-    // 1. 本月待還（根據上月還款記錄，提早 5 日開始提示，累計扣減本月已還金額直至還清）
+    // 1. 本月待還（根據上月還款日，提早 5 日開始提示，今個月有還款記錄即隱藏）
     prevRepayments
         .groupBy { it.note.trim().ifBlank { "還錢" } }
         .forEach { (cardName, group) ->
-            val targetAmount = group.sumOf { it.amount }
-            val paid = curPaidByCard[cardName] ?: 0.0
-            val remaining = ((targetAmount - paid) * 100.0).roundToInt() / 100.0
+            if (cardName in curRepaidCards) return@forEach
             val effectiveDueDay = group
                 .minOf { getTimestampMeta(it.timestamp).dayOfMonth }
                 .coerceAtMost(maxDayThisMonth)
             val daysRemaining = effectiveDueDay - nowMeta.dayOfMonth
-            if (remaining > 0.0 && daysRemaining <= 5) {
+            if (daysRemaining <= 5) {
                 pending.add(
                     RepaymentReminderInfo(
                         note = cardName,
                         dueDay = effectiveDueDay,
-                        amount = remaining,
+                        amount = 0.0,
                         daysRemaining = daysRemaining
                     )
                 )
@@ -2198,18 +2187,15 @@ private fun computeRepaymentReminder(records: List<Record>): RepaymentReminderIn
     curRepayments
         .groupBy { it.note.trim().ifBlank { "還錢" } }
         .forEach { (cardName, group) ->
-            if (cardName in addedCards) return@forEach
-            val targetAmount = group.sumOf { it.amount }
-            val paidNext = nextPaidByCard[cardName] ?: 0.0
-            val remaining = ((targetAmount - paidNext) * 100.0).roundToInt() / 100.0
+            if (cardName in addedCards || cardName in nextRepaidCards) return@forEach
             val dueDay = group.minOf { getTimestampMeta(it.timestamp).dayOfMonth }
             val daysUntilNextDue = (maxDayThisMonth - nowMeta.dayOfMonth) + dueDay
-            if (remaining > 0.0 && daysUntilNextDue in 1..5) {
+            if (daysUntilNextDue in 1..5) {
                 pending.add(
                     RepaymentReminderInfo(
                         note = cardName,
                         dueDay = dueDay,
-                        amount = remaining,
+                        amount = 0.0,
                         daysRemaining = daysUntilNextDue
                     )
                 )
@@ -2242,40 +2228,39 @@ private fun RepaymentReminderBanner(
 
     AnimatedVisibility(
         visible = visible && info != null,
-        enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(tween(240)),
+        enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(tween(250)),
         exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(tween(200))
     ) {
         val item = info ?: return@AnimatedVisibility
-        val (targetBg, targetFg) = repayBannerColors(item.daysRemaining)
-        val bgColor by animateColorAsState(
-            targetValue = targetBg,
+        val (_, targetAccent) = repayBannerColors(item.daysRemaining)
+        val accentColor by animateColorAsState(
+            targetValue = targetAccent,
             animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-            label = "repayBannerBg"
+            label = "repayAccent"
         )
-        val contentColor by animateColorAsState(
-            targetValue = targetFg,
-            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-            label = "repayBannerFg"
+        val infiniteTransition = rememberInfiniteTransition(label = "repayBannerPulse")
+        val pulse by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "repayPulse"
         )
+
+        val bgColor = androidx.compose.ui.graphics.lerp(accentColor, Color.White, pulse)
+        val contentColor = androidx.compose.ui.graphics.lerp(Color.White, accentColor, pulse)
         val bannerCopy = formatRepayBannerCopy(item)
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(bgColor)
-                .drawBehind {
-                    val strokePx = 0.5.dp.toPx()
-                    drawLine(
-                        color = contentColor.copy(alpha = 0.16f),
-                        start = Offset(0f, size.height - strokePx / 2f),
-                        end = Offset(size.width, size.height - strokePx / 2f),
-                        strokeWidth = strokePx
-                    )
-                }
                 .padding(end = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
+            Row(
                 modifier = Modifier
                     .weight(1f)
                     .pointerInput(item) {
@@ -2287,21 +2272,30 @@ private fun RepaymentReminderBanner(
                             }
                         )
                     }
-                    .padding(start = 14.dp, end = 6.dp, top = 9.dp, bottom = 9.dp)
+                    .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                Icon(
+                    imageVector = Icons.Default.NotificationsActive,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
                 AnimatedContent(
                     targetState = bannerCopy,
                     transitionSpec = {
                         fadeIn(tween(220, easing = FastOutSlowInEasing)) togetherWith
                             fadeOut(tween(160, easing = FastOutSlowInEasing))
                     },
-                    label = "repayBannerCopy"
+                    label = "repayBannerCopy",
+                    modifier = Modifier.weight(1f)
                 ) { copy ->
                     Text(
                         text = copy,
                         color = contentColor,
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -2314,8 +2308,8 @@ private fun RepaymentReminderBanner(
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = "隱藏提示",
-                    tint = contentColor.copy(alpha = 0.75f),
-                    modifier = Modifier.size(16.dp)
+                    tint = contentColor,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
@@ -2352,15 +2346,26 @@ private fun RepaymentReminderBanner(
                             border = BorderStroke(0.5.dp, rowFg.copy(alpha = 0.22f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = formatRepayBannerCopy(entry),
-                                color = rowFg,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = rowFg,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = formatRepayBannerCopy(entry),
+                                    color = rowFg,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
