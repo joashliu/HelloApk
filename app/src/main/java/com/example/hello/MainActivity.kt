@@ -9632,8 +9632,17 @@ fun QuickInputSection(
     onUnhideNote: (String) -> Unit = {},
     scrollToFirstTrigger: Int = 0,
 ) {
-    // ★ 旅遊模式狀態
-    var travelModeOn by remember { mutableStateOf(false) }
+    // ★ 旅遊模式狀態（獨立檔案＋同步 commit，殺 App 重開都會 keep 住）
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val quickModePrefs = remember(context) {
+        context.applicationContext.getSharedPreferences(
+            "ledger_quick_mode_prefs",
+            android.content.Context.MODE_PRIVATE
+        )
+    }
+    var travelModeOn by remember {
+        mutableStateOf(quickModePrefs.getBoolean("quick_input_travel_mode", false))
+    }
 
     // ★ 一般模式：用 topNotes（最多約 30，時間匹配 + 使用次數）
     // ★ 旅遊模式：用晒所有「旅遊」類別項目，按使用次數大→小，唔受 top 30 限制
@@ -9872,7 +9881,13 @@ fun QuickInputSection(
                             // --- 旅遊掣 ---
                             Column(
                                 modifier = Modifier.weight(1f).fillMaxHeight()
-                                    .clickable { travelModeOn = !travelModeOn },
+                                    .clickable {
+                                        val nextMode = !travelModeOn
+                                        travelModeOn = nextMode
+                                        quickModePrefs.edit()
+                                            .putBoolean("quick_input_travel_mode", nextMode)
+                                            .commit()
+                                    },
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
