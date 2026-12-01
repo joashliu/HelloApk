@@ -5862,6 +5862,22 @@ fun FilterDeckArea(
 ) {
     val gap = 6.dp
     val chipH = 34.dp
+    val currentYearStr = remember { getTimestampMeta(System.currentTimeMillis()).year.toString() }
+    var expandedOtherYears by remember { mutableStateOf(emptySet<String>()) }
+
+    // 整個篩選區收起時，將非當年月份重設返預設堆疊狀態
+    LaunchedEffect(isExpanded) {
+        if (!isExpanded) expandedOtherYears = emptySet()
+    }
+
+    data class MonthSlotInfo(
+        val slotIndex: Int,
+        val yearKey: String?,
+        val isStackedInYear: Boolean,
+        val isYearStackTop: Boolean,
+        val stackLayer: Int,
+        val inYearOrder: Int
+    )
 
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val totalWidth = maxWidth
@@ -5869,9 +5885,75 @@ fun FilterDeckArea(
 
         val catRows = (categories.size + 3) / 4
         val monthList = remember(months) { listOf<String?>(null) + months }
-        val monthRows = (monthList.size + 3) / 4
 
-        val expandedHeight = (catRows * (chipH + gap).value).dp + 8.dp + (monthRows * (chipH + gap).value).dp
+        val monthLayout = remember(monthList, selectedMonth, expandedOtherYears, currentYearStr) {
+            val otherYearCounts = mutableMapOf<String, Int>()
+            val firstMonthByYear = mutableMapOf<String, String>()
+            for (m in monthList) {
+                val yr = m?.substringBefore("-")?.takeIf { it.length == 4 } ?: continue
+                if (yr != currentYearStr) {
+                    otherYearCounts[yr] = (otherYearCounts[yr] ?: 0) + 1
+                    if (yr !in firstMonthByYear) firstMonthByYear[yr] = m
+                }
+            }
+
+            val topMonthByYear = mutableMapOf<String, String>()
+            for ((yr, firstM) in firstMonthByYear) {
+                val selYr = selectedMonth?.substringBefore("-")
+                topMonthByYear[yr] = if (selYr == yr && selectedMonth != null) selectedMonth else firstM
+            }
+
+            var nextSlot = 0
+            val yearStackSlot = mutableMapOf<String, Int>()
+            val yearTotalSeen = mutableMapOf<String, Int>()
+            val yearNonTopSeen = mutableMapOf<String, Int>()
+
+            val infos = monthList.map { m ->
+                val yr = m?.substringBefore("-")?.takeIf { it.length == 4 }
+                val isOtherYear = yr != null && yr != currentYearStr
+                val isStacked = isOtherYear && (otherYearCounts[yr] ?: 0) > 1 && yr !in expandedOtherYears
+                if (!isStacked) {
+                    MonthSlotInfo(
+                        slotIndex = nextSlot++,
+                        yearKey = yr,
+                        isStackedInYear = false,
+                        isYearStackTop = false,
+                        stackLayer = 0,
+                        inYearOrder = 0
+                    )
+                } else {
+                    val slot = yearStackSlot.getOrPut(yr!!) { nextSlot++ }
+                    val order = yearTotalSeen[yr] ?: 0
+                    yearTotalSeen[yr] = order + 1
+                    val isTop = (m == topMonthByYear[yr])
+                    val layer = if (isTop) {
+                        0
+                    } else {
+                        val nt = yearNonTopSeen[yr] ?: 0
+                        yearNonTopSeen[yr] = nt + 1
+                        (nt % 2) + 1
+                    }
+                    MonthSlotInfo(
+                        slotIndex = slot,
+                        yearKey = yr,
+                        isStackedInYear = true,
+                        isYearStackTop = isTop,
+                        stackLayer = layer,
+                        inYearOrder = order
+                    )
+                }
+            }
+            infos to nextSlot
+        }
+
+        val monthSlotInfos = monthLayout.first
+        val totalMonthSlots = monthLayout.second
+        val monthRows = (totalMonthSlots + 3) / 4
+        val hasCollapsedOtherYear = monthSlotInfos.any { it.isStackedInYear }
+
+        val expandedHeight = (catRows * (chipH + gap).value).dp + 8.dp +
+            (monthRows * (chipH + gap).value).dp +
+            if (hasCollapsedOtherYear) 2.dp else 0.dp
         val collapsedHeight = chipH + 8.dp
 
         val containerHeightState = animateDpAsState(
@@ -5955,10 +6037,13 @@ fun FilterDeckArea(
             monthList.forEachIndexed { idx, m ->
                 key(m ?: "all_months_key") {
                     val isSelected = m == selectedMonth
-                    val col = idx % 4
-                    val row = idx / 4
-                    val expX = col * (chipW + gap).value
-                    val expY = monthStartY + row * (chipH + gap).value
+                    val slotInfo = monthSlotInfos[idx]
+                    val col = slotInfo.slotIndex % 4
+                    val row = slotInfo.slotIndex / 4
+                    val yearStaggerX = if (slotInfo.isStackedInYear) slotInfo.stackLayer * 2f else 0f
+                    val yearStaggerY = if (slotInfo.isStackedInYear) slotInfo.stackLayer * 3f else 0f
+                    val expX = col * (chipW + gap).value + yearStaggerX
+                    val expY = monthStartY + row * (chipH + gap).value + yearStaggerY
 
                     val deckX = (totalWidth.value * 3 / 4) - (chipW.value / 2)
                     val staggerX = if (isSelected) 0f else (idx % 3) * 2f
@@ -5977,7 +6062,13 @@ fun FilterDeckArea(
                         label = "my_$m"
                     )
 
-                    val zIndex = if (isSelected) 10f else (1f - idx * 0.01f)
+                    val zIndex = when {
+                        isSelected -> 10f
+                        isExpanded && slotInfo.isStackedInYear -> {
+                            if (slotInfo.isYearStackTop) 5f else (4f - slotInfo.inYearOrder * 0.01f)
+                        }
+                        else -> 1f - idx * 0.01f
+                    }
 
                     Box(
                         Modifier
@@ -5993,7 +6084,15 @@ fun FilterDeckArea(
                             selected = isSelected,
                             label = m?.let { formatMonthLabel(it) } ?: "全年",
                             fillWidth = true,
-                            onClick = { if (isExpanded) onMonthSelect(m) else onToggleExpand() }
+                            onClick = {
+                                when {
+                                    !isExpanded -> onToggleExpand()
+                                    slotInfo.isStackedInYear && slotInfo.yearKey != null -> {
+                                        expandedOtherYears = expandedOtherYears + slotInfo.yearKey
+                                    }
+                                    else -> onMonthSelect(m)
+                                }
+                            }
                         )
                     }
                 }
