@@ -2857,7 +2857,41 @@ fun MainApp(
         }
     }
 
-    fun openKeyboardForNew(note: String = "", amount: Double? = null, forceCategory: String? = null) {
+    // ★ 記住每個項目上次手動輸入嘅原始金額＋貨幣（HKD / JPY）
+    val noteInputPrefs = remember(context) {
+        context.applicationContext.getSharedPreferences(
+            "ledger_note_input_prefs",
+            android.content.Context.MODE_PRIVATE
+        )
+    }
+
+    fun saveLastNoteInput(rawNote: String, originalAmount: Double, currency: String) {
+        val key = resolveNoteAlias(context, rawNote).trim()
+        if (key.isBlank() || originalAmount <= 0.0) return
+        val safeCurrency = if (currency == "JPY") "JPY" else "HKD"
+        noteInputPrefs.edit()
+            .putString(key, "$safeCurrency|$originalAmount")
+            .commit()
+    }
+
+    fun loadLastNoteInput(rawNote: String): Pair<Double, String>? {
+        val key = resolveNoteAlias(context, rawNote).trim()
+        if (key.isBlank()) return null
+        val raw = noteInputPrefs.getString(key, null) ?: return null
+        val parts = raw.split("|")
+        if (parts.size != 2) return null
+        val currency = parts[0]
+        val amount = parts[1].toDoubleOrNull() ?: return null
+        if (amount <= 0.0 || (currency != "JPY" && currency != "HKD")) return null
+        return amount to currency
+    }
+
+    fun openKeyboardForNew(
+        note: String = "",
+        amount: Double? = null,
+        forceCategory: String? = null,
+        forceCurrency: String? = null
+    ) {
         val now = System.currentTimeMillis()
         val keepManualAmount = showKeyboard &&
             keyboardState.amountText.isNotBlank() &&
@@ -2871,7 +2905,12 @@ fun MainApp(
         val defaultCategory = forceCategory
             ?: resolvedNote.takeIf { it.isNotBlank() }?.let { ui.noteCategoryMap[it] }
             ?: if (lastSavedCategory == "旅遊") "旅遊" else "飲食"
-        val defaultCurrency = if (defaultCategory == "旅遊") "JPY" else "HKD"
+        val defaultCurrency = when {
+            defaultCategory != "旅遊" -> "HKD"
+            keepManualAmount && keyboardState.category == "旅遊" -> keyboardState.currency
+            forceCurrency == "HKD" || forceCurrency == "JPY" -> forceCurrency
+            else -> "JPY"
+        }
         if (!showKeyboard) {
             keyboardState = KeyboardState(
                 noteText = resolvedNote, amountText = amtText,
@@ -2976,6 +3015,10 @@ fun MainApp(
         if (editId != null) {
             vm.updateRecord(editId, amt, note, category, ts)
         } else {
+            if (note.isNotBlank()) {
+                val usedCurrency = if (category == "旅遊") keyboardState.currency else "HKD"
+                saveLastNoteInput(note, inputAmt, usedCurrency)
+            }
             val inherited = vm.latestIconForNote(note)
             val monthKey = monthKeyFromTimestamp(ts)
             val totalThisMonth = vm.monthTotal(category, monthKey) + amt
@@ -3098,8 +3141,21 @@ fun MainApp(
                             onExpandChange = { expandedId = it },
                             isExactNoteFilter = ui.isExactNoteFilter,
                             onQuickInputClick = { name ->
-                                val amt = ui.recentAmountByNote[name]
-                                openKeyboardForNew(name, if (amt != null && amt > 0.0) amt else null)
+                                val savedInput = loadLastNoteInput(name)
+                                if (savedInput != null) {
+                                    openKeyboardForNew(
+                                        note = name,
+                                        amount = savedInput.first,
+                                        forceCurrency = savedInput.second
+                                    )
+                                } else {
+                                    val amt = ui.recentAmountByNote[name]
+                                    openKeyboardForNew(
+                                        note = name,
+                                        amount = if (amt != null && amt > 0.0) amt else null,
+                                        forceCurrency = if (amt != null && amt > 0.0) "HKD" else null
+                                    )
+                                }
                             },
                             onCopyClick = { openKeyboardForCopy(it) },
                             onEditClick = { openKeyboardForEdit(it) },
