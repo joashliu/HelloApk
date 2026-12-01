@@ -587,7 +587,7 @@ object CaptureOverlayController {
         val addBtn = TextView(ctx).apply {
             text = "記賬"
             gravity = Gravity.CENTER
-            setTextColor(0xFFFFFFFF.toInt())
+            setTextColor(0xFFFDFDFD.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             background = primaryBtnBg
             setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -739,7 +739,7 @@ object CaptureOverlayController {
             val addBtn = TextView(ctx).apply {
                 this.text = "記帳"
                 gravity = Gravity.CENTER
-                setTextColor(0xFFFFFFFF.toInt())
+                setTextColor(0xFFFDFDFD.toInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 background = primaryBtnBg
@@ -1696,7 +1696,7 @@ fun FanMenuOverlay(
                     .padding(12.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(action.first, action.second, tint = Color.White, modifier = Modifier.size(24.dp))
+                Icon(action.first, action.second, tint = Color(0xFFFDFDFD), modifier = Modifier.size(24.dp))
                 androidx.compose.animation.AnimatedVisibility(
                     visible = isHovered,
                     enter = fadeIn() + slideInVertically { 20 },
@@ -1705,7 +1705,7 @@ fun FanMenuOverlay(
                 ) {
                     Text(
                         text = action.second,
-                        color = Color.White,
+                        color = Color(0xFFFDFDFD),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier
@@ -2227,7 +2227,7 @@ private fun RepayBannerContentText(
     pulseState: androidx.compose.runtime.State<Float>
 ) {
     val contentColor = androidx.compose.ui.graphics.lerp(
-        Color.White,
+        Color(0xFFFDFDFD),
         accentColorState.value,
         pulseState.value.coerceIn(0f, 1f)
     )
@@ -2267,7 +2267,7 @@ private fun RepayBannerCloseButton(
     onDismiss: () -> Unit
 ) {
     val contentColor = androidx.compose.ui.graphics.lerp(
-        Color.White,
+        Color(0xFFFDFDFD),
         accentColorState.value,
         pulseState.value.coerceIn(0f, 1f)
     )
@@ -2379,7 +2379,7 @@ private fun RepaymentReminderBanner(
                 val bg = if (isBannerActive) {
                     val live = androidx.compose.ui.graphics.lerp(
                         accentColorState.value,
-                        Color.White,
+                        Color(0xFFFDFDFD),
                         pulseState.value.coerceIn(0f, 1f)
                     )
                     lastBgRef[0] = live
@@ -3943,7 +3943,7 @@ private fun BoxScope.KeyboardAndFabLayer(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         Icons.Default.FilterAlt, "篩選",
-                        tint = if (filterModeOn && currentPage == 0) Color.White else BRAND_PRIMARY,
+                        tint = if (filterModeOn && currentPage == 0) Color(0xFFFDFDFD) else BRAND_PRIMARY,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -4234,7 +4234,7 @@ private fun AnimatedFabLayer(
             ) {
                 Text(
                     text = statusHint,
-                    color = Color.White,
+                    color = Color(0xFFFDFDFD),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
@@ -4289,7 +4289,7 @@ private fun AnimatedFabLayer(
                 Icon(
                     if (pressed) Icons.Default.Mic else Icons.Default.Add,
                     contentDescription = if (pressed) "語音記帳（放開手指取消）" else "新增（長按語音）",
-                    tint = Color.White,
+                    tint = Color(0xFFFDFDFD),
                     modifier = Modifier
                         .size(24.dp)
                         .graphicsLayer { rotationZ = currentP * 90f }
@@ -6462,7 +6462,7 @@ fun WeeklyExpenseChart(
                                     fontSize = 10.sp,
                                     lineHeight = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    color = Color(0xFFFDFDFD),
                                     maxLines = 1,
                                     softWrap = false,
                                     letterSpacing = (-0.3).sp
@@ -7619,7 +7619,7 @@ fun CalendarContent(
             onClick = onAddClick,
             shape = CircleShape,
             containerColor = BRAND_PRIMARY,
-            contentColor = Color.White,
+            contentColor = Color(0xFFFDFDFD),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 20.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 12.dp)
@@ -8249,7 +8249,7 @@ fun LedgerKeyboardPanel(
                                         .padding(horizontal = 16.dp, vertical = 6.dp)
                                 ) {
                                     Text("🚇 地鐵", fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                                        color = if (!isBus) Color.White else TEXT_SECONDARY)
+                                        color = if (!isBus) Color(0xFFFDFDFD) else TEXT_SECONDARY)
                                 }
 
                                 Box(
@@ -8265,7 +8265,7 @@ fun LedgerKeyboardPanel(
                                         .padding(horizontal = 16.dp, vertical = 6.dp)
                                 ) {
                                     Text("🚌 巴士", fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                                        color = if (isBus) Color.White else TEXT_SECONDARY)
+                                        color = if (isBus) Color(0xFFFDFDFD) else TEXT_SECONDARY)
                                 }
                             }
                         }
@@ -8296,7 +8296,7 @@ fun LedgerKeyboardPanel(
                                         .padding(horizontal = 16.dp, vertical = 6.dp)
                                 ) {
                                     Text("HKD", fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                                        color = if (isHKD) Color.White else TEXT_SECONDARY)
+                                        color = if (isHKD) Color(0xFFFDFDFD) else TEXT_SECONDARY)
                                 }
                                 Box(
                                     modifier = Modifier
@@ -8309,7 +8309,7 @@ fun LedgerKeyboardPanel(
                                         .padding(horizontal = 16.dp, vertical = 6.dp)
                                 ) {
                                     Text("JPY", fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                                        color = if (!isHKD) Color.White else TEXT_SECONDARY)
+                                        color = if (!isHKD) Color(0xFFFDFDFD) else TEXT_SECONDARY)
                                 }
                             }
                         }
@@ -9071,7 +9071,7 @@ fun LedgerKeyboardPanel(
                                                         if (s != null) {
                                                             Icon(
                                                                 s.icon, null,
-                                                                tint = if (sel) Color.White else s.fgColor,
+                                                                tint = if (sel) Color(0xFFFDFDFD) else s.fgColor,
                                                                 modifier = Modifier.size(catIconSize)
                                                             )
                                                             Spacer(Modifier.width(catGap))
@@ -9079,7 +9079,7 @@ fun LedgerKeyboardPanel(
                                                         Text(
                                                             cat,
                                                             fontSize = catFontSize,
-                                                            color = if (sel) Color.White
+                                                            color = if (sel) Color(0xFFFDFDFD)
                                                             else (s?.fgColor ?: TEXT_PRIMARY),
                                                             fontWeight = if (sel) FontWeight.SemiBold
                                                             else FontWeight.Medium,
@@ -9183,14 +9183,14 @@ fun LedgerKeyboardPanel(
                                     val startBg = if (flyingWasSelected) (flyStyle?.fgColor ?: BRAND_PRIMARY)
                                                   else (flyStyle?.bgColor ?: SURFACE_ELEVATED)
                                     val curBg = androidx.compose.ui.graphics.lerp(startBg, SURFACE_ELEVATED, pClamped)
-                                    val startIconTint = if (flyingWasSelected) Color.White
+                                    val startIconTint = if (flyingWasSelected) Color(0xFFFDFDFD)
                                                         else (flyStyle?.fgColor ?: TEXT_PRIMARY)
                                     val curIconTint = androidx.compose.ui.graphics.lerp(
                                         startIconTint,
                                         flyStyle?.fgColor ?: TEXT_PRIMARY,
                                         pClamped
                                     )
-                                    val startTextColor = if (flyingWasSelected) Color.White
+                                    val startTextColor = if (flyingWasSelected) Color(0xFFFDFDFD)
                                                          else (flyStyle?.fgColor ?: TEXT_PRIMARY)
                                     val curTextColor = androidx.compose.ui.graphics.lerp(
                                         startTextColor,
@@ -9251,7 +9251,7 @@ fun LedgerKeyboardPanel(
                     modifier = Modifier.weight(2f).fillMaxHeight(),
                     enabled = state.amountText.isNotEmpty() && state.amountText != "0",
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = BRAND_PRIMARY, contentColor = Color.White)
+                        containerColor = BRAND_PRIMARY, contentColor = Color(0xFFFDFDFD))
                 ) {
                     Icon(Icons.Default.Check, null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(4.dp))
@@ -9297,7 +9297,7 @@ fun AnimatedFilterChip(
         label = "cs"
     )
     val bgColor = if (selected) BRAND_PRIMARY else SURFACE_ELEVATED
-    val textColor = if (selected) Color.White else Color.Black
+    val textColor = if (selected) Color(0xFFFDFDFD) else Color.Black
     val fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
 
     Surface(
@@ -9335,7 +9335,7 @@ fun CalendarFilterChip(
         label = "calendarChipBg"
     )
     val textColor by animateColorAsState(
-        targetValue = if (selected) Color.White else Color.Black,
+        targetValue = if (selected) Color(0xFFFDFDFD) else Color.Black,
         animationSpec = tween(220, easing = FastOutSlowInEasing),
         label = "calendarChipText"
     )
@@ -10865,7 +10865,7 @@ fun CompareContent(
                         listOf(false to "近兩月", true to "全年").forEach { (allMonths, segLabel) ->
                             val segSelected = showAllMonths == allMonths
                             val segFg by animateColorAsState(
-                                targetValue = if (segSelected) Color.White else TEXT_SECONDARY,
+                                targetValue = if (segSelected) Color(0xFFFDFDFD) else TEXT_SECONDARY,
                                 animationSpec = tween(220, easing = FastOutSlowInEasing),
                                 label = "segFg"
                             )
@@ -11249,7 +11249,7 @@ fun CompareContent(
             onClick = onAddClick,
             shape = CircleShape,
             containerColor = BRAND_PRIMARY,
-            contentColor = Color.White,
+            contentColor = Color(0xFFFDFDFD),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 20.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 12.dp)
@@ -11538,7 +11538,7 @@ fun PivotContent(
                                         "$y",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (selected) Color.White else TEXT_PRIMARY,
+                                        color = if (selected) Color(0xFFFDFDFD) else TEXT_PRIMARY,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                     )
                                 }
@@ -11561,7 +11561,7 @@ fun PivotContent(
                             Icon(
                                 if (showTotalColumn) Icons.Default.ViewColumn else Icons.Default.ViewAgenda,
                                 contentDescription = "總計欄",
-                                tint = if (showTotalColumn) Color.White else TEXT_SECONDARY,
+                                tint = if (showTotalColumn) Color(0xFFFDFDFD) else TEXT_SECONDARY,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(4.dp))
@@ -11569,7 +11569,7 @@ fun PivotContent(
                                 "總計",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (showTotalColumn) Color.White else TEXT_SECONDARY
+                                color = if (showTotalColumn) Color(0xFFFDFDFD) else TEXT_SECONDARY
                             )
                         }
                     }
@@ -11762,7 +11762,7 @@ fun PivotContent(
             onClick = onAddClick,
             shape = CircleShape,
             containerColor = BRAND_PRIMARY,
-            contentColor = Color.White,
+            contentColor = Color(0xFFFDFDFD),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 20.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 12.dp)
@@ -12399,7 +12399,7 @@ fun IconView(iconUrl: String, name: String, size: Dp = 40.dp) {
         Box(Modifier.size(size).clip(shape).background(bgColor),
             contentAlignment = Alignment.Center) {
             Text(
-                text = ch, color = Color.White,
+                text = ch, color = Color(0xFFFDFDFD),
                 fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.Bold,
                 style = AVATAR_TEXT_STYLE_BASE
             )
@@ -12435,7 +12435,7 @@ fun IconViewAdaptive(
             Box(Modifier.fillMaxSize().background(bgColor),
                 contentAlignment = Alignment.Center) {
                 Text(
-                    text = ch, color = Color.White,
+                    text = ch, color = Color(0xFFFDFDFD),
                     fontSize = 9.sp, fontWeight = FontWeight.Bold,
                     style = AVATAR_TEXT_STYLE_BASE
                 )
@@ -12710,17 +12710,17 @@ fun EffectOptionCard(
                     if (showCropGrid) {
                         val strokeW = 1.dp.toPx()
                         val w = size.width; val h = size.height
-                        drawLine(Color.White.copy(alpha = 0.6f), Offset(w / 3, 0f), Offset(w / 3, h), strokeWidth = strokeW)
-                        drawLine(Color.White.copy(alpha = 0.6f), Offset(w * 2 / 3, 0f), Offset(w * 2 / 3, h), strokeWidth = strokeW)
-                        drawLine(Color.White.copy(alpha = 0.6f), Offset(0f, h / 3), Offset(w, h / 3), strokeWidth = strokeW)
-                        drawLine(Color.White.copy(alpha = 0.6f), Offset(0f, h * 2 / 3), Offset(w, h * 2 / 3), strokeWidth = strokeW)
+                        drawLine(Color(0xFFFDFDFD).copy(alpha = 0.6f), Offset(w / 3, 0f), Offset(w / 3, h), strokeWidth = strokeW)
+                        drawLine(Color(0xFFFDFDFD).copy(alpha = 0.6f), Offset(w * 2 / 3, 0f), Offset(w * 2 / 3, h), strokeWidth = strokeW)
+                        drawLine(Color(0xFFFDFDFD).copy(alpha = 0.6f), Offset(0f, h / 3), Offset(w, h / 3), strokeWidth = strokeW)
+                        drawLine(Color(0xFFFDFDFD).copy(alpha = 0.6f), Offset(0f, h * 2 / 3), Offset(w, h * 2 / 3), strokeWidth = strokeW)
 
                         drawRect(Color.Black.copy(alpha = 0.35f), size = size)
 
                         val md = minOf(w, h) * 0.8f
                         val cx = w / 2; val cy = h / 2; val half = md / 2
                         drawRect(
-                            Color.White,
+                            Color(0xFFFDFDFD),
                             topLeft = Offset(cx - half, cy - half),
                             size = androidx.compose.ui.geometry.Size(md, md),
                             style = Stroke(2.dp.toPx())
@@ -12735,7 +12735,7 @@ fun EffectOptionCard(
                         .clip(RoundedCornerShape(8.dp)).background(BRAND_PRIMARY)
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
-                    Text("推薦", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("推薦", color = Color(0xFFFDFDFD), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -12750,7 +12750,7 @@ fun EffectOptionCard(
             contentPadding = PaddingValues(0.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = if (isPrimary) BRAND_PRIMARY else SURFACE_ELEVATED,
-                contentColor = if (isPrimary) Color.White else TEXT_PRIMARY
+                contentColor = if (isPrimary) Color(0xFFFDFDFD) else TEXT_PRIMARY
             )
         ) {
             Text(
@@ -12864,13 +12864,13 @@ fun CropDialog(
                     size = Size(size.width - boxLeft - boxSize, boxSize))
 
                 drawRect(
-                    Color.White,
+                    Color(0xFFFDFDFD),
                     topLeft = Offset(boxLeft, boxTop),
                     size = Size(boxSize, boxSize),
                     style = Stroke(2.dp.toPx())
                 )
 
-                val gridColor = Color.White.copy(alpha = 0.45f)
+                val gridColor = Color(0xFFFDFDFD).copy(alpha = 0.45f)
                 val gridW = 1.dp.toPx()
                 drawLine(gridColor, Offset(boxLeft + boxSize / 3f, boxTop),
                     Offset(boxLeft + boxSize / 3f, boxTop + boxSize), gridW)
@@ -12890,11 +12890,11 @@ fun CropDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, "取消", tint = Color.White)
+                    Icon(Icons.Default.Close, "取消", tint = Color(0xFFFDFDFD))
                 }
-                Text("裁剪圖片", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("裁剪圖片", color = Color(0xFFFDFDFD), fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
-                Text("拖動 / 雙指縮放", color = Color.White.copy(alpha = 0.7f),
+                Text("拖動 / 雙指縮放", color = Color(0xFFFDFDFD).copy(alpha = 0.7f),
                     fontSize = 12.sp)
             }
 
@@ -12934,7 +12934,7 @@ fun CropDialog(
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = BRAND_PRIMARY,
-                        contentColor = Color.White
+                        contentColor = Color(0xFFFDFDFD)
                     )
                 ) { Text("裁剪", fontSize = 15.sp, fontWeight = FontWeight.Bold) }
             }
@@ -14083,7 +14083,7 @@ object ScreenReadFabController {
         val btn = android.widget.TextView(ctx).apply {
             text = "OCR"
             gravity = android.view.Gravity.CENTER
-            setTextColor(0xFFFFFFFF.toInt())
+            setTextColor(0xFFFDFDFD.toInt())
             textSize = 12f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             background = android.graphics.drawable.GradientDrawable().apply {
