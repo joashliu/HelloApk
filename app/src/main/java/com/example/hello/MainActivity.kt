@@ -4636,22 +4636,26 @@ fun LedgerContent(
         if (!effectiveScrolledAway) isFilterDeckExpanded = true
     }
 
-    // 正常模式嘅 QuickInput 滾動壓縮邏輯 + ★ 只攔截手動 Drag 嚟收起啤牌
-    val topScrollConnection = remember(filterMode, topNotes, isAutoAnimating, maxCollapsePx, isFilterDeckExpanded) {
+    val latestFilterMode by rememberUpdatedState(filterMode)
+    val latestHasTopNotes by rememberUpdatedState(topNotes.isNotEmpty())
+    val latestIsAutoAnimating by rememberUpdatedState(isAutoAnimating)
+    val latestMaxCollapsePx by rememberUpdatedState(maxCollapsePx)
+    val latestFilterDeckExpanded by rememberUpdatedState(isFilterDeckExpanded)
+
+    // 穩定嘅 NestedScrollConnection，避免滑動中途因狀態變化被重建而閃退
+    val topScrollConnection = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 val isManualDrag = source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.Drag || source.toString() == "UserInput"
                 val now = System.currentTimeMillis()
-                
-                // ★ 修正：拎走咗 effectiveScrolledAway 限制！
-                // 依家只要係手動向下拉 (available.y < -2f)，就算係由最頂開始拉，都會即刻觸發啤牌摺疊！
-                if (isManualDrag && available.y < -2f && isFilterDeckExpanded && (now - manualExpandTime > 500L)) {
+
+                if (isManualDrag && available.y < -2f && latestFilterDeckExpanded && (now - manualExpandTime > 500L)) {
                     isFilterDeckExpanded = false
                 }
-                
-                if (filterMode || topNotes.isEmpty() || isAutoAnimating) return Offset.Zero
+
+                if (latestFilterMode || !latestHasTopNotes || latestIsAutoAnimating) return Offset.Zero
                 val delta = available.y
-                val next = (quickInputCollapseOffset - delta).coerceIn(0f, maxCollapsePx)
+                val next = (quickInputCollapseOffset - delta).coerceIn(0f, latestMaxCollapsePx)
                 val consumed = quickInputCollapseOffset - next
                 quickInputCollapseOffset = next
                 return Offset(0f, consumed)
@@ -5454,6 +5458,7 @@ fun TopStats(
             val nRowH = 52.dp
             val nMap = mutableMapOf<StatBlockType, BlockGeometry>()
             val nRows = when (activeBlocks.size) {
+                0 -> emptyList()
                 1, 2, 3 -> listOf(activeBlocks)
                 4 -> listOf(activeBlocks.take(2), activeBlocks.drop(2))
                 5 -> listOf(activeBlocks.take(3), activeBlocks.drop(3))
@@ -5849,6 +5854,15 @@ private fun AnimatedStatBlock(
     }
 }
 
+private data class FilterMonthSlotInfo(
+    val slotIndex: Int,
+    val yearKey: String?,
+    val isStackedInYear: Boolean,
+    val isYearStackTop: Boolean,
+    val stackLayer: Int,
+    val inYearOrder: Int
+)
+
 @Composable
 fun FilterDeckArea(
     categories: List<String?>,
@@ -5867,33 +5881,26 @@ fun FilterDeckArea(
 
     // 整個篩選區收起時，將非當年月份重設返預設堆疊狀態
     LaunchedEffect(isExpanded) {
-        if (!isExpanded) expandedOtherYears = emptySet()
+        if (!isExpanded && expandedOtherYears.isNotEmpty()) {
+            expandedOtherYears = emptySet()
+        }
     }
 
-    data class MonthSlotInfo(
-        val slotIndex: Int,
-        val yearKey: String?,
-        val isStackedInYear: Boolean,
-        val isYearStackTop: Boolean,
-        val stackLayer: Int,
-        val inYearOrder: Int
-    )
+    val safeCategories = remember(categories) { categories.distinct() }
+    val monthList = remember(months) { listOf<String?>(null) + months.distinct() }
 
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val totalWidth = maxWidth
-        val chipW = (totalWidth - gap * 3) / 4
+        val chipW = ((totalWidth - gap * 3) / 4).coerceAtLeast(0.dp)
 
-        val catRows = (categories.size + 3) / 4
-        val monthList = remember(months) { listOf<String?>(null) + months }
+        val catRows = (safeCategories.size + 3) / 4
 
         val monthLayout = remember(monthList, selectedMonth, expandedOtherYears, currentYearStr) {
-            val otherYearCounts = mutableMapOf<String, Int>()
             val firstMonthByYear = mutableMapOf<String, String>()
             for (m in monthList) {
                 val yr = m?.substringBefore("-")?.takeIf { it.length == 4 } ?: continue
-                if (yr != currentYearStr) {
-                    otherYearCounts[yr] = (otherYearCounts[yr] ?: 0) + 1
-                    if (yr !in firstMonthByYear) firstMonthByYear[yr] = m
+                if (yr != currentYearStr && yr !in firstMonthByYear) {
+                    firstMonthByYear[yr] = m
                 }
             }
 
@@ -5911,9 +5918,9 @@ fun FilterDeckArea(
             val infos = monthList.map { m ->
                 val yr = m?.substringBefore("-")?.takeIf { it.length == 4 }
                 val isOtherYear = yr != null && yr != currentYearStr
-                val isStacked = isOtherYear && (otherYearCounts[yr] ?: 0) > 1 && yr !in expandedOtherYears
+                val isStacked = isOtherYear && yr !in expandedOtherYears
                 if (!isStacked) {
-                    MonthSlotInfo(
+                    FilterMonthSlotInfo(
                         slotIndex = nextSlot++,
                         yearKey = yr,
                         isStackedInYear = false,
@@ -5933,7 +5940,7 @@ fun FilterDeckArea(
                         yearNonTopSeen[yr] = nt + 1
                         (nt % 2) + 1
                     }
-                    MonthSlotInfo(
+                    FilterMonthSlotInfo(
                         slotIndex = slot,
                         yearKey = yr,
                         isStackedInYear = true,
@@ -5949,11 +5956,11 @@ fun FilterDeckArea(
         val monthSlotInfos = monthLayout.first
         val totalMonthSlots = monthLayout.second
         val monthRows = (totalMonthSlots + 3) / 4
-        val hasCollapsedOtherYear = monthSlotInfos.any { it.isStackedInYear }
+        val hasStackedLayers = monthSlotInfos.any { it.isStackedInYear && it.stackLayer > 0 }
 
         val expandedHeight = (catRows * (chipH + gap).value).dp + 8.dp +
             (monthRows * (chipH + gap).value).dp +
-            if (hasCollapsedOtherYear) 2.dp else 0.dp
+            if (hasStackedLayers) 2.dp else 0.dp
         val collapsedHeight = chipH + 8.dp
 
         val containerHeightState = animateDpAsState(
@@ -5986,7 +5993,7 @@ fun FilterDeckArea(
                 )
             }
 
-            categories.forEachIndexed { idx, cat ->
+            safeCategories.forEachIndexed { idx, cat ->
                 key(cat ?: "all_categories_key") {
                     val isSelected = cat == selectedCategory
                     val col = idx % 4
@@ -6070,6 +6077,13 @@ fun FilterDeckArea(
                         else -> 1f - idx * 0.01f
                     }
 
+                    // 非當年月份堆疊時一律只顯示「xxxx年」（例如 2027年），展開後先顯示月份
+                    val chipLabel = when {
+                        m == null -> "全年"
+                        isExpanded && slotInfo.isStackedInYear && slotInfo.yearKey != null -> "${slotInfo.yearKey}年"
+                        else -> formatMonthLabel(m)
+                    }
+
                     Box(
                         Modifier
                             .zIndex(zIndex)
@@ -6082,7 +6096,7 @@ fun FilterDeckArea(
                     ) {
                         AnimatedFilterChip(
                             selected = isSelected,
-                            label = m?.let { formatMonthLabel(it) } ?: "全年",
+                            label = chipLabel,
                             fillWidth = true,
                             onClick = {
                                 when {
