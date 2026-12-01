@@ -1,5 +1,7 @@
 package com.example.hello
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.activity.SystemBarStyle
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.systemBars
@@ -1741,7 +1743,7 @@ class MainActivity : ComponentActivity() {
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
 
-   override fun onCreate(savedInstanceState: Bundle?) {
+    override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         splash.setKeepOnScreenCondition { !AppStartupState.isFirstDataReady }
         super.onCreate(savedInstanceState)
@@ -1802,12 +1804,12 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = SURFACE_BG
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .windowInsetsPadding(WindowInsets.systemBars)
-                    ) {
-                        if (currentAppMode == AppUiMode.LIGHTWEIGHT) {
+                    if (currentAppMode == AppUiMode.LIGHTWEIGHT) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .windowInsetsPadding(WindowInsets.systemBars)
+                        ) {
                             LightweightEntryApp(
                                 vm = viewModel(),
                                 onTransitionToMain = { stateToTransfer ->
@@ -1825,7 +1827,14 @@ class MainActivity : ComponentActivity() {
                                     currentAppMode = AppUiMode.FULL
                                 }
                             )
-                        } else {
+                        }
+                    } else {
+                        // ★ MainApp 放開頂部 statusBar inset，交由 RepaymentReminderBanner 延伸上通知欄同步閃動
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .navigationBarsPadding()
+                        ) {
                             MainApp(
                                 keyboardLaunchToken = token,
                                 voiceLaunchToken = voiceToken,
@@ -1838,12 +1847,12 @@ class MainActivity : ComponentActivity() {
                                     keyboardPrefillCategory.value = null
                                 }
                             )
-                        } // 閂 else
-                    } // 閂 Box  <-- 檢查係咪漏咗呢個！
-                } // 閂 Surface
-            } // 閂 MaterialTheme
-        } // 閂 setContent
-    } // 閂 onCreate
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     override fun onResume() {
         super.onResume()
@@ -2220,26 +2229,29 @@ private fun RepaymentReminderBanner(
 ) {
     val haptic = LocalHapticFeedback.current
     val latestOnTapToPay by rememberUpdatedState(onTapToPay)
+    val view = androidx.compose.ui.platform.LocalView.current
     var showAllDialog by remember { mutableStateOf(false) }
+
+    val isBannerActive = visible && info != null
+    var lastInfo by remember { mutableStateOf(info) }
+    if (info != null) lastInfo = info
 
     LaunchedEffect(info == null) {
         if (info == null) showAllDialog = false
     }
 
-    AnimatedVisibility(
-        visible = visible && info != null,
-        enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(tween(250)),
-        exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(tween(200))
-    ) {
-        val item = info ?: return@AnimatedVisibility
-        val (_, targetAccent) = repayBannerColors(item.daysRemaining)
-        val accentColor by animateColorAsState(
-            targetValue = targetAccent,
-            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-            label = "repayAccent"
-        )
+    val displayItem = info ?: lastInfo
+    val targetAccent = displayItem?.let { repayBannerColors(it.daysRemaining).second } ?: COLOR_EXPENSE
+    val accentColor by animateColorAsState(
+        targetValue = targetAccent,
+        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        label = "repayAccent"
+    )
+
+    // 只有 Banner 顯示緊先跑無限閃動動畫，收起後零耗電
+    val pulse = if (isBannerActive) {
         val infiniteTransition = rememberInfiniteTransition(label = "repayBannerPulse")
-        val pulse by infiniteTransition.animateFloat(
+        infiniteTransition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -2247,70 +2259,125 @@ private fun RepaymentReminderBanner(
                 repeatMode = RepeatMode.Reverse
             ),
             label = "repayPulse"
-        )
+        ).value
+    } else {
+        1f
+    }
 
-        val bgColor = androidx.compose.ui.graphics.lerp(accentColor, Color.White, pulse)
-        val contentColor = androidx.compose.ui.graphics.lerp(Color.White, accentColor, pulse)
-        val bannerCopy = formatRepayBannerCopy(item)
+    var lastPulseBg by remember { mutableStateOf(SURFACE_BG) }
+    val liveBannerBg = androidx.compose.ui.graphics.lerp(accentColor, Color.White, pulse)
+    if (isBannerActive) lastPulseBg = liveBannerBg
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(bgColor)
-                .padding(end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
+    val activeWeight by animateFloatAsState(
+        targetValue = if (isBannerActive) 1f else 0f,
+        animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
+        label = "repayStatusBarWeight"
+    )
+
+    val topAreaBg = if (isBannerActive) {
+        androidx.compose.ui.graphics.lerp(SURFACE_BG, liveBannerBg, activeWeight)
+    } else {
+        androidx.compose.ui.graphics.lerp(SURFACE_BG, lastPulseBg, activeWeight)
+    }
+    val contentColor = androidx.compose.ui.graphics.lerp(Color.White, accentColor, pulse)
+
+    // 通知欄時間／電量圖示同步跟住底色深淺轉黑白
+    val useWhiteStatusBarIcons = isBannerActive && pulse < 0.45f
+    LaunchedEffect(useWhiteStatusBarIcons) {
+        val window = generateSequence(view.context) {
+            (it as? android.content.ContextWrapper)?.baseContext
+        }.filterIsInstance<android.app.Activity>().firstOrNull()?.window
+        if (window != null) {
+            androidx.core.view.WindowCompat
+                .getInsetsController(window, view)
+                .isAppearanceLightStatusBars = !useWhiteStatusBarIcons
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            val window = generateSequence(view.context) {
+                (it as? android.content.ContextWrapper)?.baseContext
+            }.filterIsInstance<android.app.Activity>().firstOrNull()?.window
+            if (window != null) {
+                androidx.core.view.WindowCompat
+                    .getInsetsController(window, view)
+                    .isAppearanceLightStatusBars = true
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(topAreaBg)
+            .statusBarsPadding()
+    ) {
+        AnimatedVisibility(
+            visible = isBannerActive,
+            enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(tween(250)),
+            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(tween(200))
         ) {
+            val item = displayItem ?: return@AnimatedVisibility
+            val bannerCopy = formatRepayBannerCopy(item)
+
             Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .pointerInput(item) {
-                        detectTapGestures(
-                            onTap = { latestOnTapToPay(item) },
-                            onLongPress = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                showAllDialog = true
-                            }
-                        )
-                    }
-                    .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    .fillMaxWidth()
+                    .padding(end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Default.NotificationsActive,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                AnimatedContent(
-                    targetState = bannerCopy,
-                    transitionSpec = {
-                        fadeIn(tween(220, easing = FastOutSlowInEasing)) togetherWith
-                            fadeOut(tween(160, easing = FastOutSlowInEasing))
-                    },
-                    label = "repayBannerCopy",
-                    modifier = Modifier.weight(1f)
-                ) { copy ->
-                    Text(
-                        text = copy,
-                        color = contentColor,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .pointerInput(item) {
+                            detectTapGestures(
+                                onTap = { latestOnTapToPay(item) },
+                                onLongPress = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    showAllDialog = true
+                                }
+                            )
+                        }
+                        .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.NotificationsActive,
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    AnimatedContent(
+                        targetState = bannerCopy,
+                        transitionSpec = {
+                            fadeIn(tween(220, easing = FastOutSlowInEasing)) togetherWith
+                                fadeOut(tween(160, easing = FastOutSlowInEasing))
+                        },
+                        label = "repayBannerCopy",
+                        modifier = Modifier.weight(1f)
+                    ) { copy ->
+                        Text(
+                            text = copy,
+                            color = contentColor,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "隱藏提示",
+                        tint = contentColor,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
-            }
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier.size(30.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "隱藏提示",
-                    tint = contentColor,
-                    modifier = Modifier.size(18.dp)
-                )
             }
         }
     }
