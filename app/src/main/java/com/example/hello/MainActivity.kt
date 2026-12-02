@@ -5891,6 +5891,179 @@ fun TopStats(
     }
 }
 
+private data class OdometerToken(val key: String, val ch: Char)
+
+private fun parseOdometerTokens(text: String): List<OdometerToken> {
+    val firstDigitIdx = text.indexOfFirst { it.isDigit() }
+    if (firstDigitIdx < 0) {
+        return text.mapIndexed { i, c -> OdometerToken("raw_$i", c) }
+    }
+    val lastDigitIdx = text.indexOfLast { it.isDigit() }
+    val prefix = text.substring(0, firstDigitIdx)
+    val body = text.substring(firstDigitIdx, lastDigitIdx + 1)
+    val suffix = text.substring(lastDigitIdx + 1)
+
+    val result = mutableListOf<OdometerToken>()
+    prefix.forEachIndexed { i, c -> result.add(OdometerToken("pre_$i", c)) }
+
+    val dotIdx = body.indexOf('.')
+    val intPart = if (dotIdx >= 0) body.substring(0, dotIdx) else body
+    val decPart = if (dotIdx >= 0) body.substring(dotIdx + 1) else null
+
+    val intTokens = mutableListOf<OdometerToken>()
+    var digitPosFromRight = 0
+    var sepCount = 0
+    for (i in intPart.length - 1 downTo 0) {
+        val c = intPart[i]
+        if (c.isDigit()) {
+            intTokens.add(OdometerToken("int_d_$digitPosFromRight", c))
+            digitPosFromRight++
+        } else {
+            intTokens.add(OdometerToken("int_s_${digitPosFromRight}_${sepCount++}", c))
+        }
+    }
+    intTokens.reverse()
+    result.addAll(intTokens)
+
+    if (decPart != null) {
+        result.add(OdometerToken("dot", '.'))
+        decPart.forEachIndexed { i, c -> result.add(OdometerToken("dec_$i", c)) }
+    }
+
+    suffix.forEachIndexed { i, c -> result.add(OdometerToken("suf_$i", c)) }
+    return result
+}
+
+@Composable
+private fun OdometerAmountText(
+    text: String,
+    color: Color,
+    fontSize: androidx.compose.ui.unit.TextUnit,
+    fontWeight: FontWeight = FontWeight.ExtraBold,
+    modifier: Modifier = Modifier
+) {
+    val hasDigits = remember(text) { text.any { it.isDigit() } }
+    if (!hasDigits) {
+        Text(
+            text = text,
+            color = color,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            maxLines = 1,
+            softWrap = false,
+            modifier = modifier
+        )
+        return
+    }
+
+    val tokens = remember(text) { parseOdometerTokens(text) }
+    val baseStyle = remember(fontSize, fontWeight) {
+        TextStyle(
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            fontFeatureSettings = "tnum"
+        )
+    }
+
+    Row(
+        modifier = modifier.animateContentSize(
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+        ),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        tokens.forEach { token ->
+            key(token.key) {
+                if (token.ch.isDigit()) {
+                    OdometerDigit(
+                        digit = token.ch - '0',
+                        style = baseStyle,
+                        color = color
+                    )
+                } else {
+                    Text(
+                        text = token.ch.toString(),
+                        style = baseStyle,
+                        color = color,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OdometerDigit(
+    digit: Int,
+    style: TextStyle,
+    color: Color
+) {
+    val clampedDigit = digit.coerceIn(0, 9)
+    val anim = remember { Animatable(clampedDigit.toFloat()) }
+    val rollEasing = remember {
+        androidx.compose.animation.core.CubicBezierEasing(0.18f, 0.88f, 0.24f, 1f)
+    }
+
+    LaunchedEffect(clampedDigit) {
+        val target = clampedDigit.toFloat()
+        val dist = kotlin.math.abs(target - anim.value)
+        if (dist < 0.001f) return@LaunchedEffect
+
+        // 按實際格數順向／反向滾動（例如 3→5 順滾 2 格、7→5 反滾 2 格）
+        val durationMs = (220 + (dist * 55f).roundToInt()).coerceIn(240, 620)
+        anim.animateTo(
+            targetValue = target,
+            animationSpec = tween(durationMillis = durationMs, easing = rollEasing)
+        )
+    }
+
+    val floorVal by remember {
+        derivedStateOf {
+            kotlin.math.floor(anim.value.coerceIn(0f, 9f).toDouble()).toInt()
+        }
+    }
+    val upperDigit = floorVal.coerceIn(0, 9)
+    val lowerDigit = (floorVal + 1).coerceIn(0, 9)
+
+    Box(
+        modifier = Modifier.graphicsLayer { clip = true },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "8",
+            style = style,
+            color = Color.Transparent,
+            maxLines = 1,
+            softWrap = false
+        )
+        Text(
+            text = upperDigit.toString(),
+            style = style,
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.graphicsLayer {
+                val frac = (anim.value.coerceIn(0f, 9f) - floorVal).coerceIn(0f, 1f)
+                translationY = -frac * size.height
+                alpha = if (frac >= 0.999f) 0f else 1f
+            }
+        )
+        Text(
+            text = lowerDigit.toString(),
+            style = style,
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.graphicsLayer {
+                val frac = (anim.value.coerceIn(0f, 9f) - floorVal).coerceIn(0f, 1f)
+                translationY = (1f - frac) * size.height
+                alpha = if (frac <= 0.001f) 0f else 1f
+            }
+        )
+    }
+}
+
 @Composable
 private fun AnimatedStatBlock(
     compactProgressProvider: () -> Float,
@@ -5939,13 +6112,12 @@ private fun AnimatedStatBlock(
                     }
                 }
             )
-            // ★ 固定 19.sp 排版一次，動畫期間由 GPU placeRelativeWithLayer 縮放，唔再每幀重算字體
-            RollingNumber(
+            // ★ 固定 19.sp 排版一次，動畫期間由 GPU placeRelativeWithLayer 縮放，每位數字獨立雙向滾動
+            OdometerAmountText(
                 text = finalValueString,
                 color = valueColorNormal,
                 fontSize = 19.sp,
-                fontWeight = FontWeight.ExtraBold,
-                animateChanges = animateValues
+                fontWeight = FontWeight.ExtraBold
             )
             if (isCount) {
                 Text(
