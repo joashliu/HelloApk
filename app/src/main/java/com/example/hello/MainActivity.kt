@@ -3127,7 +3127,7 @@ fun MainApp(
                             hasExpense = ui.hasExpense,
                             totalIncome = ui.totalIncome,
                             totalExpense = ui.totalExpense,
-                            // 用 filter.modeOn（即時）而非 appliedFilterMode，令退出篩選時頂部卡 + 7日支出立刻開始過渡，唔使等 combine 重算完先動
+                            // 用 filter.modeOn（即時）而非 appliedFilterMode，令退出篩選時頂部卡 + 7日支出立刻開始過渡
                             filterMode = filter.modeOn,
                             filterCategory = ui.appliedFilterCategory,
                             onFilterCategoryChange = { vm.setFilterCategory(it) },
@@ -4871,15 +4871,22 @@ fun LedgerContent(
         ) {
             return@LaunchedEffect
         }
-        isFilterModeTransitioning = true
+                isFilterModeTransitioning = true
         isExitingFilter = !filterMode
         hasManuallyScrolledInFilter = false
         settledFilterMode = filterMode
 
         val heightJob = launch {
+            // 退出篩選：用較短時間 + EaseOut，令 7 日支出區更快展開、感覺更即時
+            // 進入篩選：保持原本 280ms FastOutSlowIn
+            val (duration, easing) = if (filterMode) {
+                280 to FastOutSlowInEasing
+            } else {
+                180 to FastOutLinearInEasing
+            }
             modeHeightProgress.animateTo(
                 targetValue = targetH,
-                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = duration, easing = easing)
             )
         }
         try {
@@ -4896,7 +4903,7 @@ fun LedgerContent(
             ) {
                 listState.scrollToItem(0, 0)
             }
-            delay(380)
+            delay(if (filterMode) 380 else 220)
             heightJob.join()
             if (filterMode) {
                 quickInputCollapseOffset = 0f
@@ -5052,7 +5059,7 @@ fun LedgerContent(
         collapseProgress > 0.05f || effectiveScrolledAway
     }
 
-        val weeklyIntroProgress = remember { Animatable(1f) }
+            val weeklyIntroProgress = remember { Animatable(1f) }
     var weeklyIntroTriggered by remember { mutableStateOf(false) }
 
     // 永遠保留 Chart 組件（高度由 filterCollapseProgress 控制），避免退出篩選時先 dispose 再重新組成導致延遲閃現
