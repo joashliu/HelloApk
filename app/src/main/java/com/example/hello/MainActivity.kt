@@ -4875,36 +4875,33 @@ fun LedgerContent(
         hasManuallyScrolledInFilter = false
         settledFilterMode = filterMode
 
-        val heightJob = launch {
-            modeHeightProgress.animateTo(
-                targetValue = targetH,
-                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
-            )
-        }
         try {
             if (!filterMode) {
                 quickInputCollapseOffset = 0f
             } else {
                 isFilterDeckExpanded = true
             }
+            // 先鎖定最頂再開始展開動畫，確保由第 1 幀起即刻由頂部向下長出
             listState.scrollToItem(0, 0)
-            // 等首幀版面重排完再複檢一次，確保進出篩選都唔會被錨點推離最頂
-            androidx.compose.runtime.withFrameNanos { }
-            if (!listState.isScrollInProgress &&
-                (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
-            ) {
-                listState.scrollToItem(0, 0)
+
+            val heightJob = launch {
+                modeHeightProgress.animateTo(
+                    targetValue = targetH,
+                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+                ) {
+                    if (!hasManuallyScrolledInFilter &&
+                        !listState.isScrollInProgress &&
+                        (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
+                    ) {
+                        runCatching { listState.requestScrollToItem(0, 0) }
+                    }
+                }
             }
+
             delay(380)
             heightJob.join()
             if (filterMode) {
                 quickInputCollapseOffset = 0f
-            }
-            if (!hasManuallyScrolledInFilter &&
-                !listState.isScrollInProgress &&
-                (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
-            ) {
-                listState.scrollToItem(0, 0)
             }
         } catch (_: Exception) {
         } finally {
@@ -5743,20 +5740,7 @@ fun LedgerContent(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 80.dp)
                     ) {
-                        // 固定保留 index 0 槽位（隱藏時用 0.dp 佔位），避免重插入時 LazyColumn 將視口推去 index 1
-                        item(key = "weekly_chart", contentType = "weekly_chart") {
-                            if (showWeeklyChart) {
-                                WeeklyExpenseChart(
-                                    data = weeklyExpenses,
-                                    listState = listState,
-                                    introProgress = weeklyIntroProgress.value,
-                                    filterCollapseProgress = modeHeightProgress.value,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            } else {
-                                Spacer(Modifier.height(0.dp))
-                            }
-                        }
+                        // 固定保留 index 0 槽位（隱藏時用 0.dp
                         item(key = "magic_top_anchor", contentType = "anchor") { Spacer(Modifier.height(1.dp)) }
                         if (displayGroups.isEmpty() && !showKeyboard) {
                             item(key = "__empty__", contentType = "empty") {
