@@ -4616,9 +4616,12 @@ fun formatTimeMin(min: Int): String {
     return "${pad2(h)}:${pad2(m)}"
 }
 
+private data class DayStat(val income: Double, val expense: Double, val isGroupDeleting: Boolean)
+
 @Composable
 private fun TopModeCardSwapContainer(
     filterMode: Boolean,
+    modeHeightProgressProvider: () -> Float,
     modifier: Modifier = Modifier,
     quickInputCard: @Composable () -> Unit,
     filterDeckCard: @Composable () -> Unit
@@ -4640,12 +4643,9 @@ private fun TopModeCardSwapContainer(
     val showFilterSlot = filterMode || effectiveLeavingMode == true
 
     val splitPoint = 0.44f
-    // 容器高度只喺前半段（0f..splitPoint）單次平滑吸附到目標高度，後半段完全鎖定
-    val heightPhaseState = remember {
-        derivedStateOf { (swapProgress.value / splitPoint).coerceIn(0f, 1f) }
-    }
     val currentHeightRef = remember { IntArray(1) { -1 } }
     val swapStartHeightRef = remember { IntArray(1) { -1 } }
+    val swapStartProgressRef = remember { FloatArray(1) { if (filterMode) 1f else 0f } }
 
     LaunchedEffect(filterMode) {
         if (filterMode == settledMode && leavingMode == null) return@LaunchedEffect
@@ -4656,7 +4656,7 @@ private fun TopModeCardSwapContainer(
         swapProgress.animateTo(
             targetValue = 1f,
             animationSpec = tween(
-                durationMillis = 380,
+                durationMillis = 360,
                 easing = androidx.compose.animation.core.LinearEasing
             )
         )
@@ -4690,22 +4690,30 @@ private fun TopModeCardSwapContainer(
         }
 
         val toH = activeP.height
-        val fromH = when {
-            !isSwapping -> toH
-            isPendingStart -> {
-                val startH = currentHeightRef[0].takeIf { it >= 0 } ?: (leavingP?.height ?: toH)
-                swapStartHeightRef[0] = startH
-                startH
-            }
-            else -> swapStartHeightRef[0].takeIf { it >= 0 } ?: (leavingP?.height ?: toH)
-        }
-
         val containerH = if (!isSwapping) {
             toH
         } else {
-            val hp = if (isPendingStart) 0f else heightPhaseState.value
-            val easedH = FastOutSlowInEasing.transform(hp)
-            (fromH + (toH - fromH) * easedH).roundToInt().coerceAtLeast(0)
+            val curP = modeHeightProgressProvider().coerceIn(0f, 1f)
+            val targetP = if (filterMode) 1f else 0f
+            val fromH = if (isPendingStart) {
+                val startH = currentHeightRef[0].takeIf { it >= 0 } ?: (leavingP?.height ?: toH)
+                swapStartHeightRef[0] = startH
+                swapStartProgressRef[0] = curP
+                startH
+            } else {
+                swapStartHeightRef[0].takeIf { it >= 0 } ?: (leavingP?.height ?: toH)
+            }
+            val startP = swapStartProgressRef[0]
+            val span = targetP - startP
+            // 同 7 日支出 Bar 共用同一條進度曲線，完全同幀對沖高度差
+            val hp = if (isPendingStart) {
+                0f
+            } else if (kotlin.math.abs(span) < 0.001f) {
+                1f
+            } else {
+                ((curP - startP) / span).coerceIn(0f, 1f)
+            }
+            (fromH + (toH - fromH) * hp).roundToInt().coerceAtLeast(0)
         }
         currentHeightRef[0] = containerH
 
@@ -4733,7 +4741,7 @@ private fun TopModeCardSwapContainer(
                 } else {
                     val rawP = if (isPendingStart) 0f else swapProgress.value.coerceIn(0f, 1f)
                     if (rawP < splitPoint) {
-                        translationY = (maxOf(toH, fromH) + gapPx + 64).toFloat()
+                        translationY = (maxOf(toH, containerH) + gapPx + 64).toFloat()
                         alpha = 1f
                     } else {
                         val tIn = ((rawP - splitPoint) / (1f - splitPoint)).coerceIn(0f, 1f)
@@ -4815,11 +4823,9 @@ fun LedgerContent(
     val maxCollapsePx = remember(density) { with(density) { 120.dp.toPx() } }
 
     // 由其他頁撳 FAB 返記帳頁：頂部高度 0→滿（下面內容貼頂，再被一齊推落）
-    // layout 先完整量度子項，再只報告 progress 比例高度（唔會被父高度夾壞）
     val headerExpandProgress = remember {
         Animatable(if (headerEnterFromHidden) 0f else 1f)
     }
-    // 同步標記：避免 LaunchedEffect 未跑前第一幀仲讀到舊值 1f 而閃現
     var headerHiddenArmed by remember { mutableStateOf(false) }
 
     LaunchedEffect(headerEnterFromHidden) {
@@ -4844,34 +4850,49 @@ fun LedgerContent(
     var quickInputCollapseOffset by remember { mutableFloatStateOf(0f) }
     var isAutoAnimating by remember { mutableStateOf(false) }
 
-    // ★ 同步偵測篩選模式切換期：第 0 幀即時鎖定最終佈局，消除列表上下飄移與二次糾正
+    // ★ 同步進度（0f = 非篩選、1f = 篩選）：同時控制 7 日支出 Bar 摺疊同頂部雙卡高度過渡
+    val modeHeightProgress = remember { Animatable(if (filterMode) 1f else 0f) }
     var settledFilterMode by remember { mutableStateOf(filterMode) }
     var isFilterModeTransitioning by remember { mutableStateOf(false) }
     val isFilterModeJustChanged = filterMode != settledFilterMode
     val isModeSwitching = isFilterModeJustChanged || isFilterModeTransitioning
 
-    // ★ 退出保護狀態
     var isExitingFilter by remember { mutableStateOf(false) }
     var isFilterDeckExpanded by remember { mutableStateOf(true) }
     var manualExpandTime by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(filterMode) {
-        if (filterMode == settledFilterMode && !isFilterModeTransitioning) return@LaunchedEffect
+        val targetH = if (filterMode) 1f else 0f
+        if (filterMode == settledFilterMode &&
+            !isFilterModeTransitioning &&
+            kotlin.math.abs(modeHeightProgress.value - targetH) < 0.001f
+        ) {
+            return@LaunchedEffect
+        }
         isFilterModeTransitioning = true
         isExitingFilter = !filterMode
         settledFilterMode = filterMode
+
+        val heightJob = launch {
+            modeHeightProgress.animateTo(
+                targetValue = targetH,
+                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+            )
+        }
         try {
             if (!filterMode) {
                 quickInputCollapseOffset = 0f
-                // 離開篩選模式直接瞬間對齊頂部，唔做額外捲動飄移
-                listState.scrollToItem(0)
+                if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                    listState.scrollToItem(0)
+                }
             } else {
                 isFilterDeckExpanded = true
-                // 進入篩選模式即刻瞬間跳返去最頂，唔做捲動動畫
-                listState.scrollToItem(0)
+                if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                    listState.scrollToItem(0)
+                }
             }
-            // 等雙卡串行交換完成（380ms）先放開保護；進入篩選後再重設舊快速輸入偏移避免退場彈高
-            delay(400)
+            delay(380)
+            heightJob.join()
             if (filterMode) {
                 quickInputCollapseOffset = 0f
             }
@@ -4882,9 +4903,9 @@ fun LedgerContent(
         }
     }
 
-    // 如果已經喺篩選模式入面，再長撳另一個項目或改變篩選條件，都確保瞬間跳返最頂
+    // 已喺篩選模式內切換篩選條件時，只喺未到頂先跳返最頂，避免冗餘重排
     LaunchedEffect(filterMode, groupedByDate) {
-        if (filterMode) {
+        if (filterMode && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
             try {
                 listState.scrollToItem(0)
             } catch (_: Exception) {}
@@ -4944,17 +4965,14 @@ fun LedgerContent(
     }
     val displayCount = if (filterMode) statRecords.size else null
 
-    // 追蹤係咪離開咗頂部
     val isScrolledAway by remember {
         derivedStateOf {
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 20
         }
     }
 
-    // 只有真正滾動離開頂部，並且唔係處於模式切換／退出保護期，先至會縮細
     val effectiveScrolledAway = isScrolledAway && !isExitingFilter && !isModeSwitching
 
-    // 只喺穩定篩選模式滾返頂先自動展開，避免離開篩選退場中途突然撐高
     LaunchedEffect(effectiveScrolledAway, filterMode, isModeSwitching) {
         if (!effectiveScrolledAway && filterMode && !isModeSwitching) {
             isFilterDeckExpanded = true
@@ -4968,7 +4986,6 @@ fun LedgerContent(
     val latestFilterDeckExpanded by rememberUpdatedState(isFilterDeckExpanded)
     val latestIsModeSwitching by rememberUpdatedState(isModeSwitching)
 
-    // 穩定嘅 NestedScrollConnection，避免滑動中途因狀態變化被重建而閃退
     val topScrollConnection = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -5009,14 +5026,19 @@ fun LedgerContent(
     }
 
     val collapseProgress = if (maxCollapsePx > 0f) (quickInputCollapseOffset / maxCollapsePx).coerceIn(0f, 1f) else 0f
-    // 離開篩選回到快速輸入首幀即以 0f 計算目標高度；進入篩選首幀即以展開態計算目標高度
     val effectiveCollapseProgress = if (!filterMode && isModeSwitching) 0f else collapseProgress
     val effectiveFilterDeckExpanded = if (filterMode && isFilterModeJustChanged) true else isFilterDeckExpanded
-    // ★ 第一下向下滾動（快速輸入開始收）就摺 Top Stats；模式切換期間直接對齊展開態唔跳動
     val effectiveCompact = !isExitingFilter && !isModeSwitching && (collapseProgress > 0.05f || effectiveScrolledAway)
 
     val weeklyIntroProgress = remember { Animatable(1f) }
     var weeklyIntroTriggered by remember { mutableStateOf(false) }
+
+    // 只有完全摺疊到 0（>= 0.995f）先移除項目，避免進入／離開篩選時 0 秒跳動
+    val showWeeklyChart by remember(weeklyExpenses, filterMode) {
+        derivedStateOf {
+            weeklyExpenses.isNotEmpty() && (!filterMode || modeHeightProgress.value < 0.995f)
+        }
+    }
 
     LaunchedEffect(shouldPlayWeeklyIntro) {
         if (!shouldPlayWeeklyIntro || weeklyIntroTriggered) return@LaunchedEffect
@@ -5121,7 +5143,6 @@ fun LedgerContent(
     val isFanActive = activeFanRecord != null
     val activeFanId = activeFanRecord?.id
 
-    data class DayStat(val income: Double, val expense: Double, val isGroupDeleting: Boolean)
     val dayStats: Map<String, DayStat> = remember(displayGroups, deletingIds) {
         displayGroups.associate { (dateKey, records) ->
             var inc = 0.0; var exp = 0.0
@@ -5130,9 +5151,7 @@ fun LedgerContent(
         }
     }
 
-    // 切換篩選模式當下暫停列表 item 位置補間，避免舊列表項目先上下飄移再對位
-    val listFadeInSpec = if (isModeSwitching) null else tween<Float>(250)
-    val listFadeOutSpec = if (isModeSwitching) null else tween<Float>(200)
+    // 關閉日期卡本身嘅 fadeIn/fadeOut，徹底消除進出篩選模式時嘅漸變閃動
     val listPlacementSpec = if (isModeSwitching) null else spring<androidx.compose.ui.unit.IntOffset>(0.9f, 350f)
 
     val listContent: LazyListScope.() -> Unit = {
@@ -5147,8 +5166,8 @@ fun LedgerContent(
                 item(key = "group_$dateKey", contentType = "day_group") {
                     Box(
                         modifier = Modifier.animateItem(
-                            fadeInSpec = listFadeInSpec,
-                            fadeOutSpec = listFadeOutSpec,
+                            fadeInSpec = null,
+                            fadeOutSpec = null,
                             placementSpec = listPlacementSpec
                         )
                     ) {
@@ -5177,8 +5196,8 @@ fun LedgerContent(
                         modifier = Modifier
                             .height(10.dp)
                             .animateItem(
-                                fadeInSpec = listFadeInSpec,
-                                fadeOutSpec = listFadeOutSpec,
+                                fadeInSpec = null,
+                                fadeOutSpec = null,
                                 placementSpec = listPlacementSpec
                             )
                     )
@@ -5218,13 +5237,11 @@ fun LedgerContent(
                 futureBtnProgress.animateTo(if (futureBtnRevealed) 1f else 0f, spring(0.82f, 380f))
             }
 
-            // 頂部背景色動畫：使用 SURFACE_BG 避免陰影
             val topBarBgColor by animateColorAsState(
                 targetValue = if (effectiveCompact) SURFACE_BG else SURFACE_CARD,
                 animationSpec = tween(350, easing = FastOutSlowInEasing)
             )
 
-            // 頂部區塊：layout 完整量度後按 headerP 展開高度；內容由上滑入，下面被推落
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -5234,7 +5251,6 @@ fun LedgerContent(
                         alpha = if (p <= 0.001f) 0f else (0.35f + 0.65f * p)
                     }
                     .layout { measurable, constraints ->
-                        // 用無限高量度真實全高，避免被「動畫中嘅矮高度」反餵
                         val loose = constraints.copy(
                             minHeight = 0,
                             maxHeight = Constraints.Infinity
@@ -5248,445 +5264,441 @@ fun LedgerContent(
                             width = placeable.width.coerceIn(constraints.minWidth, constraints.maxWidth),
                             height = animatedH
                         ) {
-                            // 對齊底部 → 由上方滑入，同時把下面列表推落
                             placeable.placeRelative(0, animatedH - fullH)
                         }
                     }
             ) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    // 收合變 Chips 後減少頂距，貼近頂邊框
-                    .padding(top = if (effectiveCompact) 2.dp else 8.dp, bottom = 0.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(topBarBgColor)
-                    .pointerInput(Unit) {
-                        detectHorizontalDragGestures(
-                            onDragStart = { dragStartProgress = futureBtnProgress.value; totalDragPx = 0f },
-                            onDragEnd = { futureBtnRevealed = futureBtnProgress.value >= 0.45f },
-                            onDragCancel = { futureBtnRevealed = futureBtnProgress.value >= 0.45f },
-                            onHorizontalDrag = { change, dragAmount ->
-                                change.consume()
-                                totalDragPx += dragAmount
-                                val newP = (dragStartProgress - totalDragPx / revealDistancePx).coerceIn(0f, 1f)
-                                barScope.launch { futureBtnProgress.snapTo(newP) }
-                            }
-                        )
-                    }
-            ) {
-                val p = futureBtnProgress.value
-                val gap = 6.dp
-                // 左滑只露出兩個掣：隱藏未來 + 設定
-                val btnCount = 2
-                val reservedForBtns = if (p > 0.001f) 16.dp else 0.dp
-                val totalW = maxWidth - reservedForBtns
-                val slotCount = 3f + btnCount * p
-                val slotW = if (slotCount > 0f) (totalW - gap * (slotCount - 1f)) / slotCount else totalW
-                val statsWidth = if (p > 0.001f) slotW * 3f + gap * 2f else totalW
-                val singleBtnWidth = slotW * p
-
-                Row(
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(
-                            horizontal = if (effectiveCompact) 0.dp else 8.dp,
-                            vertical = if (effectiveCompact) 2.dp else 4.dp
-                        ),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(modifier = Modifier.width(statsWidth)) {
-                        TopStats(
-                            hasIncome = hasIncome, hasExpense = hasExpense,
-                            income = totalIncome, expense = totalExpense,
-                            isFilterMode = filterMode,
-                            filteredCount = displayCount,
-                            showCategory = showCategoryChip, categoryName = cachedCategory,
-                            selectedFilterCategory = filterCategory,
-                            avgExpense = avgExpense,
-                            avgMorningLabel = avgMorningLabel,
-                            avgAfternoonLabel = avgAfternoonLabel,
-                            animateValues = animateTopStats,
-                            isCompact = effectiveCompact
-                        )
-                    }
-
-                    if (p > 0.001f) {
-                        Spacer(Modifier.width(gap * p.coerceIn(0f, 1f)))
-                        Box(Modifier.width(singleBtnWidth.coerceAtLeast(0.dp)).graphicsLayer { alpha = p }, contentAlignment = Alignment.Center) {
-                            IconButton(onClick = { onShowFutureChange(!showFuture) }, modifier = Modifier.size(40.dp)) {
-                                Icon(
-                                    if (showFuture) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                    "顯示未來項目",
-                                    tint = if (showFuture) BRAND_PRIMARY else TEXT_TERTIARY
-                                )
-                            }
+                        .padding(horizontal = 16.dp)
+                        .padding(top = if (effectiveCompact) 2.dp else 8.dp, bottom = 0.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(topBarBgColor)
+                        .pointerInput(Unit) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { dragStartProgress = futureBtnProgress.value; totalDragPx = 0f },
+                                onDragEnd = { futureBtnRevealed = futureBtnProgress.value >= 0.45f },
+                                onDragCancel = { futureBtnRevealed = futureBtnProgress.value >= 0.45f },
+                                onHorizontalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    totalDragPx += dragAmount
+                                    val newP = (dragStartProgress - totalDragPx / revealDistancePx).coerceIn(0f, 1f)
+                                    barScope.launch { futureBtnProgress.snapTo(newP) }
+                                }
+                            )
                         }
-                        Spacer(Modifier.width(gap * p.coerceIn(0f, 1f)))
-                        Box(Modifier.width(singleBtnWidth.coerceAtLeast(0.dp)).graphicsLayer { alpha = p }, contentAlignment = Alignment.Center) {
-                            IconButton(onClick = { showTopSettingsSheet = true }, modifier = Modifier.size(40.dp)) {
-                                Icon(Icons.Default.Settings, "設定", tint = TEXT_SECONDARY)
+                ) {
+                    val p = futureBtnProgress.value
+                    val gap = 6.dp
+                    val btnCount = 2
+                    val reservedForBtns = if (p > 0.001f) 16.dp else 0.dp
+                    val totalW = maxWidth - reservedForBtns
+                    val slotCount = 3f + btnCount * p
+                    val slotW = if (slotCount > 0f) (totalW - gap * (slotCount - 1f)) / slotCount else totalW
+                    val statsWidth = if (p > 0.001f) slotW * 3f + gap * 2f else totalW
+                    val singleBtnWidth = slotW * p
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = if (effectiveCompact) 0.dp else 8.dp,
+                                vertical = if (effectiveCompact) 2.dp else 4.dp
+                            ),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(modifier = Modifier.width(statsWidth)) {
+                            TopStats(
+                                hasIncome = hasIncome, hasExpense = hasExpense,
+                                income = totalIncome, expense = totalExpense,
+                                isFilterMode = filterMode,
+                                filteredCount = displayCount,
+                                showCategory = showCategoryChip, categoryName = cachedCategory,
+                                selectedFilterCategory = filterCategory,
+                                avgExpense = avgExpense,
+                                avgMorningLabel = avgMorningLabel,
+                                avgAfternoonLabel = avgAfternoonLabel,
+                                animateValues = animateTopStats,
+                                isCompact = effectiveCompact
+                            )
+                        }
+
+                        if (p > 0.001f) {
+                            Spacer(Modifier.width(gap * p.coerceIn(0f, 1f)))
+                            Box(Modifier.width(singleBtnWidth.coerceAtLeast(0.dp)).graphicsLayer { alpha = p }, contentAlignment = Alignment.Center) {
+                                IconButton(onClick = { onShowFutureChange(!showFuture) }, modifier = Modifier.size(40.dp)) {
+                                    Icon(
+                                        if (showFuture) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                        "顯示未來項目",
+                                        tint = if (showFuture) BRAND_PRIMARY else TEXT_TERTIARY
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(gap * p.coerceIn(0f, 1f)))
+                            Box(Modifier.width(singleBtnWidth.coerceAtLeast(0.dp)).graphicsLayer { alpha = p }, contentAlignment = Alignment.Center) {
+                                IconButton(onClick = { showTopSettingsSheet = true }, modifier = Modifier.size(40.dp)) {
+                                    Icon(Icons.Default.Settings, "設定", tint = TEXT_SECONDARY)
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            // ===== 頂部設定彈窗 =====
-            if (showTopSettingsSheet) {
-                AlertDialog(
-                    onDismissRequest = { showTopSettingsSheet = false },
-                    title = { Text("設定", fontWeight = FontWeight.Bold) },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (isNotificationGranted) {
+                // ===== 頂部設定彈窗 =====
+                if (showTopSettingsSheet) {
+                    AlertDialog(
+                        onDismissRequest = { showTopSettingsSheet = false },
+                        title = { Text("設定", fontWeight = FontWeight.Bold) },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (isNotificationGranted) {
+                                    ListItem(
+                                        headlineContent = { Text("消費浮窗提示", fontSize = 15.sp) },
+                                        supportingContent = {
+                                            Text(
+                                                when {
+                                                    !canDrawCaptureOverlay(context) -> "需要「顯示在其他應用之上」權限"
+                                                    overlayCaptureEnabled -> "已開啟"
+                                                    else -> "已關閉"
+                                                },
+                                                fontSize = 12.sp, color = TEXT_SECONDARY
+                                            )
+                                        },
+                                        leadingContent = {
+                                            Icon(
+                                                Icons.Default.Layers, null,
+                                                tint = when {
+                                                    !canDrawCaptureOverlay(context) -> Color(0xFFF59E0B)
+                                                    overlayCaptureEnabled -> BRAND_PRIMARY
+                                                    else -> TEXT_TERTIARY
+                                                }
+                                            )
+                                        },
+                                        modifier = Modifier.clickable {
+                                            if (!canDrawCaptureOverlay(context)) {
+                                                try {
+                                                    context.startActivity(
+                                                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+                                                    )
+                                                } catch (_: Exception) {
+                                                    try { context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)) } catch (_: Exception) {}
+                                                }
+                                            } else {
+                                                overlayCaptureEnabled = !overlayCaptureEnabled
+                                                setOverlayCapturePrefEnabled(context, overlayCaptureEnabled)
+                                                if (!overlayCaptureEnabled) CaptureOverlayController.dismiss()
+                                            }
+                                        }
+                                    )
+                                }
                                 ListItem(
-                                    headlineContent = { Text("消費浮窗提示", fontSize = 15.sp) },
+                                    headlineContent = { Text("OCR 讀屏設定", fontSize = 15.sp) },
                                     supportingContent = {
                                         Text(
                                             when {
-                                                !canDrawCaptureOverlay(context) -> "需要「顯示在其他應用之上」權限"
-                                                overlayCaptureEnabled -> "已開啟"
-                                                else -> "已關閉"
+                                                !canDrawCaptureOverlay(context) || !ScreenReadBridge.isAccessibilityEnabled(context) -> "權限未齊"
+                                                screenReadFabEnabled -> "懸浮掣已開 · 別名 ${noteAliasMap.size} 組"
+                                                else -> "懸浮掣已關 · 別名 ${noteAliasMap.size} 組"
                                             },
                                             fontSize = 12.sp, color = TEXT_SECONDARY
                                         )
                                     },
                                     leadingContent = {
                                         Icon(
-                                            Icons.Default.Layers, null,
+                                            Icons.Default.CropFree, null,
                                             tint = when {
-                                                !canDrawCaptureOverlay(context) -> Color(0xFFF59E0B)
-                                                overlayCaptureEnabled -> BRAND_PRIMARY
+                                                !canDrawCaptureOverlay(context) || !ScreenReadBridge.isAccessibilityEnabled(context) -> Color(0xFFF59E0B)
+                                                screenReadFabEnabled -> BRAND_PRIMARY
                                                 else -> TEXT_TERTIARY
                                             }
                                         )
                                     },
+                                    trailingContent = { Icon(Icons.Default.ChevronRight, null, tint = TEXT_TERTIARY) },
                                     modifier = Modifier.clickable {
-                                        if (!canDrawCaptureOverlay(context)) {
-                                            try {
-                                                context.startActivity(
-                                                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
-                                                )
-                                            } catch (_: Exception) {
-                                                try { context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)) } catch (_: Exception) {}
-                                            }
-                                        } else {
-                                            overlayCaptureEnabled = !overlayCaptureEnabled
-                                            setOverlayCapturePrefEnabled(context, overlayCaptureEnabled)
-                                            if (!overlayCaptureEnabled) CaptureOverlayController.dismiss()
-                                        }
+                                        showTopSettingsSheet = false
+                                        noteAliasMap = loadNoteAliases(context)
+                                        showOcrSettingsSheet = true
                                     }
                                 )
                             }
-                            ListItem(
-                                headlineContent = { Text("OCR 讀屏設定", fontSize = 15.sp) },
-                                supportingContent = {
-                                    Text(
-                                        when {
-                                            !canDrawCaptureOverlay(context) || !ScreenReadBridge.isAccessibilityEnabled(context) -> "權限未齊"
-                                            screenReadFabEnabled -> "懸浮掣已開 · 別名 ${noteAliasMap.size} 組"
-                                            else -> "懸浮掣已關 · 別名 ${noteAliasMap.size} 組"
-                                        },
-                                        fontSize = 12.sp, color = TEXT_SECONDARY
-                                    )
-                                },
-                                leadingContent = {
-                                    Icon(
-                                        Icons.Default.CropFree, null,
-                                        tint = when {
-                                            !canDrawCaptureOverlay(context) || !ScreenReadBridge.isAccessibilityEnabled(context) -> Color(0xFFF59E0B)
-                                            screenReadFabEnabled -> BRAND_PRIMARY
-                                            else -> TEXT_TERTIARY
-                                        }
-                                    )
-                                },
-                                trailingContent = { Icon(Icons.Default.ChevronRight, null, tint = TEXT_TERTIARY) },
-                                modifier = Modifier.clickable {
-                                    showTopSettingsSheet = false
-                                    noteAliasMap = loadNoteAliases(context)
-                                    showOcrSettingsSheet = true
-                                }
-                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { showTopSettingsSheet = false }) { Text("關閉") }
                         }
-                    },
-                    confirmButton = {
-                        TextButton(onClick = { showTopSettingsSheet = false }) { Text("關閉") }
-                    }
-                )
-            }
+                    )
+                }
 
-            // ===== OCR 設定（含名稱合併）=====
-            if (showOcrSettingsSheet) {
-                AlertDialog(
-                    onDismissRequest = { showOcrSettingsSheet = false },
-                    title = { Text("OCR 讀屏設定", fontWeight = FontWeight.Bold) },
-                    text = {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 420.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("OCR 懸浮掣", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                                    Text(
-                                        if (!canDrawCaptureOverlay(context) || !ScreenReadBridge.isAccessibilityEnabled(context))
-                                            "請先開 overlay 權限 + 無障礙服務"
-                                        else "顯示喺其他 App 上面，撳掣讀金額",
-                                        fontSize = 12.sp, color = TEXT_SECONDARY
-                                    )
-                                }
-                                Switch(
-                                    checked = screenReadFabEnabled && canDrawCaptureOverlay(context) && ScreenReadBridge.isAccessibilityEnabled(context),
-                                    onCheckedChange = { on ->
-                                        if (on) {
-                                            if (!canDrawCaptureOverlay(context)) {
-                                                try {
-                                                    context.startActivity(
-                                                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
-                                                    )
-                                                } catch (_: Exception) {}
-                                                return@Switch
-                                            }
-                                            if (!ScreenReadBridge.isAccessibilityEnabled(context)) {
-                                                Toast.makeText(context, "請開啟「Ledger 讀屏」無障礙服務", Toast.LENGTH_LONG).show()
-                                                ScreenReadBridge.openAccessibilitySettings(context)
-                                                return@Switch
-                                            }
-                                        }
-                                        screenReadFabEnabled = on
-                                        setScreenReadFabPrefEnabled(context, on)
-                                        try {
-                                            if (on) ScreenReadFabController.refresh(context)
-                                            else ScreenReadFabController.dismiss()
-                                        } catch (_: Exception) {}
-                                    }
-                                )
-                            }
-
-                            HorizontalDivider(color = DIVIDER_COLOR)
-
-                            Text("名稱合併", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TEXT_PRIMARY)
-                            Text("識別到別名時，自動改成統一名稱（例如 港鐵 → 地鐵）", fontSize = 12.sp, color = TEXT_SECONDARY)
-
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                // ===== OCR 設定（含名稱合併）=====
+                if (showOcrSettingsSheet) {
+                    AlertDialog(
+                        onDismissRequest = { showOcrSettingsSheet = false },
+                        title = { Text("OCR 讀屏設定", fontWeight = FontWeight.Bold) },
+                        text = {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 420.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                OutlinedTextField(
-                                    value = aliasDraftFrom,
-                                    onValueChange = { aliasDraftFrom = it },
-                                    label = { Text("識別到", fontSize = 12.sp) },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    textStyle = TextStyle(fontSize = 14.sp)
-                                )
-                                Text("→", color = TEXT_SECONDARY, fontWeight = FontWeight.Bold)
-                                OutlinedTextField(
-                                    value = aliasDraftTo,
-                                    onValueChange = { aliasDraftTo = it },
-                                    label = { Text("記錄為", fontSize = 12.sp) },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    textStyle = TextStyle(fontSize = 14.sp)
-                                )
-                            }
-                            Button(
-                                onClick = {
-                                    val from = aliasDraftFrom.trim()
-                                    val to = aliasDraftTo.trim()
-                                    if (from.isBlank() || to.isBlank()) {
-                                        Toast.makeText(context, "請填兩邊名稱", Toast.LENGTH_SHORT).show()
-                                        return@Button
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("OCR 懸浮掣", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                        Text(
+                                            if (!canDrawCaptureOverlay(context) || !ScreenReadBridge.isAccessibilityEnabled(context))
+                                                "請先開 overlay 權限 + 無障礙服務"
+                                            else "顯示喺其他 App 上面，撳掣讀金額",
+                                            fontSize = 12.sp, color = TEXT_SECONDARY
+                                        )
                                     }
-                                    if (from == to) {
-                                        Toast.makeText(context, "兩邊唔可以相同", Toast.LENGTH_SHORT).show()
-                                        return@Button
-                                    }
-                                    setNoteAlias(context, from, to)
-                                    noteAliasMap = loadNoteAliases(context)
-                                    aliasDraftFrom = ""
-                                    aliasDraftTo = ""
-                                    Toast.makeText(context, "已加入：$from → $to", Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(containerColor = BRAND_PRIMARY)
-                            ) {
-                                Text("新增對應", fontWeight = FontWeight.Bold)
-                            }
-
-                            val groups = groupNoteAliases(noteAliasMap)
-                            if (groups.isEmpty()) {
-                                Text("未有別名", fontSize = 13.sp, color = TEXT_TERTIARY, modifier = Modifier.padding(vertical = 8.dp))
-                            } else {
-                                groups.forEach { (canonical, aliases) ->
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = SURFACE_ELEVATED,
-                                        border = BorderStroke(0.5.dp, DIVIDER_COLOR),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Column(Modifier.padding(12.dp)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Icon(Icons.Default.Link, null, tint = BRAND_PRIMARY, modifier = Modifier.size(18.dp))
-                                                Spacer(Modifier.width(6.dp))
-                                                Text(
-                                                    "統一為「$canonical」",
-                                                    fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TEXT_PRIMARY,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                IconButton(
-                                                    onClick = {
-                                                        removeAliasesForCanonical(context, canonical)
-                                                        noteAliasMap = loadNoteAliases(context)
-                                                    },
-                                                    modifier = Modifier.size(32.dp)
-                                                ) {
-                                                    Icon(Icons.Default.Delete, "刪除整組", tint = COLOR_EXPENSE, modifier = Modifier.size(18.dp))
+                                    Switch(
+                                        checked = screenReadFabEnabled && canDrawCaptureOverlay(context) && ScreenReadBridge.isAccessibilityEnabled(context),
+                                        onCheckedChange = { on ->
+                                            if (on) {
+                                                if (!canDrawCaptureOverlay(context)) {
+                                                    try {
+                                                        context.startActivity(
+                                                            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+                                                        )
+                                                    } catch (_: Exception) {}
+                                                    return@Switch
+                                                }
+                                                if (!ScreenReadBridge.isAccessibilityEnabled(context)) {
+                                                    Toast.makeText(context, "請開啟「Ledger 讀屏」無障礙服務", Toast.LENGTH_LONG).show()
+                                                    ScreenReadBridge.openAccessibilitySettings(context)
+                                                    return@Switch
                                                 }
                                             }
-                                            Spacer(Modifier.height(8.dp))
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                modifier = Modifier.horizontalScroll(rememberScrollState())
-                                            ) {
-                                                aliases.forEach { alias ->
-                                                    Surface(
-                                                        shape = RoundedCornerShape(20.dp),
-                                                        color = BRAND_PRIMARY_LIGHT,
-                                                        border = BorderStroke(0.5.dp, BRAND_PRIMARY.copy(alpha = 0.35f)),
+                                            screenReadFabEnabled = on
+                                            setScreenReadFabPrefEnabled(context, on)
+                                            try {
+                                                if (on) ScreenReadFabController.refresh(context)
+                                                else ScreenReadFabController.dismiss()
+                                            } catch (_: Exception) {}
+                                        }
+                                    )
+                                }
+
+                                HorizontalDivider(color = DIVIDER_COLOR)
+
+                                Text("名稱合併", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TEXT_PRIMARY)
+                                Text("識別到別名時，自動改成統一名稱（例如 港鐵 → 地鐵）", fontSize = 12.sp, color = TEXT_SECONDARY)
+
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = aliasDraftFrom,
+                                        onValueChange = { aliasDraftFrom = it },
+                                        label = { Text("識別到", fontSize = 12.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                        textStyle = TextStyle(fontSize = 14.sp)
+                                    )
+                                    Text("→", color = TEXT_SECONDARY, fontWeight = FontWeight.Bold)
+                                    OutlinedTextField(
+                                        value = aliasDraftTo,
+                                        onValueChange = { aliasDraftTo = it },
+                                        label = { Text("記錄為", fontSize = 12.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                        textStyle = TextStyle(fontSize = 14.sp)
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        val from = aliasDraftFrom.trim()
+                                        val to = aliasDraftTo.trim()
+                                        if (from.isBlank() || to.isBlank()) {
+                                            Toast.makeText(context, "請填兩邊名稱", Toast.LENGTH_SHORT).show()
+                                            return@Button
+                                        }
+                                        if (from == to) {
+                                            Toast.makeText(context, "兩邊唔可以相同", Toast.LENGTH_SHORT).show()
+                                            return@Button
+                                        }
+                                        setNoteAlias(context, from, to)
+                                        noteAliasMap = loadNoteAliases(context)
+                                        aliasDraftFrom = ""
+                                        aliasDraftTo = ""
+                                        Toast.makeText(context, "已加入：$from → $to", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.buttonColors(containerColor = BRAND_PRIMARY)
+                                ) {
+                                    Text("新增對應", fontWeight = FontWeight.Bold)
+                                }
+
+                                val groups = groupNoteAliases(noteAliasMap)
+                                if (groups.isEmpty()) {
+                                    Text("未有別名", fontSize = 13.sp, color = TEXT_TERTIARY, modifier = Modifier.padding(vertical = 8.dp))
+                                } else {
+                                    groups.forEach { (canonical, aliases) ->
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = SURFACE_ELEVATED,
+                                            border = BorderStroke(0.5.dp, DIVIDER_COLOR),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(Modifier.padding(12.dp)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Icon(Icons.Default.Link, null, tint = BRAND_PRIMARY, modifier = Modifier.size(18.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text(
+                                                        "統一為「$canonical」",
+                                                        fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TEXT_PRIMARY,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    IconButton(
                                                         onClick = {
-                                                            removeNoteAlias(context, alias)
+                                                            removeAliasesForCanonical(context, canonical)
                                                             noteAliasMap = loadNoteAliases(context)
-                                                            Toast.makeText(context, "已移除別名「$alias」", Toast.LENGTH_SHORT).show()
-                                                        }
+                                                        },
+                                                        modifier = Modifier.size(32.dp)
                                                     ) {
-                                                        Row(
-                                                            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                                            verticalAlignment = Alignment.CenterVertically
+                                                        Icon(Icons.Default.Delete, "刪除整組", tint = COLOR_EXPENSE, modifier = Modifier.size(18.dp))
+                                                    }
+                                                }
+                                                Spacer(Modifier.height(8.dp))
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                                                ) {
+                                                    aliases.forEach { alias ->
+                                                        Surface(
+                                                            shape = RoundedCornerShape(20.dp),
+                                                            color = BRAND_PRIMARY_LIGHT,
+                                                            border = BorderStroke(0.5.dp, BRAND_PRIMARY.copy(alpha = 0.35f)),
+                                                            onClick = {
+                                                                removeNoteAlias(context, alias)
+                                                                noteAliasMap = loadNoteAliases(context)
+                                                                Toast.makeText(context, "已移除別名「$alias」", Toast.LENGTH_SHORT).show()
+                                                            }
                                                         ) {
-                                                            Text(alias, fontSize = 13.sp, color = BRAND_PRIMARY_DARK, fontWeight = FontWeight.Medium)
-                                                            Spacer(Modifier.width(4.dp))
-                                                            Icon(Icons.Default.Close, null, tint = BRAND_PRIMARY_DARK, modifier = Modifier.size(14.dp))
+                                                            Row(
+                                                                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                                verticalAlignment = Alignment.CenterVertically
+                                                            ) {
+                                                                Text(alias, fontSize = 13.sp, color = BRAND_PRIMARY_DARK, fontWeight = FontWeight.Medium)
+                                                                Spacer(Modifier.width(4.dp))
+                                                                Icon(Icons.Default.Close, null, tint = BRAND_PRIMARY_DARK, modifier = Modifier.size(14.dp))
+                                                            }
                                                         }
                                                     }
                                                 }
+                                                Text("撳別名可移除", fontSize = 11.sp, color = TEXT_TERTIARY, modifier = Modifier.padding(top = 6.dp))
                                             }
-                                            Text("撳別名可移除", fontSize = 11.sp, color = TEXT_TERTIARY, modifier = Modifier.padding(top = 6.dp))
                                         }
                                     }
                                 }
                             }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { showOcrSettingsSheet = false }) { Text("完成") }
+                        }
+                    )
+                }
+
+                val sectionGap = 8.dp
+                Spacer(Modifier.height(sectionGap))
+
+                // [2] 內容區塊（快速輸入／篩選區）— 獨立雙卡串行上下交叉切換，同 7 日 Bar 同頻對沖高度
+                TopModeCardSwapContainer(
+                    filterMode = filterMode,
+                    modeHeightProgressProvider = { modeHeightProgress.value },
+                    modifier = Modifier.fillMaxWidth(),
+                    quickInputCard = {
+                        if (topNotes.isNotEmpty() || hiddenQuickNotes.isNotEmpty()) {
+                            QuickInputSection(
+                                topNotes = topNotes,
+                                noteIconMap = noteIconMap,
+                                noteCategoryMap = noteCategoryMap,
+                                noteUsageCount = noteUsageCount,
+                                maxRowsPerPage = 4,
+                                skipAppearAnimation = !isFirstShow || isModeSwitching,
+                                collapseProgress = effectiveCollapseProgress,
+                                onExpandClick = {
+                                    scope.launch {
+                                        try {
+                                            isAutoAnimating = true
+                                            Animatable(quickInputCollapseOffset).animateTo(0f, spring(0.85f, 400f)) {
+                                                quickInputCollapseOffset = this.value
+                                            }
+                                        } finally {
+                                            isAutoAnimating = false
+                                        }
+                                    }
+                                },
+                                onClick = onQuickInputClick,
+                                hiddenQuickNotes = hiddenQuickNotes,
+                                onHideNote = onHideNote,
+                                onUnhideNote = onUnhideNote,
+                                scrollToFirstTrigger = quickInputScrollToFirstTrigger
+                            )
                         }
                     },
-                    confirmButton = {
-                        TextButton(onClick = { showOcrSettingsSheet = false }) { Text("完成") }
-                    }
-                )
-            }
+                    filterDeckCard = {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 0.dp)) {
+                            FilterDeckArea(
+                                categories = listOf(null) + visibleCategories,
+                                selectedCategory = filterCategory,
+                                months = availableMonths,
+                                selectedMonth = filterMonth,
+                                isExpanded = effectiveFilterDeckExpanded,
+                                onToggleExpand = {
+                                    isFilterDeckExpanded = true
+                                    manualExpandTime = System.currentTimeMillis()
+                                },
+                                onCategorySelect = { onFilterCategoryChange(if (it == filterCategory) null else it) },
+                                onMonthSelect = { onFilterMonthChange(if (it == filterMonth) null else it) }
+                            )
 
-            val sectionGap = 8.dp
-            Spacer(Modifier.height(sectionGap))
-
-            // [2] 內容區塊（快速輸入／篩選區）— 獨立雙卡串行上下交叉切換
-            TopModeCardSwapContainer(
-                filterMode = filterMode,
-                modifier = Modifier.fillMaxWidth(),
-                quickInputCard = {
-                    if (topNotes.isNotEmpty() || hiddenQuickNotes.isNotEmpty()) {
-                        QuickInputSection(
-                            topNotes = topNotes,
-                            noteIconMap = noteIconMap,
-                            noteCategoryMap = noteCategoryMap,
-                            noteUsageCount = noteUsageCount,
-                            maxRowsPerPage = 4,
-                            skipAppearAnimation = !isFirstShow || isModeSwitching,
-                            collapseProgress = effectiveCollapseProgress,
-                            onExpandClick = {
-                                scope.launch {
-                                    try {
-                                        isAutoAnimating = true
-                                        Animatable(quickInputCollapseOffset).animateTo(0f, spring(0.85f, 400f)) {
-                                            quickInputCollapseOffset = this.value
-                                        }
-                                    } finally {
-                                        isAutoAnimating = false
+                            Spacer(Modifier.height(8.dp))
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = effectiveFilterDeckExpanded,
+                                enter = expandVertically(spring(0.85f, 300f)) + fadeIn(),
+                                exit = shrinkVertically(spring(0.85f, 300f)) + fadeOut()
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text("時間範圍", fontSize = 13.sp, color = TEXT_SECONDARY, fontWeight = FontWeight.Medium)
+                                        Text("${formatTimeMin(filterStartTimeMin)} - ${formatTimeMin(filterEndTimeMin)}",
+                                             fontSize = 13.sp, color = BRAND_PRIMARY, fontWeight = FontWeight.Bold)
                                     }
+
+                                    var sliderValues by remember(filterStartTimeMin, filterEndTimeMin) { mutableStateOf(filterStartTimeMin.toFloat()..filterEndTimeMin.toFloat()) }
+
+                                    androidx.compose.material3.RangeSlider(
+                                        value = sliderValues,
+                                        onValueChange = { sliderValues = it },
+                                        onValueChangeFinished = { onFilterTimeRangeChange(sliderValues.start.roundToInt(), sliderValues.endInclusive.roundToInt()) },
+                                        valueRange = 0f..1440f,
+                                        steps = 95,
+                                        colors = androidx.compose.material3.SliderDefaults.colors(
+                                            thumbColor = BRAND_PRIMARY,
+                                            activeTrackColor = BRAND_PRIMARY,
+                                            inactiveTrackColor = DIVIDER_COLOR
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                                    )
                                 }
-                            },
-                            onClick = onQuickInputClick,
-                            hiddenQuickNotes = hiddenQuickNotes,
-                            onHideNote = onHideNote,
-                            onUnhideNote = onUnhideNote,
-                            scrollToFirstTrigger = quickInputScrollToFirstTrigger
-                        )
-                    }
-                },
-                filterDeckCard = {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 0.dp)) {
-                        FilterDeckArea(
-                            categories = listOf(null) + visibleCategories,
-                            selectedCategory = filterCategory,
-                            months = availableMonths,
-                            selectedMonth = filterMonth,
-                            isExpanded = effectiveFilterDeckExpanded,
-                            onToggleExpand = {
-                                isFilterDeckExpanded = true
-                                manualExpandTime = System.currentTimeMillis()
-                            },
-                            onCategorySelect = { onFilterCategoryChange(if (it == filterCategory) null else it) },
-                            onMonthSelect = { onFilterMonthChange(if (it == filterMonth) null else it) }
-                        )
+                            }
 
-                        Spacer(Modifier.height(8.dp))
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = effectiveFilterDeckExpanded,
-                            enter = expandVertically(spring(0.85f, 300f)) + fadeIn(),
-                            exit = shrinkVertically(spring(0.85f, 300f)) + fadeOut()
-                        ) {
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text("時間範圍", fontSize = 13.sp, color = TEXT_SECONDARY, fontWeight = FontWeight.Medium)
-                                    Text("${formatTimeMin(filterStartTimeMin)} - ${formatTimeMin(filterEndTimeMin)}",
-                                         fontSize = 13.sp, color = BRAND_PRIMARY, fontWeight = FontWeight.Bold)
-                                }
-
-                                var sliderValues by remember(filterStartTimeMin, filterEndTimeMin) { mutableStateOf(filterStartTimeMin.toFloat()..filterEndTimeMin.toFloat()) }
-
-                                androidx.compose.material3.RangeSlider(
-                                    value = sliderValues,
-                                    onValueChange = { sliderValues = it },
-                                    onValueChangeFinished = { onFilterTimeRangeChange(sliderValues.start.roundToInt(), sliderValues.endInclusive.roundToInt()) },
-                                    valueRange = 0f..1440f,
-                                    steps = 95,
-                                    colors = androidx.compose.material3.SliderDefaults.colors(
-                                        thumbColor = BRAND_PRIMARY,
-                                        activeTrackColor = BRAND_PRIMARY,
-                                        inactiveTrackColor = DIVIDER_COLOR
-                                    ),
-                                    // 左右向內縮少少，拇指唔貼邊，方便手指拖
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                            if (filtered.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                FilterResultsBarChart(
+                                    records = filtered,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         }
-
-                        // ★ 篩選結果棒形圖：永遠可見，位於時間範圍下方、列表上方（淨係棒，一頁顯示晒）
-                        if (filtered.isNotEmpty()) {
-                            Spacer(Modifier.height(6.dp))
-                            FilterResultsBarChart(
-                                records = filtered,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
                     }
-                }
-            )
+                )
             } // Column (header expand-from-top)
 
             Spacer(Modifier.height(8.dp * headerP.coerceIn(0f, 1f)))
@@ -5710,15 +5722,13 @@ fun LedgerContent(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 80.dp)
                     ) {
-                        // 切換篩選模式時即時切換週圖顯示，唔再拖住列表做滯後摺疊跳動
-                        val showWeeklyChart = weeklyExpenses.isNotEmpty() && !filterMode
                         if (showWeeklyChart) {
                             item(key = "weekly_chart", contentType = "weekly_chart") {
                                 WeeklyExpenseChart(
                                     data = weeklyExpenses,
                                     listState = listState,
                                     introProgress = weeklyIntroProgress.value,
-                                    filterCollapseProgress = 0f,
+                                    filterCollapseProgress = modeHeightProgress.value,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
