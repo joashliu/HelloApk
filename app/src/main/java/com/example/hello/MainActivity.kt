@@ -4616,6 +4616,137 @@ fun formatTimeMin(min: Int): String {
     return "${pad2(h)}:${pad2(m)}"
 }
 
+@Composable
+private fun TopModeCardSwapContainer(
+    filterMode: Boolean,
+    modifier: Modifier = Modifier,
+    quickInputCard: @Composable () -> Unit,
+    filterDeckCard: @Composable () -> Unit
+) {
+    val enterEasing = remember {
+        androidx.compose.animation.core.CubicBezierEasing(0.12f, 0.88f, 0.22f, 1f)
+    }
+
+    var settledMode by remember { mutableStateOf(filterMode) }
+    var leavingMode by remember { mutableStateOf<Boolean?>(null) }
+    val swapProgress = remember { Animatable(1f) }
+
+    // Frame 0 防閃：filterMode 剛變更、LaunchedEffect 未跑前已鎖定由 0f 開始
+    val isPendingStart = filterMode != settledMode
+    val effectiveLeavingMode: Boolean? = if (isPendingStart) settledMode else leavingMode
+    val isSwapping = isPendingStart || effectiveLeavingMode != null
+
+    val showQuickSlot = !filterMode || effectiveLeavingMode == false
+    val showFilterSlot = filterMode || effectiveLeavingMode == true
+
+    val splitPoint = 0.44f
+    // 容器高度只喺前半段（0f..splitPoint）單次平滑吸附到目標高度，後半段完全鎖定
+    val heightPhaseState = remember {
+        derivedStateOf { (swapProgress.value / splitPoint).coerceIn(0f, 1f) }
+    }
+    val currentHeightRef = remember { IntArray(1) { -1 } }
+    val swapStartHeightRef = remember { IntArray(1) { -1 } }
+
+    LaunchedEffect(filterMode) {
+        if (filterMode == settledMode && leavingMode == null) return@LaunchedEffect
+        val prevMode = settledMode
+        leavingMode = prevMode
+        swapProgress.snapTo(0f)
+        settledMode = filterMode
+        swapProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = 380,
+                easing = androidx.compose.animation.core.LinearEasing
+            )
+        )
+        leavingMode = null
+    }
+
+    androidx.compose.ui.layout.Layout(
+        content = {
+            // Slot 0 固定放快速輸入卡片
+            Box(Modifier.fillMaxWidth()) {
+                if (showQuickSlot) quickInputCard()
+            }
+            // Slot 1 固定放篩選卡片
+            Box(Modifier.fillMaxWidth()) {
+                if (showFilterSlot) filterDeckCard()
+            }
+        },
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (isSwapping) Modifier.clipToBounds() else Modifier)
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minHeight = 0)
+        val quickP = measurables[0].measure(loose)
+        val filterP = measurables[1].measure(loose)
+
+        val activeP = if (filterMode) filterP else quickP
+        val leavingP = if (isSwapping) {
+            if (filterMode) quickP else filterP
+        } else {
+            null
+        }
+
+        val toH = activeP.height
+        val fromH = when {
+            !isSwapping -> toH
+            isPendingStart -> {
+                val startH = currentHeightRef[0].takeIf { it >= 0 } ?: (leavingP?.height ?: toH)
+                swapStartHeightRef[0] = startH
+                startH
+            }
+            else -> swapStartHeightRef[0].takeIf { it >= 0 } ?: (leavingP?.height ?: toH)
+        }
+
+        val containerH = if (!isSwapping) {
+            toH
+        } else {
+            val hp = if (isPendingStart) 0f else heightPhaseState.value
+            val easedH = FastOutSlowInEasing.transform(hp)
+            (fromH + (toH - fromH) * easedH).roundToInt().coerceAtLeast(0)
+        }
+        currentHeightRef[0] = containerH
+
+        val gapPx = 14.dp.roundToPx()
+        val width = constraints.maxWidth
+
+        layout(width, containerH) {
+            // 1. 舊卡前半段（0f..0.44f）全實色向上移出視野
+            if (leavingP != null && isSwapping) {
+                leavingP.placeRelativeWithLayer(0, 0) {
+                    val rawP = if (isPendingStart) 0f else swapProgress.value.coerceIn(0f, 1f)
+                    val tOut = (rawP / splitPoint).coerceIn(0f, 1f)
+                    val easedOut = androidx.compose.animation.core.FastOutLinearInEasing.transform(tOut)
+                    val exitTravel = (leavingP.height + gapPx).toFloat()
+                    translationY = -easedOut * exitTravel
+                    alpha = 1f
+                }
+            }
+
+            // 2. 新卡後半段（0.44f..1f）等舊卡完全移出後，全實色從下方滑入最終位置
+            activeP.placeRelativeWithLayer(0, 0) {
+                if (!isSwapping) {
+                    translationY = 0f
+                    alpha = 1f
+                } else {
+                    val rawP = if (isPendingStart) 0f else swapProgress.value.coerceIn(0f, 1f)
+                    if (rawP < splitPoint) {
+                        translationY = (maxOf(toH, fromH) + gapPx + 64).toFloat()
+                        alpha = 1f
+                    } else {
+                        val tIn = ((rawP - splitPoint) / (1f - splitPoint)).coerceIn(0f, 1f)
+                        val easedIn = enterEasing.transform(tIn)
+                        translationY = (1f - easedIn) * (toH + gapPx).toFloat()
+                        alpha = 1f
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun LedgerContent(
@@ -4713,23 +4844,41 @@ fun LedgerContent(
     var quickInputCollapseOffset by remember { mutableFloatStateOf(0f) }
     var isAutoAnimating by remember { mutableStateOf(false) }
 
+    // ★ 同步偵測篩選模式切換期：第 0 幀即時鎖定最終佈局，消除列表上下飄移與二次糾正
+    var settledFilterMode by remember { mutableStateOf(filterMode) }
+    var isFilterModeTransitioning by remember { mutableStateOf(false) }
+    val isFilterModeJustChanged = filterMode != settledFilterMode
+    val isModeSwitching = isFilterModeJustChanged || isFilterModeTransitioning
+
     // ★ 退出保護狀態
     var isExitingFilter by remember { mutableStateOf(false) }
+    var isFilterDeckExpanded by remember { mutableStateOf(true) }
+    var manualExpandTime by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(filterMode) {
+        if (filterMode == settledFilterMode && !isFilterModeTransitioning) return@LaunchedEffect
+        isFilterModeTransitioning = true
+        isExitingFilter = !filterMode
+        settledFilterMode = filterMode
         try {
             if (!filterMode) {
-                isExitingFilter = true
                 quickInputCollapseOffset = 0f
-                listState.animateScrollToItem(0)
-                isExitingFilter = false
+                // 離開篩選模式直接瞬間對齊頂部，唔做額外捲動飄移
+                listState.scrollToItem(0)
             } else {
-                quickInputCollapseOffset = 0f
+                isFilterDeckExpanded = true
                 // 進入篩選模式即刻瞬間跳返去最頂，唔做捲動動畫
                 listState.scrollToItem(0)
             }
+            // 等雙卡串行交換完成（380ms）先放開保護；進入篩選後再重設舊快速輸入偏移避免退場彈高
+            delay(400)
+            if (filterMode) {
+                quickInputCollapseOffset = 0f
+            }
         } catch (_: Exception) {
+        } finally {
             isExitingFilter = false
+            isFilterModeTransitioning = false
         }
     }
 
@@ -4751,7 +4900,7 @@ fun LedgerContent(
             }
         }
     }
-    
+
     var cachedCategory by remember { mutableStateOf("飲食") }
     LaunchedEffect(singleCategory) { if (singleCategory != null) cachedCategory = singleCategory!! }
     val showCategoryChip = filterMode && singleCategory != null
@@ -4765,7 +4914,7 @@ fun LedgerContent(
             else -> filtered.filter { monthKeyFromTimestamp(it.timestamp) == filterMonth }
         }
     }
-    
+
     val avgExpense = remember(statRecords, filterMode) {
         if (!filterMode) 0.0
         else {
@@ -4801,15 +4950,15 @@ fun LedgerContent(
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 20
         }
     }
-    
-    // 只有真正滾動離開頂部，並且「唔係退出緊篩選模式」，先至會縮細
-    val effectiveScrolledAway = isScrolledAway && !isExitingFilter
-    
-    var isFilterDeckExpanded by remember { mutableStateOf(true) }
-    var manualExpandTime by remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(effectiveScrolledAway) {
-        if (!effectiveScrolledAway) isFilterDeckExpanded = true
+    // 只有真正滾動離開頂部，並且唔係處於模式切換／退出保護期，先至會縮細
+    val effectiveScrolledAway = isScrolledAway && !isExitingFilter && !isModeSwitching
+
+    // 只喺穩定篩選模式滾返頂先自動展開，避免離開篩選退場中途突然撐高
+    LaunchedEffect(effectiveScrolledAway, filterMode, isModeSwitching) {
+        if (!effectiveScrolledAway && filterMode && !isModeSwitching) {
+            isFilterDeckExpanded = true
+        }
     }
 
     val latestFilterMode by rememberUpdatedState(filterMode)
@@ -4817,11 +4966,13 @@ fun LedgerContent(
     val latestIsAutoAnimating by rememberUpdatedState(isAutoAnimating)
     val latestMaxCollapsePx by rememberUpdatedState(maxCollapsePx)
     val latestFilterDeckExpanded by rememberUpdatedState(isFilterDeckExpanded)
+    val latestIsModeSwitching by rememberUpdatedState(isModeSwitching)
 
     // 穩定嘅 NestedScrollConnection，避免滑動中途因狀態變化被重建而閃退
     val topScrollConnection = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (latestIsModeSwitching) return Offset.Zero
                 val isManualDrag = source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.Drag || source.toString() == "UserInput"
                 val now = System.currentTimeMillis()
 
@@ -4843,7 +4994,7 @@ fun LedgerContent(
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(isListScrolling) {
-        if (!isListScrolling && !isAutoAnimating && quickInputCollapseOffset > 0f && quickInputCollapseOffset < maxCollapsePx) {
+        if (!isListScrolling && !isAutoAnimating && !isModeSwitching && quickInputCollapseOffset > 0f && quickInputCollapseOffset < maxCollapsePx) {
             try {
                 isAutoAnimating = true
                 val target = if (quickInputCollapseOffset > maxCollapsePx * 0.5f) maxCollapsePx else 0f
@@ -4858,12 +5009,14 @@ fun LedgerContent(
     }
 
     val collapseProgress = if (maxCollapsePx > 0f) (quickInputCollapseOffset / maxCollapsePx).coerceIn(0f, 1f) else 0f
-    // ★ 第一下向下滾動（快速輸入開始收）就摺 Top Stats，唔使等快速輸入完全消失
-    val effectiveCompact = !isExitingFilter && (collapseProgress > 0.05f || effectiveScrolledAway)
+    // 離開篩選回到快速輸入首幀即以 0f 計算目標高度；進入篩選首幀即以展開態計算目標高度
+    val effectiveCollapseProgress = if (!filterMode && isModeSwitching) 0f else collapseProgress
+    val effectiveFilterDeckExpanded = if (filterMode && isFilterModeJustChanged) true else isFilterDeckExpanded
+    // ★ 第一下向下滾動（快速輸入開始收）就摺 Top Stats；模式切換期間直接對齊展開態唔跳動
+    val effectiveCompact = !isExitingFilter && !isModeSwitching && (collapseProgress > 0.05f || effectiveScrolledAway)
 
     val weeklyIntroProgress = remember { Animatable(1f) }
     var weeklyIntroTriggered by remember { mutableStateOf(false) }
-    val filterChartCollapse by animateFloatAsState(targetValue = if (filterMode) 1f else 0f, animationSpec = spring(0.85f, 300f))
 
     LaunchedEffect(shouldPlayWeeklyIntro) {
         if (!shouldPlayWeeklyIntro || weeklyIntroTriggered) return@LaunchedEffect
@@ -4977,6 +5130,11 @@ fun LedgerContent(
         }
     }
 
+    // 切換篩選模式當下暫停列表 item 位置補間，避免舊列表項目先上下飄移再對位
+    val listFadeInSpec = if (isModeSwitching) null else tween<Float>(250)
+    val listFadeOutSpec = if (isModeSwitching) null else tween<Float>(200)
+    val listPlacementSpec = if (isModeSwitching) null else spring<androidx.compose.ui.unit.IntOffset>(0.9f, 350f)
+
     val listContent: LazyListScope.() -> Unit = {
         displayGroups.forEachIndexed { index, (dateKey, dayRecords) ->
             val stat = dayStats[dateKey] ?: DayStat(0.0, 0.0, false)
@@ -4987,7 +5145,13 @@ fun LedgerContent(
                     }
                 }
                 item(key = "group_$dateKey", contentType = "day_group") {
-                    Box(modifier = Modifier.animateItem(fadeInSpec = tween(250), fadeOutSpec = tween(200), placementSpec = spring(0.9f, 350f))) {
+                    Box(
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = listFadeInSpec,
+                            fadeOutSpec = listFadeOutSpec,
+                            placementSpec = listPlacementSpec
+                        )
+                    ) {
                         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(SURFACE_CARD)) {
                             val activeCount = if (deletingIds.isEmpty()) dayRecords.size else dayRecords.count { it.id !in deletingIds }
                             var renderedVisibleIdx = 0
@@ -5008,7 +5172,17 @@ fun LedgerContent(
                         }
                     }
                 }
-                item(key = "spacer_$dateKey", contentType = "day_spacer") { Spacer(modifier = Modifier.height(10.dp).animateItem(fadeInSpec = tween(250), fadeOutSpec = tween(200), placementSpec = spring(0.9f, 350f))) }
+                item(key = "spacer_$dateKey", contentType = "day_spacer") {
+                    Spacer(
+                        modifier = Modifier
+                            .height(10.dp)
+                            .animateItem(
+                                fadeInSpec = listFadeInSpec,
+                                fadeOutSpec = listFadeOutSpec,
+                                placementSpec = listPlacementSpec
+                            )
+                    )
+                }
             }
         }
     }
@@ -5418,17 +5592,11 @@ fun LedgerContent(
             val sectionGap = 8.dp
             Spacer(Modifier.height(sectionGap))
 
-            // [2] 內容區塊（快速輸入／篩選區）— 同 TopStats 一齊隨高度展開
-            AnimatedContent(
-                targetState = filterMode,
+            // [2] 內容區塊（快速輸入／篩選區）— 獨立雙卡串行上下交叉切換
+            TopModeCardSwapContainer(
+                filterMode = filterMode,
                 modifier = Modifier.fillMaxWidth(),
-                transitionSpec = {
-                    ((fadeIn(tween(220, delayMillis = 90)) + expandVertically(spring(0.85f, 300f), expandFrom = Alignment.Top)) togetherWith 
-                    (fadeOut(tween(150)) + shrinkVertically(spring(0.85f, 300f), shrinkTowards = Alignment.Top))).using(SizeTransform(clip = true) { _, _ -> spring(0.85f, 300f) })
-                },
-                label = "filterContent"
-            ) { isFilter ->
-                if (!isFilter) {
+                quickInputCard = {
                     if (topNotes.isNotEmpty() || hiddenQuickNotes.isNotEmpty()) {
                         QuickInputSection(
                             topNotes = topNotes,
@@ -5436,8 +5604,8 @@ fun LedgerContent(
                             noteCategoryMap = noteCategoryMap,
                             noteUsageCount = noteUsageCount,
                             maxRowsPerPage = 4,
-                            skipAppearAnimation = !isFirstShow,
-                            collapseProgress = collapseProgress,
+                            skipAppearAnimation = !isFirstShow || isModeSwitching,
+                            collapseProgress = effectiveCollapseProgress,
                             onExpandClick = {
                                 scope.launch {
                                     try {
@@ -5457,38 +5625,38 @@ fun LedgerContent(
                             scrollToFirstTrigger = quickInputScrollToFirstTrigger
                         )
                     }
-                } else {
+                },
+                filterDeckCard = {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 0.dp)) {
-                        
                         FilterDeckArea(
                             categories = listOf(null) + visibleCategories,
                             selectedCategory = filterCategory,
                             months = availableMonths,
                             selectedMonth = filterMonth,
-                            isExpanded = isFilterDeckExpanded,
-                            onToggleExpand = { 
+                            isExpanded = effectiveFilterDeckExpanded,
+                            onToggleExpand = {
                                 isFilterDeckExpanded = true
                                 manualExpandTime = System.currentTimeMillis()
                             },
                             onCategorySelect = { onFilterCategoryChange(if (it == filterCategory) null else it) },
                             onMonthSelect = { onFilterMonthChange(if (it == filterMonth) null else it) }
                         )
-                        
+
                         Spacer(Modifier.height(8.dp))
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = isFilterDeckExpanded,
+                            visible = effectiveFilterDeckExpanded,
                             enter = expandVertically(spring(0.85f, 300f)) + fadeIn(),
                             exit = shrinkVertically(spring(0.85f, 300f)) + fadeOut()
                         ) {
                             Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Text("時間範圍", fontSize = 13.sp, color = TEXT_SECONDARY, fontWeight = FontWeight.Medium)
-                                    Text("${formatTimeMin(filterStartTimeMin)} - ${formatTimeMin(filterEndTimeMin)}", 
+                                    Text("${formatTimeMin(filterStartTimeMin)} - ${formatTimeMin(filterEndTimeMin)}",
                                          fontSize = 13.sp, color = BRAND_PRIMARY, fontWeight = FontWeight.Bold)
                                 }
-                                
+
                                 var sliderValues by remember(filterStartTimeMin, filterEndTimeMin) { mutableStateOf(filterStartTimeMin.toFloat()..filterEndTimeMin.toFloat()) }
-                                
+
                                 androidx.compose.material3.RangeSlider(
                                     value = sliderValues,
                                     onValueChange = { sliderValues = it },
@@ -5518,14 +5686,14 @@ fun LedgerContent(
                         }
                     }
                 }
-            }
+            )
             } // Column (header expand-from-top)
 
             Spacer(Modifier.height(8.dp * headerP.coerceIn(0f, 1f)))
 
             Box(
                 Modifier.weight(1f).fillMaxWidth().clipToBounds()
-                    .nestedScroll(topScrollConnection) 
+                    .nestedScroll(topScrollConnection)
                     .graphicsLayer {
                         val p = keyboardProgressProvider()
                         alpha = 1f - (p * 0.4f)
@@ -5542,10 +5710,17 @@ fun LedgerContent(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 80.dp)
                     ) {
-                        val showWeeklyChart = weeklyExpenses.isNotEmpty() && (!filterMode || filterChartCollapse < 0.99f)
+                        // 切換篩選模式時即時切換週圖顯示，唔再拖住列表做滯後摺疊跳動
+                        val showWeeklyChart = weeklyExpenses.isNotEmpty() && !filterMode
                         if (showWeeklyChart) {
                             item(key = "weekly_chart", contentType = "weekly_chart") {
-                                WeeklyExpenseChart(data = weeklyExpenses, listState = listState, introProgress = weeklyIntroProgress.value, filterCollapseProgress = filterChartCollapse, modifier = Modifier.fillMaxWidth())
+                                WeeklyExpenseChart(
+                                    data = weeklyExpenses,
+                                    listState = listState,
+                                    introProgress = weeklyIntroProgress.value,
+                                    filterCollapseProgress = 0f,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
                         item(key = "magic_top_anchor", contentType = "anchor") { Spacer(Modifier.height(1.dp)) }
