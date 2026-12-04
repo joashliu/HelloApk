@@ -4882,19 +4882,26 @@ fun LedgerContent(
         try {
             if (!filterMode) {
                 quickInputCollapseOffset = 0f
-                if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
-                    listState.scrollToItem(0)
+                listState.scrollToItem(0, 0)
+                // 等首幀版面重排完再複檢一次，確保唔會被錨點推落去 index 1
+                androidx.compose.runtime.withFrameNanos { }
+                if (!listState.isScrollInProgress &&
+                    (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
+                ) {
+                    listState.scrollToItem(0, 0)
                 }
             } else {
                 isFilterDeckExpanded = true
-                if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
-                    listState.scrollToItem(0)
-                }
+                listState.scrollToItem(0, 0)
             }
             delay(380)
             heightJob.join()
             if (filterMode) {
                 quickInputCollapseOffset = 0f
+            } else if (!listState.isScrollInProgress &&
+                (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
+            ) {
+                listState.scrollToItem(0, 0)
             }
         } catch (_: Exception) {
         } finally {
@@ -4903,11 +4910,14 @@ fun LedgerContent(
         }
     }
 
-    // 已喺篩選模式內切換篩選條件時，只喺未到頂先跳返最頂，避免冗餘重排
+    // 篩選模式內切換條件、或者退出篩選剛還原全部列表時，鎖返最頂避免列表錨點偏移
     LaunchedEffect(filterMode, groupedByDate) {
-        if (filterMode && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
+        if ((filterMode || isModeSwitching) &&
+            !listState.isScrollInProgress &&
+            (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
+        ) {
             try {
-                listState.scrollToItem(0)
+                listState.scrollToItem(0, 0)
             } catch (_: Exception) {}
         }
     }
@@ -5722,8 +5732,9 @@ fun LedgerContent(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 80.dp)
                     ) {
-                        if (showWeeklyChart) {
-                            item(key = "weekly_chart", contentType = "weekly_chart") {
+                        // 固定保留 index 0 槽位（隱藏時用 0.dp 佔位），避免重插入時 LazyColumn 將視口推去 index 1
+                        item(key = "weekly_chart", contentType = "weekly_chart") {
+                            if (showWeeklyChart) {
                                 WeeklyExpenseChart(
                                     data = weeklyExpenses,
                                     listState = listState,
@@ -5731,6 +5742,8 @@ fun LedgerContent(
                                     filterCollapseProgress = modeHeightProgress.value,
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                            } else {
+                                Spacer(Modifier.height(0.dp))
                             }
                         }
                         item(key = "magic_top_anchor", contentType = "anchor") { Spacer(Modifier.height(1.dp)) }
