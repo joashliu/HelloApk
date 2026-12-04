@@ -3127,7 +3127,8 @@ fun MainApp(
                             hasExpense = ui.hasExpense,
                             totalIncome = ui.totalIncome,
                             totalExpense = ui.totalExpense,
-                            filterMode = ui.appliedFilterMode,
+                            // 用 filter.modeOn（即時）而非 appliedFilterMode，令退出篩選時頂部卡 + 7日支出立刻開始過渡，唔使等 combine 重算完先動
+                            filterMode = filter.modeOn,
                             filterCategory = ui.appliedFilterCategory,
                             onFilterCategoryChange = { vm.setFilterCategory(it) },
                             filterMonth = ui.appliedFilterMonth,
@@ -3348,11 +3349,11 @@ fun MainApp(
             )
         }
 
-        KeyboardAndFabLayer(
+            KeyboardAndFabLayer(
             showKeyboard = showKeyboard,
             progressProvider = keyboardProgressProvider,
             currentPage = currentPage,
-            filterModeOn = ui.appliedFilterMode,
+            filterModeOn = filter.modeOn,
             filterSearch = filterSearch,
             onFilterSearchChange = { filterSearch = it },
             filterSearchHasFocus = filterSearchHasFocus,
@@ -5051,13 +5052,14 @@ fun LedgerContent(
         collapseProgress > 0.05f || effectiveScrolledAway
     }
 
-    val weeklyIntroProgress = remember { Animatable(1f) }
+        val weeklyIntroProgress = remember { Animatable(1f) }
     var weeklyIntroTriggered by remember { mutableStateOf(false) }
 
-    // 只有完全摺疊到 0（>= 0.995f）先移除項目，避免進入／離開篩選時 0 秒跳動
-    val showWeeklyChart by remember(weeklyExpenses, filterMode) {
+    // 永遠保留 Chart 組件（高度由 filterCollapseProgress 控制），避免退出篩選時先 dispose 再重新組成導致延遲閃現
+    // 高度接近 0 時 Chart 內部 early-return Spacer，效果同隱藏
+    val showWeeklyChart by remember(weeklyExpenses) {
         derivedStateOf {
-            weeklyExpenses.isNotEmpty() && (!filterMode || modeHeightProgress.value < 0.995f)
+            weeklyExpenses.isNotEmpty()
         }
     }
 
@@ -5743,7 +5745,7 @@ fun LedgerContent(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 80.dp)
                     ) {
-                        // 固定保留 index 0 槽位（隱藏時用 0.dp 佔位），避免重插入時 LazyColumn 將視口推去 index 1
+                                                // 固定保留 index 0 槽位（隱藏時用 0.dp 佔位），避免重插入時 LazyColumn 將視口推去 index 1
                         item(key = "weekly_chart", contentType = "weekly_chart") {
                             if (showWeeklyChart) {
                                 WeeklyExpenseChart(
