@@ -4859,6 +4859,7 @@ fun LedgerContent(
 
     var isExitingFilter by remember { mutableStateOf(false) }
     var isFilterDeckExpanded by remember { mutableStateOf(true) }
+    var hasManuallyScrolledInFilter by remember { mutableStateOf(false) }
     var manualExpandTime by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(filterMode) {
@@ -4871,6 +4872,7 @@ fun LedgerContent(
         }
         isFilterModeTransitioning = true
         isExitingFilter = !filterMode
+        hasManuallyScrolledInFilter = false
         settledFilterMode = filterMode
 
         val heightJob = launch {
@@ -4882,23 +4884,24 @@ fun LedgerContent(
         try {
             if (!filterMode) {
                 quickInputCollapseOffset = 0f
-                listState.scrollToItem(0, 0)
-                // 等首幀版面重排完再複檢一次，確保唔會被錨點推落去 index 1
-                androidx.compose.runtime.withFrameNanos { }
-                if (!listState.isScrollInProgress &&
-                    (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
-                ) {
-                    listState.scrollToItem(0, 0)
-                }
             } else {
                 isFilterDeckExpanded = true
+            }
+            listState.scrollToItem(0, 0)
+            // 等首幀版面重排完再複檢一次，確保進出篩選都唔會被錨點推離最頂
+            androidx.compose.runtime.withFrameNanos { }
+            if (!listState.isScrollInProgress &&
+                (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
+            ) {
                 listState.scrollToItem(0, 0)
             }
             delay(380)
             heightJob.join()
             if (filterMode) {
                 quickInputCollapseOffset = 0f
-            } else if (!listState.isScrollInProgress &&
+            }
+            if (!hasManuallyScrolledInFilter &&
+                !listState.isScrollInProgress &&
                 (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
             ) {
                 listState.scrollToItem(0, 0)
@@ -5003,6 +5006,10 @@ fun LedgerContent(
                 val isManualDrag = source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.Drag || source.toString() == "UserInput"
                 val now = System.currentTimeMillis()
 
+                if (latestFilterMode && isManualDrag && available.y < -1f) {
+                    hasManuallyScrolledInFilter = true
+                }
+
                 if (isManualDrag && available.y < -2f && latestFilterDeckExpanded && (now - manualExpandTime > 500L)) {
                     isFilterDeckExpanded = false
                 }
@@ -5038,7 +5045,11 @@ fun LedgerContent(
     val collapseProgress = if (maxCollapsePx > 0f) (quickInputCollapseOffset / maxCollapsePx).coerceIn(0f, 1f) else 0f
     val effectiveCollapseProgress = if (!filterMode && isModeSwitching) 0f else collapseProgress
     val effectiveFilterDeckExpanded = if (filterMode && isFilterModeJustChanged) true else isFilterDeckExpanded
-    val effectiveCompact = !isExitingFilter && !isModeSwitching && (collapseProgress > 0.05f || effectiveScrolledAway)
+    val effectiveCompact = !isExitingFilter && !isModeSwitching && if (filterMode) {
+        hasManuallyScrolledInFilter && effectiveScrolledAway
+    } else {
+        collapseProgress > 0.05f || effectiveScrolledAway
+    }
 
     val weeklyIntroProgress = remember { Animatable(1f) }
     var weeklyIntroTriggered by remember { mutableStateOf(false) }
