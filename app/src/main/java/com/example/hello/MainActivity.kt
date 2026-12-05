@@ -4876,33 +4876,25 @@ fun LedgerContent(
         hasManuallyScrolledInFilter = false
         settledFilterMode = filterMode
 
-        val heightJob = launch {
-            // 退出篩選：改用同快速輸入區一致嘅強 Ease-Out，第一幀即刻拉開
-            val (duration, easing) = if (filterMode) {
-                280 to FastOutSlowInEasing
-            } else {
-                240 to androidx.compose.animation.core.CubicBezierEasing(0.12f, 0.88f, 0.22f, 1f)
-            }
-            modeHeightProgress.animateTo(
-                targetValue = targetH,
-                animationSpec = tween(durationMillis = duration, easing = easing)
-            )
-        }
         try {
             if (!filterMode) {
                 quickInputCollapseOffset = 0f
             } else {
                 isFilterDeckExpanded = true
             }
+            // 先將視口鎖實喺 index 0（1px 佔位），確保動畫第 1 幀已經睇到 7 日支出區展開
             listState.scrollToItem(0, 0)
-            // 等首幀版面重排完再複檢一次，確保進出篩選都唔會被錨點推離最頂
-            androidx.compose.runtime.withFrameNanos { }
-            if (!listState.isScrollInProgress &&
-                (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
-            ) {
-                listState.scrollToItem(0, 0)
+
+            val (duration, easing) = if (filterMode) {
+                280 to FastOutSlowInEasing
+            } else {
+                // 對齊 TopModeCardSwapContainer（360ms），同快速記帳區同步起止
+                360 to FastOutSlowInEasing
             }
-            heightJob.join()
+            modeHeightProgress.animateTo(
+                targetValue = targetH,
+                animationSpec = tween(durationMillis = duration, easing = easing)
+            )
             if (filterMode) {
                 quickInputCollapseOffset = 0f
             }
@@ -6729,20 +6721,21 @@ fun WeeklyExpenseChart(
             .fillMaxWidth()
             .layout { measurable, constraints ->
                 val collapsed = filterCollapseProgressProvider().coerceIn(0f, 1f)
-                val maxBoxH = (chartHeightPx * (1f - collapsed)).roundToInt().coerceAtLeast(0)
-                if (maxBoxH <= 0) {
-                    layout(constraints.maxWidth, 0) {}
+                val rawBoxH = (chartHeightPx * (1f - collapsed)).roundToInt().coerceAtLeast(0)
+                if (rawBoxH <= 0) {
+                    // 保留 1px 佔位（唔繪製），防止 LazyColumn 跳過 index 0 鎖去 index 1
+                    layout(constraints.maxWidth, 1) {}
                 } else {
                     val scrollOff = if (latestIgnoreScrollClip) 0f else scrollOffsetPxState.value
-                    val visibleH = (maxBoxH - scrollOff).roundToInt().coerceIn(0, maxBoxH)
+                    val visibleH = (rawBoxH - scrollOff).roundToInt().coerceIn(0, rawBoxH)
                     if (visibleH <= 0) {
-                        layout(constraints.maxWidth, maxBoxH) {}
+                        layout(constraints.maxWidth, rawBoxH) {}
                     } else {
                         val placeable = measurable.measure(
                             constraints.copy(minHeight = visibleH, maxHeight = visibleH)
                         )
-                        layout(constraints.maxWidth, maxBoxH) {
-                            placeable.placeRelative(0, maxBoxH - visibleH)
+                        layout(constraints.maxWidth, rawBoxH) {
+                            placeable.placeRelative(0, rawBoxH - visibleH)
                         }
                     }
                 }
