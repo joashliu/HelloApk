@@ -546,7 +546,7 @@ internal fun computeLedgerUiState(
     val searchFiltered: List<Record> = if (filter.search.isBlank()) records else {
         val q = filter.search
         records.filter { r ->
-            r.note.contains(q, ignoreCase = true) || r.category.contains(q, ignoreCase = true)
+            r.note.contains(q, ignoreCase = true)
         }
     }
 
