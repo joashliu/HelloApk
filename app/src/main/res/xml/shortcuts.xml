@@ -4,7 +4,7 @@
     <shortcut
         android:shortcutId="voice_add"
         android:enabled="true"
-        android:icon="@drawable/ic_tile_add"
+        android:icon="@drawable/ic_shortcut_voice"
         android:shortcutShortLabel="@string/shortcut_voice_add_short"
         android:shortcutLongLabel="@string/shortcut_voice_add_long">
         <intent
@@ -21,7 +21,7 @@
     <shortcut
         android:shortcutId="quick_add"
         android:enabled="true"
-        android:icon="@drawable/ic_tile_add"
+        android:icon="@drawable/ic_shortcut_add"
         android:shortcutShortLabel="@string/shortcut_quick_add_short"
         android:shortcutLongLabel="@string/shortcut_quick_add_long">
         <intent
