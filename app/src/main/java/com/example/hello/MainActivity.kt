@@ -10905,8 +10905,7 @@ fun CalendarDayCell(
                                 Modifier
                                     .fillMaxWidth()
                                     .height(16.dp)
-                                    .padding(horizontal = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .padding(horizontal = 2.dp)
                             ) {
                                 FadedText(
                                     text = summaryText,
@@ -10914,16 +10913,19 @@ fun CalendarDayCell(
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Medium,
                                     fadeWidth = 6.dp,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).alignByBaseline()
                                 )
                                 if (absNet > 0) {
                                     Spacer(Modifier.width(4.dp))
                                     Text(
                                         text = summary.compactNet,
                                         fontSize = 9.sp,
+                                        lineHeight = 11.sp,
                                         color = if (net >= 0) COLOR_INCOME else COLOR_EXPENSE,
                                         fontWeight = FontWeight.Bold,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.alignByBaseline()
                                     )
                                 }
                             }
