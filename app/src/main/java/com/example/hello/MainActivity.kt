@@ -4871,18 +4871,17 @@ fun LedgerContent(
         ) {
             return@LaunchedEffect
         }
-                isFilterModeTransitioning = true
+        isFilterModeTransitioning = true
         isExitingFilter = !filterMode
         hasManuallyScrolledInFilter = false
         settledFilterMode = filterMode
 
         val heightJob = launch {
-            // 退出篩選：用較短時間 + EaseOut，令 7 日支出區更快展開、感覺更即時
-            // 進入篩選：保持原本 280ms FastOutSlowIn
+            // 退出篩選：改用同快速輸入區一致嘅強 Ease-Out，第一幀即刻拉開
             val (duration, easing) = if (filterMode) {
                 280 to FastOutSlowInEasing
             } else {
-                180 to FastOutLinearInEasing
+                240 to androidx.compose.animation.core.CubicBezierEasing(0.12f, 0.88f, 0.22f, 1f)
             }
             modeHeightProgress.animateTo(
                 targetValue = targetH,
@@ -4903,7 +4902,6 @@ fun LedgerContent(
             ) {
                 listState.scrollToItem(0, 0)
             }
-            delay(if (filterMode) 380 else 220)
             heightJob.join()
             if (filterMode) {
                 quickInputCollapseOffset = 0f
@@ -4921,15 +4919,17 @@ fun LedgerContent(
         }
     }
 
-    // 篩選模式內切換條件、或者退出篩選剛還原全部列表時，鎖返最頂避免列表錨點偏移
+    // 篩選模式內切換條件、或者退出篩選剛還原全部列表時，等呢幀排版完即刻鎖返最頂
     LaunchedEffect(filterMode, groupedByDate) {
-        if ((filterMode || isModeSwitching) &&
-            !listState.isScrollInProgress &&
-            (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
-        ) {
-            try {
-                listState.scrollToItem(0, 0)
-            } catch (_: Exception) {}
+        if (filterMode || isModeSwitching) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (!listState.isScrollInProgress &&
+                (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
+            ) {
+                try {
+                    listState.scrollToItem(0, 0)
+                } catch (_: Exception) {}
+            }
         }
     }
 
@@ -5759,7 +5759,8 @@ fun LedgerContent(
                                     data = weeklyExpenses,
                                     listState = listState,
                                     introProgress = weeklyIntroProgress.value,
-                                    filterCollapseProgress = modeHeightProgress.value,
+                                    filterCollapseProgressProvider = { modeHeightProgress.value },
+                                    ignoreScrollClip = isModeSwitching && !listState.isScrollInProgress,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             } else {
@@ -6690,7 +6691,8 @@ fun WeeklyExpenseChart(
     data: List<WeeklyExpenseDay>,
     listState: LazyListState,
     introProgress: Float,
-    filterCollapseProgress: Float = 0f,
+    filterCollapseProgressProvider: () -> Float = { 0f },
+    ignoreScrollClip: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val chartHeight = 178.dp
@@ -6702,18 +6704,13 @@ fun WeeklyExpenseChart(
     val density = LocalDensity.current
     val chartHeightPx = remember(density) { with(density) { chartHeight.toPx() } }
 
-    // filter 收起的「外部高度上限」：0→1 對應 178→0
-    val collapsed = filterCollapseProgress.coerceIn(0f, 1f)
-    val maxBoxHeightPx = (chartHeightPx * (1f - collapsed)).coerceAtLeast(0f)
-    val maxBoxHeightDp = with(density) { maxBoxHeightPx.toDp() }
-
     val maxAmount = remember(data) {
         data.maxOfOrNull { it.amount }?.coerceAtLeast(0.0001) ?: 0.0001
     }
     val totalAmount = remember(data) { data.sumOf { it.amount } }
 
     // 滾動偏移：只反映「用戶手動滾動」造成的裁切
-    val scrollOffsetPx by remember(listState, chartHeightPx) {
+    val scrollOffsetPxState = remember(listState, chartHeightPx) {
         derivedStateOf {
             val info = listState.layoutInfo.visibleItemsInfo
                 .firstOrNull { it.key == "weekly_chart" }
@@ -6721,15 +6718,7 @@ fun WeeklyExpenseChart(
             else (-info.offset).toFloat().coerceIn(0f, chartHeightPx)
         }
     }
-
-    // 卡片最終可見高度 = filter 收起後的最大高度 - 滾動偏移
-    val visibleHeightPx = (maxBoxHeightPx - scrollOffsetPx).coerceAtLeast(0f)
-    val visibleHeightDp = with(density) { visibleHeightPx.toDp() }
-
-    if (maxBoxHeightPx <= 0.5f) {
-        Spacer(modifier = modifier.fillMaxWidth().height(0.dp))
-        return
-    }
+    val latestIgnoreScrollClip by rememberUpdatedState(ignoreScrollClip)
 
     // ★ 當前選中柱 index（null = 無選中）
     var selectedIndex by remember { mutableStateOf<Int?>(null) }
@@ -6738,25 +6727,55 @@ fun WeeklyExpenseChart(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(maxBoxHeightDp)
+            .layout { measurable, constraints ->
+                val collapsed = filterCollapseProgressProvider().coerceIn(0f, 1f)
+                val maxBoxH = (chartHeightPx * (1f - collapsed)).roundToInt().coerceAtLeast(0)
+                if (maxBoxH <= 0) {
+                    layout(constraints.maxWidth, 0) {}
+                } else {
+                    val scrollOff = if (latestIgnoreScrollClip) 0f else scrollOffsetPxState.value
+                    val visibleH = (maxBoxH - scrollOff).roundToInt().coerceIn(0, maxBoxH)
+                    if (visibleH <= 0) {
+                        layout(constraints.maxWidth, maxBoxH) {}
+                    } else {
+                        val placeable = measurable.measure(
+                            constraints.copy(minHeight = visibleH, maxHeight = visibleH)
+                        )
+                        layout(constraints.maxWidth, maxBoxH) {
+                            placeable.placeRelative(0, maxBoxH - visibleH)
+                        }
+                    }
+                }
+            }
             .padding(horizontal = horizontalPadding)
     ) {
-        if (visibleHeightPx > 0.5f) {
-            Box(
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(12.dp))
+                .background(SURFACE_CARD)
+        ) {
+            Column(
                 Modifier
                     .fillMaxWidth()
-                    .height(visibleHeightDp)
-                    .align(Alignment.BottomCenter)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(SURFACE_CARD)
+                    .layout { measurable, constraints ->
+                        val fullH = chartHeightPx.roundToInt()
+                        val placeable = measurable.measure(
+                            constraints.copy(minHeight = fullH, maxHeight = fullH)
+                        )
+                        val containerH = if (constraints.hasBoundedHeight) {
+                            constraints.maxHeight.coerceAtLeast(0)
+                        } else {
+                            fullH
+                        }
+                        // 退出篩選時 y=0 由頂部露出標題；平時手動向上捲動維持貼底收縮
+                        val y = if (latestIgnoreScrollClip) 0 else (containerH - fullH)
+                        layout(placeable.width, containerH) {
+                            placeable.placeRelative(0, y)
+                        }
+                    }
+                    .padding(horizontal = innerPadding, vertical = innerPadding)
             ) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(chartHeight)
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = innerPadding, vertical = innerPadding)
-                ) {
                     // ── 標題行
                     Row(
                         Modifier.fillMaxWidth().wrapContentHeight(),
@@ -6934,7 +6953,6 @@ fun WeeklyExpenseChart(
                                     maxLines = 1,
                                     modifier = Modifier.padding(vertical = 2.dp)
                                 )
-                            }
                         }
                     }
                 }
