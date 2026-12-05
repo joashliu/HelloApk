@@ -1772,9 +1772,11 @@ class MainActivity : ComponentActivity() {
             NotificationCaptureBridge.init(applicationContext)
             CaptureOverlayController.init(applicationContext)
             ScreenReadFabController.init(applicationContext)
+            VoiceEdgeGestureController.init(applicationContext)
             ensureNotificationChannels(applicationContext)
             cleanupStaleConfirmNotifications(applicationContext)
             try { ScreenReadFabController.refresh(applicationContext) } catch (_: Exception) {}
+            try { VoiceEdgeGestureController.refresh(applicationContext) } catch (_: Exception) {}
         }
 
         setContent {
@@ -1857,6 +1859,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         showQuickAddNotification()
+        try { VoiceEdgeGestureController.refresh(applicationContext) } catch (_: Exception) {}
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -5051,7 +5054,7 @@ fun LedgerContent(
         collapseProgress > 0.05f || effectiveScrolledAway
     }
 
-            val weeklyIntroProgress = remember { Animatable(1f) }
+    val weeklyIntroProgress = remember { Animatable(1f) }
     var weeklyIntroTriggered by remember { mutableStateOf(false) }
 
     // 永遠保留 Chart 組件（高度由 filterCollapseProgress 控制），避免退出篩選時先 dispose 再重新組成導致延遲閃現
@@ -5236,8 +5239,10 @@ fun LedgerContent(
             var isNotificationGranted by remember { mutableStateOf(false) }
             var overlayCaptureEnabled by remember { mutableStateOf(isOverlayCapturePrefEnabled(context)) }
             var screenReadFabEnabled by remember { mutableStateOf(isScreenReadFabPrefEnabled(context)) }
+            var voiceEdgeConfig by remember { mutableStateOf(loadVoiceEdgeGestureConfig(context)) }
             var showTopSettingsSheet by remember { mutableStateOf(false) }
             var showOcrSettingsSheet by remember { mutableStateOf(false) }
+            var showVoiceGestureSettingsSheet by remember { mutableStateOf(false) }
             var noteAliasMap by remember { mutableStateOf(loadNoteAliases(context)) }
             var aliasDraftFrom by remember { mutableStateOf("") }
             var aliasDraftTo by remember { mutableStateOf("") }
@@ -5443,6 +5448,35 @@ fun LedgerContent(
                                         showOcrSettingsSheet = true
                                     }
                                 )
+                                ListItem(
+                                    headlineContent = { Text("左下角語音手勢", fontSize = 15.sp) },
+                                    supportingContent = {
+                                        Text(
+                                            when {
+                                                !canDrawCaptureOverlay(context) -> "需要「顯示在其他應用之上」權限"
+                                                voiceEdgeConfig.enabled -> "已開啟 · 靈敏度 ${voiceEdgeConfig.sensitivity}"
+                                                else -> "已關閉 · 右上斜拉呼出語音記帳"
+                                            },
+                                            fontSize = 12.sp, color = TEXT_SECONDARY
+                                        )
+                                    },
+                                    leadingContent = {
+                                        Icon(
+                                            Icons.Default.Mic, null,
+                                            tint = when {
+                                                !canDrawCaptureOverlay(context) -> Color(0xFFF59E0B)
+                                                voiceEdgeConfig.enabled -> BRAND_PRIMARY
+                                                else -> TEXT_TERTIARY
+                                            }
+                                        )
+                                    },
+                                    trailingContent = { Icon(Icons.Default.ChevronRight, null, tint = TEXT_TERTIARY) },
+                                    modifier = Modifier.clickable {
+                                        showTopSettingsSheet = false
+                                        voiceEdgeConfig = loadVoiceEdgeGestureConfig(context)
+                                        showVoiceGestureSettingsSheet = true
+                                    }
+                                )
                             }
                         },
                         confirmButton = {
@@ -5624,6 +5658,182 @@ fun LedgerContent(
                     )
                 }
 
+                // ===== 左下角語音手勢設定 =====
+                if (showVoiceGestureSettingsSheet) {
+                    DisposableEffect(Unit) {
+                        VoiceEdgeGestureController.refresh(context, previewHighlight = true)
+                        onDispose {
+                            VoiceEdgeGestureController.refresh(context, previewHighlight = false)
+                        }
+                    }
+
+                    fun updateVoiceEdge(newConfig: VoiceEdgeGestureConfig) {
+                        voiceEdgeConfig = newConfig
+                        saveVoiceEdgeGestureConfig(context, newConfig)
+                        VoiceEdgeGestureController.refresh(context, previewHighlight = true)
+                    }
+
+                    AlertDialog(
+                        onDismissRequest = { showVoiceGestureSettingsSheet = false },
+                        title = { Text("左下角語音手勢", fontWeight = FontWeight.Bold) },
+                        text = {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 440.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("啟用手勢", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                        Text(
+                                            if (!canDrawCaptureOverlay(context))
+                                                "請先開啟「顯示在其他應用之上」權限"
+                                            else "喺左下角向右上方斜拉即可開咪記帳",
+                                            fontSize = 12.sp, color = TEXT_SECONDARY
+                                        )
+                                    }
+                                    Switch(
+                                        checked = voiceEdgeConfig.enabled && canDrawCaptureOverlay(context),
+                                        onCheckedChange = { on ->
+                                            if (on && !canDrawCaptureOverlay(context)) {
+                                                try {
+                                                    context.startActivity(
+                                                        Intent(
+                                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                            Uri.parse("package:${context.packageName}")
+                                                        )
+                                                    )
+                                                } catch (_: Exception) {
+                                                    try {
+                                                        context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+                                                    } catch (_: Exception) {}
+                                                }
+                                                return@Switch
+                                            }
+                                            updateVoiceEdge(voiceEdgeConfig.copy(enabled = on))
+                                        }
+                                    )
+                                }
+
+                                HorizontalDivider(color = DIVIDER_COLOR)
+
+                                Column {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("靈敏度", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = TEXT_PRIMARY)
+                                        Text(
+                                            voiceEdgeSensitivityLabel(voiceEdgeConfig.sensitivity),
+                                            fontSize = 13.sp, color = BRAND_PRIMARY, fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Slider(
+                                        value = voiceEdgeConfig.sensitivity.toFloat(),
+                                        onValueChange = { v ->
+                                            updateVoiceEdge(voiceEdgeConfig.copy(sensitivity = v.roundToInt()))
+                                        },
+                                        valueRange = 1f..5f,
+                                        steps = 3,
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = BRAND_PRIMARY,
+                                            activeTrackColor = BRAND_PRIMARY,
+                                            inactiveTrackColor = DIVIDER_COLOR
+                                        )
+                                    )
+                                }
+
+                                Column {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("感應區寬度", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = TEXT_PRIMARY)
+                                        Text("${voiceEdgeConfig.zoneWidthDp} dp", fontSize = 13.sp, color = TEXT_SECONDARY)
+                                    }
+                                    Slider(
+                                        value = voiceEdgeConfig.zoneWidthDp.toFloat(),
+                                        onValueChange = { v ->
+                                            updateVoiceEdge(voiceEdgeConfig.copy(zoneWidthDp = v.roundToInt()))
+                                        },
+                                        valueRange = 16f..48f,
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = BRAND_PRIMARY,
+                                            activeTrackColor = BRAND_PRIMARY,
+                                            inactiveTrackColor = DIVIDER_COLOR
+                                        )
+                                    )
+                                }
+
+                                Column {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("感應區高度", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = TEXT_PRIMARY)
+                                        Text("${voiceEdgeConfig.zoneHeightDp} dp", fontSize = 13.sp, color = TEXT_SECONDARY)
+                                    }
+                                    Slider(
+                                        value = voiceEdgeConfig.zoneHeightDp.toFloat(),
+                                        onValueChange = { v ->
+                                            updateVoiceEdge(voiceEdgeConfig.copy(zoneHeightDp = v.roundToInt()))
+                                        },
+                                        valueRange = 70f..200f,
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = BRAND_PRIMARY,
+                                            activeTrackColor = BRAND_PRIMARY,
+                                            inactiveTrackColor = DIVIDER_COLOR
+                                        )
+                                    )
+                                }
+
+                                Column {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("離底位置", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = TEXT_PRIMARY)
+                                        Text("${voiceEdgeConfig.bottomOffsetDp} dp", fontSize = 13.sp, color = TEXT_SECONDARY)
+                                    }
+                                    Slider(
+                                        value = voiceEdgeConfig.bottomOffsetDp.toFloat(),
+                                        onValueChange = { v ->
+                                            updateVoiceEdge(voiceEdgeConfig.copy(bottomOffsetDp = v.roundToInt()))
+                                        },
+                                        valueRange = 0f..180f,
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = BRAND_PRIMARY,
+                                            activeTrackColor = BRAND_PRIMARY,
+                                            inactiveTrackColor = DIVIDER_COLOR
+                                        )
+                                    )
+                                }
+
+                                HorizontalDivider(color = DIVIDER_COLOR)
+
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("顯示微淡提示條", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                        Text("關閉後完全透明，唔影響其他 App 畫面", fontSize = 12.sp, color = TEXT_SECONDARY)
+                                    }
+                                    Switch(
+                                        checked = voiceEdgeConfig.showHint,
+                                        onCheckedChange = { on ->
+                                            updateVoiceEdge(voiceEdgeConfig.copy(showHint = on))
+                                        }
+                                    )
+                                }
+
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("觸發震動回饋", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                        Text("滑動成功開咪時輕微震一下", fontSize = 12.sp, color = TEXT_SECONDARY)
+                                    }
+                                    Switch(
+                                        checked = voiceEdgeConfig.haptic,
+                                        onCheckedChange = { on ->
+                                            updateVoiceEdge(voiceEdgeConfig.copy(haptic = on))
+                                        }
+                                    )
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { showVoiceGestureSettingsSheet = false }) { Text("完成") }
+                        }
+                    )
+                }
+
                 val sectionGap = 8.dp
                 Spacer(Modifier.height(sectionGap))
 
@@ -5744,7 +5954,7 @@ fun LedgerContent(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 80.dp)
                     ) {
-                                                // 固定保留 index 0 槽位（隱藏時用 0.dp 佔位），避免重插入時 LazyColumn 將視口推去 index 1
+                        // 固定保留 index 0 槽位（隱藏時用 1px 佔位），避免重插入時 LazyColumn 將視口推去 index 1
                         item(key = "weekly_chart", contentType = "weekly_chart") {
                             if (showWeeklyChart) {
                                 WeeklyExpenseChart(
