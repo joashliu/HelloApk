@@ -12,7 +12,7 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    
+
     <!-- 🟢 通知監聽權限 (原有的 NotificationListenerService) -->
     <uses-permission
         android:name="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
@@ -20,7 +20,7 @@
 
     <!-- 🟢 懸浮窗權限（消費確認浮窗 + 全螢幕 OCR 懸浮掣） -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    
+
     <!-- 🟢 前台服務權限 (用於屏幕截取) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- Android 14+ 必須聲明前台服務的具體類型 -->
@@ -55,7 +55,7 @@
         android:supportsRtl="true"
         android:enableOnBackInvokedCallback="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
-        
+
         <!-- 🟢 ML Kit 依賴聲明 (加入 ocr 模組) -->
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
@@ -77,12 +77,29 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="ledgerapp" android:host="quickadd" />
             </intent-filter>
-            
+
             <!-- 🟢 新增：註冊 Shortcut 快捷方式設定檔 -->
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
-                
+
+        </activity>
+
+        <!-- 🟢 獨立入口：語音記帳（方便加入手機側邊欄） -->
+        <activity
+            android:name=".VoiceEntryActivity"
+            android:label="語音記帳"
+            android:icon="@drawable/ic_shortcut_voice"
+            android:roundIcon="@drawable/ic_shortcut_voice"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:taskAffinity="com.example.hello.voice_entry"
+            android:excludeFromRecents="true"
+            android:noHistory="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
         </activity>
 
         <!-- 🟢 原有的通知監聽服務 -->
