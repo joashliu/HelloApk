@@ -3960,8 +3960,8 @@ private fun BoxScope.KeyboardAndFabLayer(
                                                 Box(Modifier.fillMaxWidth(),
                                                     contentAlignment = Alignment.CenterStart) {
                                                     if (filterSearch.text.isEmpty())
-                                                        Text("搜尋名稱或類別…", fontSize = 15.sp,
-                                                            color = TEXT_TERTIARY)
+    Text("搜尋項目名稱…", fontSize = 15.sp,
+        color = TEXT_TERTIARY)
                                                     inner()
                                                 }
                                             },
