@@ -13,9 +13,7 @@ class AppBootReceiver : BroadcastReceiver() {
         ) {
             val appCtx = context.applicationContext
             VoiceEdgeGestureController.init(appCtx)
-            ScreenReadFabController.init(appCtx)
             try { VoiceEdgeGestureController.refresh(appCtx) } catch (_: Exception) {}
-            try { ScreenReadFabController.refresh(appCtx) } catch (_: Exception) {}
         }
     }
 }
