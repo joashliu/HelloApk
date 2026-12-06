@@ -1775,7 +1775,13 @@ class MainActivity : ComponentActivity() {
             VoiceEdgeGestureController.init(applicationContext)
             ensureNotificationChannels(applicationContext)
             cleanupStaleConfirmNotifications(applicationContext)
-            try { ScreenReadFabController.refresh(applicationContext) } catch (_: Exception) {}
+            try {
+                if (isScreenReadFabPrefEnabled(applicationContext)) {
+                    ScreenReadFabController.refresh(applicationContext)
+                } else {
+                    ScreenReadFabController.dismiss()
+                }
+            } catch (_: Exception) {}
             try { VoiceEdgeGestureController.refresh(applicationContext) } catch (_: Exception) {}
         }
 
