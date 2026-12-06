@@ -5179,10 +5179,39 @@ fun LedgerContent(
     // 關閉日期卡本身嘅 fadeIn/fadeOut，徹底消除進出篩選模式時嘅漸變閃動
     val listPlacementSpec = if (isModeSwitching) null else spring<androidx.compose.ui.unit.IntOffset>(0.9f, 350f)
 
+    val currentYear = remember { getTimestampMeta(System.currentTimeMillis()).year }
+
     val listContent: LazyListScope.() -> Unit = {
+        var prevVisibleYear: Int? = null
         displayGroups.forEachIndexed { index, (dateKey, dayRecords) ->
             val stat = dayStats[dateKey] ?: DayStat(0.0, 0.0, false)
             if (!stat.isGroupDeleting) {
+                val groupYear = dateKey.substringBefore("-").toIntOrNull()
+                val showYearDivider = groupYear != null && (
+                    (prevVisibleYear == null && groupYear != currentYear) ||
+                    (prevVisibleYear != null && groupYear != prevVisibleYear)
+                )
+                if (showYearDivider && groupYear != null) {
+                    item(
+                        key = "year_divider_${groupYear}_${prevVisibleYear ?: "top"}",
+                        contentType = "year_divider"
+                    ) {
+                        Box(
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = null,
+                                fadeOutSpec = null,
+                                placementSpec = listPlacementSpec
+                            )
+                        ) {
+                            YearSectionDivider(
+                                year = groupYear,
+                                isFutureYear = groupYear > currentYear
+                            )
+                        }
+                    }
+                }
+                if (groupYear != null) prevVisibleYear = groupYear
+
                 stickyHeader(key = "header_$dateKey", contentType = "day_header") {
                     Box(modifier = Modifier.fillMaxWidth().height(64.dp).background(SURFACE_BG)) {
                         DayHeader(dateKey = dateKey, income = stat.income, expense = stat.expense, listState = listState)
@@ -10139,12 +10168,15 @@ fun DayHeader(
     // ★ 精簡：移除 prevDateKey/prevIncome/prevExpense/nextDateKey/nextIncome/nextExpense 六個死參數
 ) {
     val parsed = parseDateHeader(dateKey)
+    val currentYear = remember { getTimestampMeta(System.currentTimeMillis()).year }
     val dayStr = if (parsed != null) pad2(parsed.day) else dateKey
     val monthStr = if (parsed != null) "${parsed.month}月" else ""
     val weekStr = if (parsed != null) (if (parsed.dayTag == "今日") "今天" else "週${parsed.weekdayChar}") else ""
     val incStr = if (income > 0) "+$${formatAmountNoDecimal(income)}" else ""
     val expStr = if (expense > 0) "-$${formatAmountNoDecimal(expense)}" else ""
     val isToday = parsed?.dayTag == "今日"
+    val showYearBadge = parsed != null && parsed.year != currentYear
+    val isFutureYear = parsed != null && parsed.year > currentYear
 
     Row(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -10176,6 +10208,11 @@ fun DayHeader(
                         color = if (isToday) BRAND_PRIMARY else TEXT_SECONDARY)
                 }
             }
+
+            if (showYearBadge && parsed != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                YearBadge(year = parsed.year, isFutureYear = isFutureYear)
+            }
         }
 
         Spacer(modifier = Modifier.weight(1f))
@@ -10199,6 +10236,50 @@ fun DayHeader(
     }
 }
 
+@Composable
+fun YearBadge(year: Int, isFutureYear: Boolean) {
+    val bgColor = if (isFutureYear) BRAND_PRIMARY_LIGHT else SURFACE_ELEVATED
+    val fgColor = if (isFutureYear) BRAND_PRIMARY_DARK else TEXT_SECONDARY
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(bgColor)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "${year}年",
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = fgColor,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
+fun YearSectionDivider(year: Int, isFutureYear: Boolean) {
+    val lineColor = if (isFutureYear) BRAND_PRIMARY.copy(alpha = 0.35f) else DIVIDER_COLOR
+    val textColor = if (isFutureYear) BRAND_PRIMARY_DARK else TEXT_SECONDARY
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        HorizontalDivider(modifier = Modifier.weight(1f), color = lineColor, thickness = 0.5.dp)
+        Text(
+            text = "${year}年",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = textColor,
+            modifier = Modifier.padding(horizontal = 12.dp)
+        )
+        HorizontalDivider(modifier = Modifier.weight(1f), color = lineColor, thickness = 0.5.dp)
+    }
+}
 @Composable
 fun IconSourceOption(icon: ImageVector, label: String, tint: Color = TEXT_PRIMARY, onClick: () -> Unit) {
     Row(
@@ -14969,49 +15050,5 @@ object ScreenReadFabController {
             layoutParams = null
             btnView = null
         }
-    }
-}
-
-@Composable
-fun YearBadge(year: Int, isFutureYear: Boolean) {
-    val bgColor = if (isFutureYear) BRAND_PRIMARY_LIGHT else SURFACE_ELEVATED
-    val fgColor = if (isFutureYear) BRAND_PRIMARY_DARK else TEXT_SECONDARY
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(bgColor)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = "${year}年",
-            fontSize = 11.sp,
-            lineHeight = 13.sp,
-            fontWeight = FontWeight.Bold,
-            color = fgColor,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-fun YearSectionDivider(year: Int, isFutureYear: Boolean) {
-    val lineColor = DIVIDER_COLOR
-    val textColor = if (isFutureYear) BRAND_PRIMARY_DARK else TEXT_SECONDARY
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        HorizontalDivider(modifier = Modifier.weight(1f), color = lineColor, thickness = 0.5.dp)
-        Text(
-            text = "${year}年",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = textColor,
-            modifier = Modifier.padding(horizontal = 12.dp)
-        )
-        HorizontalDivider(modifier = Modifier.weight(1f), color = lineColor, thickness = 0.5.dp)
     }
 }
