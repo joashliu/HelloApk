@@ -28,7 +28,7 @@ private const val PREF_VOICE_EDGE_SHOW_HINT = "voice_edge_show_hint"           /
 private const val PREF_VOICE_EDGE_HAPTIC = "voice_edge_haptic"                 // 觸發震動回饋
 
 data class VoiceEdgeGestureConfig(
-    val enabled: Boolean = false,
+    val enabled: Boolean = true,
     val sensitivity: Int = 3,
     val zoneWidthDp: Int = 24,
     val zoneHeightDp: Int = 120,
@@ -40,7 +40,7 @@ data class VoiceEdgeGestureConfig(
 fun loadVoiceEdgeGestureConfig(context: Context): VoiceEdgeGestureConfig {
     val p = context.getSharedPreferences("ledger_prefs", Context.MODE_PRIVATE)
     return VoiceEdgeGestureConfig(
-        enabled = p.getBoolean(PREF_VOICE_EDGE_ENABLED, false),
+        enabled = p.getBoolean(PREF_VOICE_EDGE_ENABLED, true),
         sensitivity = p.getInt(PREF_VOICE_EDGE_SENSITIVITY, 3).coerceIn(1, 5),
         zoneWidthDp = p.getInt(PREF_VOICE_EDGE_ZONE_WIDTH, 24).coerceIn(16, 48),
         zoneHeightDp = p.getInt(PREF_VOICE_EDGE_ZONE_HEIGHT, 120).coerceIn(70, 200),
