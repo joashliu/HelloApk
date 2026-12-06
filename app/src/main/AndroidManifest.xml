@@ -18,8 +18,11 @@
         android:name="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
         tools:ignore="ProtectedPermissions" />
 
-    <!-- 🟢 懸浮窗權限（消費確認浮窗 + 全螢幕 OCR 懸浮掣） -->
+    <!-- 🟢 懸浮窗權限（消費確認浮窗 + 全螢幕 OCR 懸浮掣 + 左下角語音手勢） -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <!-- 🟢 開機自動恢復懸浮手勢與懸浮掣 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- 🟢 前台服務權限 (用於屏幕截取) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -48,6 +51,7 @@
     </queries>
 
     <application
+        android:name=".LedgerApplication"
         android:allowBackup="true"
         android:label="記帳"
         android:icon="@drawable/app_icon"
@@ -157,6 +161,18 @@
         <receiver
             android:name=".NotificationActionReceiver"
             android:exported="false" />
+
+        <!-- 🟢 開機／更新 APK 後自動恢復左下角語音手勢與 OCR 懸浮掣 -->
+        <receiver
+            android:name=".AppBootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".QuickAddTileService"
