@@ -14971,3 +14971,47 @@ object ScreenReadFabController {
         }
     }
 }
+
+@Composable
+fun YearBadge(year: Int, isFutureYear: Boolean) {
+    val bgColor = if (isFutureYear) BRAND_PRIMARY_LIGHT else SURFACE_ELEVATED
+    val fgColor = if (isFutureYear) BRAND_PRIMARY_DARK else TEXT_SECONDARY
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(bgColor)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "${year}年",
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = fgColor,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun YearSectionDivider(year: Int, isFutureYear: Boolean) {
+    val lineColor = DIVIDER_COLOR
+    val textColor = if (isFutureYear) BRAND_PRIMARY_DARK else TEXT_SECONDARY
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        HorizontalDivider(modifier = Modifier.weight(1f), color = lineColor, thickness = 0.5.dp)
+        Text(
+            text = "${year}年",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = textColor,
+            modifier = Modifier.padding(horizontal = 12.dp)
+        )
+        HorizontalDivider(modifier = Modifier.weight(1f), color = lineColor, thickness = 0.5.dp)
+    }
+}
