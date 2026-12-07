@@ -7318,6 +7318,38 @@ fun CategoryTotalHint(hint: AfterSaveHint, visible: Boolean) {
     val fgColor = if (isIncome) COLOR_INCOME else COLOR_EXPENSE
     val icon = if (isIncome) Icons.Default.TrendingUp else Icons.Default.TrendingDown
 
+    val prefixText = if (isIncome) {
+        "今個月「${hint.category}」共收入 "
+    } else {
+        "今個月「${hint.category}」共支出 "
+    }
+    val amountText = remember(hint.recordId, hint.monthTotal) {
+        formatAmount(hint.monthTotal)
+    }
+    val digitCount = remember(amountText) {
+        amountText.count { it.isDigit() }
+    }
+    val digitScales = remember(hint.recordId, digitCount) {
+        List(digitCount) { Animatable(1f) }
+    }
+
+    LaunchedEffect(hint.recordId, visible) {
+        if (!visible || digitScales.isEmpty()) return@LaunchedEffect
+        digitScales.forEach { it.snapTo(1f) }
+        // 等提示條展開動畫完成先開始，確保第一位數字清晰可見
+        delay(280)
+        for (anim in digitScales) {
+            anim.animateTo(
+                targetValue = 1.6f,
+                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+            )
+            anim.animateTo(
+                targetValue = 1.0f,
+                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(250)) + expandVertically(tween(250), expandFrom = Alignment.Top),
@@ -7335,12 +7367,44 @@ fun CategoryTotalHint(hint: AfterSaveHint, visible: Boolean) {
             Icon(icon, null, tint = fgColor, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text(
-                text = if (isIncome)
-                    "今個月「${hint.category}」共收入 ${formatAmount(hint.monthTotal)}"
-                else
-                    "今個月「${hint.category}」共支出 ${formatAmount(hint.monthTotal)}",
-                fontSize = 12.sp, color = fgColor, fontWeight = FontWeight.Medium
+                text = prefixText,
+                fontSize = 12.sp,
+                color = fgColor,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false
             )
+            var currentDigitIdx = 0
+            amountText.forEach { ch ->
+                if (ch.isDigit()) {
+                    val idx = currentDigitIdx++
+                    val scale = digitScales[idx].value
+                    Text(
+                        text = ch.toString(),
+                        fontSize = 12.sp,
+                        color = fgColor,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .zIndex(if (scale > 1.01f) 1f else 0f)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                transformOrigin = TransformOrigin(0.5f, 0.55f)
+                            }
+                    )
+                } else {
+                    Text(
+                        text = ch.toString(),
+                        fontSize = 12.sp,
+                        color = fgColor,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
         }
     }
 }
