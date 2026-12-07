@@ -2131,6 +2131,7 @@ private fun getCachedBlurEffect(radiusPx: Int): androidx.compose.ui.graphics.Ren
 @Immutable
 private data class RepaymentReminderInfo(
     val note: String,
+    val dueMonth: Int,
     val dueDay: Int,
     val amount: Double = 0.0,
     val daysRemaining: Int = 0,
@@ -2144,7 +2145,7 @@ private fun formatRepayStatusText(daysRemaining: Int): String = when {
 }
 
 private fun formatRepayBannerCopy(item: RepaymentReminderInfo): String =
-    "${item.note}｜${formatRepayStatusText(item.daysRemaining)}"
+    "${item.note}｜${item.dueMonth}月${item.dueDay}日｜${formatRepayStatusText(item.daysRemaining)}"
 
 private fun repayBannerColors(daysRemaining: Int): Pair<Color, Color> = when {
     daysRemaining < 0 -> Color(0xFFFEE2E2) to COLOR_EXPENSE          // 逾期：淺紅底 + 紅字
@@ -2157,6 +2158,7 @@ private fun computeRepaymentReminder(records: List<Record>): RepaymentReminderIn
     val curMonthKey = nowMeta.monthKey
     val prevMonthKey = shiftMonthKey(curMonthKey, -1)
     val nextMonthKey = shiftMonthKey(curMonthKey, 1)
+    val nextMonth = if (nowMeta.month == 12) 1 else nowMeta.month + 1
     val maxDayThisMonth = Calendar.getInstance().getActualMaximum(Calendar.DAY_OF_MONTH)
 
     val prevRepayments = records.filter {
@@ -2192,6 +2194,7 @@ private fun computeRepaymentReminder(records: List<Record>): RepaymentReminderIn
                 pending.add(
                     RepaymentReminderInfo(
                         note = cardName,
+                        dueMonth = nowMeta.month,
                         dueDay = effectiveDueDay,
                         amount = 0.0,
                         daysRemaining = daysRemaining
@@ -2212,6 +2215,7 @@ private fun computeRepaymentReminder(records: List<Record>): RepaymentReminderIn
                 pending.add(
                     RepaymentReminderInfo(
                         note = cardName,
+                        dueMonth = nextMonth,
                         dueDay = dueDay,
                         amount = 0.0,
                         daysRemaining = daysUntilNextDue
