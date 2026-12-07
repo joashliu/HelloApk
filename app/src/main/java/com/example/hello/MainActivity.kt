@@ -9862,17 +9862,20 @@ fun LedgerKeyboardPanel(
                             LaunchedEffect(flyingTriggerId, hasOrigin) {
                                 if (!hasOrigin) return@LaunchedEffect
                                 flightProgress.snapTo(0f)
+                                oldChipAlpha.snapTo(1f) // 確保可見，避免上一輪殘留
 
-                                // 階段 1：先將原位舊 Chip 完全淡出至 0f，徹底清空目標位置
-                                oldChipAlpha.animateTo(
-                                    targetValue = 0f,
-                                    animationSpec = tween(
-                                        durationMillis = 130,
-                                        easing = FastOutLinearInEasing
+                                // 🟢 淡出改成獨立協程：唔阻塞飛入（原本串行等 130ms 先飛）
+                                launch {
+                                    oldChipAlpha.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = tween(
+                                            durationMillis = 130,
+                                            easing = FastOutLinearInEasing
+                                        )
                                     )
-                                )
+                                }
 
-                                // 階段 2：位置完全空出後，先執行新 Chip 飛入到位
+                                // 🟢 即刻開始飛入（同淡出同時進行）→ 一撳即飛
                                 flightProgress.animateTo(
                                     targetValue = 1f,
                                     animationSpec = spring(
@@ -9882,7 +9885,7 @@ fun LedgerKeyboardPanel(
                                     )
                                 )
 
-                                // 階段 3：落地後更新狀態 → 等原位切好新類別 → 還原顯示 → 收走飛行層
+                                // 落地後更新狀態 → 等原位切好新類別 → 還原顯示 → 收走飛行層
                                 latestOnStateChange(
                                     latestState.copy(
                                         category = activeCat,
