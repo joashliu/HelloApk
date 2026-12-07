@@ -9604,20 +9604,23 @@ fun LedgerKeyboardPanel(
                 var flyingEndRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
                 var flyingTriggerId by remember { mutableIntStateOf(0) }
 
+                val oldChipAlpha = remember { Animatable(1f) }
+
                 LaunchedEffect(showKeyboard) {
                     if (!showKeyboard) {
                         menuVisibleState.targetState = false
                         flyingCat = null
+                        oldChipAlpha.snapTo(1f)
                         selectRateOnInput = false
                     }
                 }
 
-                // 飛行期間淡出舊文字讓位，落地交接瞬間即時還原 1f 避免閃爍
-                val btnContentAlpha by animateFloatAsState(
-                    targetValue = if (flyingCat != null) 0.25f else 1f,
-                    animationSpec = if (flyingCat != null) tween(120) else snap(),
-                    label = "catBtnContentAlpha"
-                )
+                // 兜底保護：任何途徑中斷飛行都確保原位 Chip 還原可見
+                LaunchedEffect(flyingCat) {
+                    if (flyingCat == null && oldChipAlpha.value < 0.999f) {
+                        oldChipAlpha.snapTo(1f)
+                    }
+                }
 
                 Box(Modifier.fillMaxHeight()) {
                     Row(
@@ -9625,12 +9628,14 @@ fun LedgerKeyboardPanel(
                             .width(catChipWidth)
                             .height(catChipHeight)
                             .onGloballyPositioned { buttonCoordsHolder[0] = it }
+                            .graphicsLayer { alpha = oldChipAlpha.value }
                             .clip(catChipShape)
                             .background(SURFACE_ELEVATED)
                             .clickable {
                                 if (flyingCat != null) {
                                     val pending = flyingCat!!
                                     flyingCat = null
+                                    panelScope.launch { oldChipAlpha.snapTo(1f) }
                                     latestOnStateChange(
                                         latestState.copy(
                                             category = pending,
@@ -9644,26 +9649,20 @@ fun LedgerKeyboardPanel(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Row(
-                            modifier = Modifier.graphicsLayer { alpha = btnContentAlpha },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            if (currentStyle != null) {
-                                Icon(
-                                    currentStyle.icon, null, tint = currentStyle.fgColor,
-                                    modifier = Modifier.size(catIconSize)
-                                )
-                                Spacer(Modifier.width(catGap))
-                            }
-                            Text(
-                                state.category,
-                                maxLines = 1,
-                                fontSize = catFontSize,
-                                fontWeight = FontWeight.Medium,
-                                color = TEXT_PRIMARY
+                        if (currentStyle != null) {
+                            Icon(
+                                currentStyle.icon, null, tint = currentStyle.fgColor,
+                                modifier = Modifier.size(catIconSize)
                             )
+                            Spacer(Modifier.width(catGap))
                         }
+                        Text(
+                            state.category,
+                            maxLines = 1,
+                            fontSize = catFontSize,
+                            fontWeight = FontWeight.Medium,
+                            color = TEXT_PRIMARY
+                        )
                     }
 
                     if (menuVisibleState.currentState || menuVisibleState.targetState) {
@@ -9863,6 +9862,17 @@ fun LedgerKeyboardPanel(
                             LaunchedEffect(flyingTriggerId, hasOrigin) {
                                 if (!hasOrigin) return@LaunchedEffect
                                 flightProgress.snapTo(0f)
+
+                                // 階段 1：先將原位舊 Chip 完全淡出至 0f，徹底清空目標位置
+                                oldChipAlpha.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = tween(
+                                        durationMillis = 130,
+                                        easing = FastOutLinearInEasing
+                                    )
+                                )
+
+                                // 階段 2：位置完全空出後，先執行新 Chip 飛入到位
                                 flightProgress.animateTo(
                                     targetValue = 1f,
                                     animationSpec = spring(
@@ -9871,6 +9881,8 @@ fun LedgerKeyboardPanel(
                                         visibilityThreshold = 0.002f
                                     )
                                 )
+
+                                // 階段 3：落地後更新狀態 → 等原位切好新類別 → 還原顯示 → 收走飛行層
                                 latestOnStateChange(
                                     latestState.copy(
                                         category = activeCat,
@@ -9878,7 +9890,8 @@ fun LedgerKeyboardPanel(
                                         focusedField = "amount"
                                     )
                                 )
-                                // 等底部類別掣重繪新類別後先收起飛行層，確保零閃爍
+                                androidx.compose.runtime.withFrameNanos { }
+                                oldChipAlpha.snapTo(1f)
                                 androidx.compose.runtime.withFrameNanos { }
                                 flyingCat = null
                             }
