@@ -7336,16 +7336,15 @@ fun CategoryTotalHint(hint: AfterSaveHint, visible: Boolean) {
     LaunchedEffect(hint.recordId, visible) {
         if (!visible || digitScales.isEmpty()) return@LaunchedEffect
         digitScales.forEach { it.snapTo(1f) }
-        // 等提示條展開動畫完成先開始，確保第一位數字清晰可見
-        delay(280)
+        delay(200)
         for (anim in digitScales) {
             anim.animateTo(
-                targetValue = 1.6f,
-                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                targetValue = 1.95f,
+                animationSpec = tween(durationMillis = 115, easing = FastOutSlowInEasing)
             )
             anim.animateTo(
                 targetValue = 1.0f,
-                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 125, easing = FastOutSlowInEasing)
             )
         }
     }
@@ -7379,21 +7378,34 @@ fun CategoryTotalHint(hint: AfterSaveHint, visible: Boolean) {
                 if (ch.isDigit()) {
                     val idx = currentDigitIdx++
                     val scale = digitScales[idx].value
-                    Text(
-                        text = ch.toString(),
-                        fontSize = 12.sp,
-                        color = fgColor,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier
-                            .zIndex(if (scale > 1.01f) 1f else 0f)
-                            .graphicsLayer {
+                    val isEnlarged = scale > 1.05f
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.zIndex(if (isEnlarged) 1f else 0f)
+                    ) {
+                        // 隱形原字重佔位，防止切換粗體時左右字距抖動
+                        Text(
+                            text = ch.toString(),
+                            fontSize = 12.sp,
+                            color = Color.Transparent,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = ch.toString(),
+                            fontSize = 12.sp,
+                            color = fgColor,
+                            fontWeight = if (isEnlarged) FontWeight.Black else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale
                                 transformOrigin = TransformOrigin(0.5f, 0.55f)
                             }
-                    )
+                        )
+                    }
                 } else {
                     Text(
                         text = ch.toString(),
@@ -7408,6 +7420,7 @@ fun CategoryTotalHint(hint: AfterSaveHint, visible: Boolean) {
         }
     }
 }
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CalendarContent(
