@@ -7326,12 +7326,21 @@ fun CategoryTotalHint(hint: AfterSaveHint, visible: Boolean) {
     val amountText = remember(hint.recordId, hint.monthTotal) {
         formatAmount(hint.monthTotal)
     }
-    val digitCount = remember(amountText) {
-        amountText.count { it.isDigit() }
+    val dotIndex = remember(amountText) { amountText.indexOf('.') }
+    val integerPart = remember(amountText, dotIndex) {
+        if (dotIndex >= 0) amountText.substring(0, dotIndex) else amountText
+    }
+    val decimalPart = remember(amountText, dotIndex) {
+        if (dotIndex >= 0) amountText.substring(dotIndex) else ""
+    }
+    val digitCount = remember(integerPart) {
+        integerPart.count { it.isDigit() }
     }
     val digitScales = remember(hint.recordId, digitCount) {
         List(digitCount) { Animatable(1f) }
     }
+    val maxScale = 2.45f
+    val extraStrokePx = with(LocalDensity.current) { 1.1.dp.toPx() }
 
     LaunchedEffect(hint.recordId, visible) {
         if (!visible || digitScales.isEmpty()) return@LaunchedEffect
@@ -7339,7 +7348,7 @@ fun CategoryTotalHint(hint: AfterSaveHint, visible: Boolean) {
         delay(200)
         for (anim in digitScales) {
             anim.animateTo(
-                targetValue = 1.95f,
+                targetValue = maxScale,
                 animationSpec = tween(durationMillis = 115, easing = FastOutSlowInEasing)
             )
             anim.animateTo(
@@ -7358,8 +7367,7 @@ fun CategoryTotalHint(hint: AfterSaveHint, visible: Boolean) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 4.dp, vertical = 4.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(bgColor)
+                .background(bgColor, RoundedCornerShape(12.dp))
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -7374,16 +7382,16 @@ fun CategoryTotalHint(hint: AfterSaveHint, visible: Boolean) {
                 softWrap = false
             )
             var currentDigitIdx = 0
-            amountText.forEach { ch ->
+            integerPart.forEach { ch ->
                 if (ch.isDigit()) {
                     val idx = currentDigitIdx++
                     val scale = digitScales[idx].value
+                    val enlargeProgress = ((scale - 1f) / (maxScale - 1f)).coerceIn(0f, 1f)
                     val isEnlarged = scale > 1.05f
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier.zIndex(if (isEnlarged) 1f else 0f)
                     ) {
-                        // 隱形原字重佔位，防止切換粗體時左右字距抖動
                         Text(
                             text = ch.toString(),
                             fontSize = 12.sp,
@@ -7392,6 +7400,27 @@ fun CategoryTotalHint(hint: AfterSaveHint, visible: Boolean) {
                             maxLines = 1,
                             softWrap = false
                         )
+                        if (enlargeProgress > 0.02f) {
+                            Text(
+                                text = ch.toString(),
+                                color = fgColor,
+                                style = TextStyle(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Black,
+                                    drawStyle = Stroke(
+                                        width = extraStrokePx * enlargeProgress,
+                                        join = androidx.compose.ui.graphics.StrokeJoin.Round
+                                    )
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                    transformOrigin = TransformOrigin(0.5f, 0.55f)
+                                }
+                            )
+                        }
                         Text(
                             text = ch.toString(),
                             fontSize = 12.sp,
@@ -7416,6 +7445,16 @@ fun CategoryTotalHint(hint: AfterSaveHint, visible: Boolean) {
                         softWrap = false
                     )
                 }
+            }
+            if (decimalPart.isNotEmpty()) {
+                Text(
+                    text = decimalPart,
+                    fontSize = 12.sp,
+                    color = fgColor,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
     }
