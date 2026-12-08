@@ -4221,28 +4221,28 @@ private fun BoxScope.KeyboardAndFabLayer(
             )
 
             // 鍵盤最頂端視覺拖曳小橫條（跟隨鍵盤進度一齊縮放位移）
-            if (!imeOpen) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(22.dp)
-                        .graphicsLayer {
-                            val p = progressProvider()
-                            alpha = p.coerceIn(0f, 1f)
-                            translationY = (1f - p) * keyboardContainerHeightPx
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(36.dp)
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(TEXT_TERTIARY.copy(alpha = 0.35f))
-                    )
-                }
-            }
+if (!imeOpen) {
+    Box(
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .fillMaxWidth()
+            .height(22.dp)
+            .graphicsLayer {
+                val p = progressProvider()
+                alpha = p.coerceIn(0f, 1f)
+                translationY = (1f - p) * keyboardContainerHeightPx
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(36.dp)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(TEXT_TERTIARY.copy(alpha = 0.35f))
+        )
+    }
+}
         }
 
         // [3] FAB 按鈕層 (頂層)
@@ -4655,9 +4655,9 @@ private fun AnimatedKeyboardLayer(
                 alpha = (pClamped * 2.2f).coerceIn(0f, 1f)
 
                 // 陰影跟住傾斜微升
-                shadowElevation = (4f + kotlin.math.abs(tiltDeg) * 1.1f).dp.toPx()
-                shape = RoundedCornerShape(cornerDp.dp)
-                clip = true
+                shadowElevation = 0f
+    shape = RoundedCornerShape(cornerDp.dp)
+    clip = true
             }
     ) {
         Box(
