@@ -7339,8 +7339,8 @@ fun CategoryTotalHint(hint: AfterSaveHint, visible: Boolean) {
     val digitScales = remember(hint.recordId, digitCount) {
         List(digitCount) { Animatable(1f) }
     }
-    val maxScale = 2.45f
-    val extraStrokePx = with(LocalDensity.current) { 1.1.dp.toPx() }
+    val maxScale = 3.2f
+    val extraStrokePx = with(LocalDensity.current) { 1.85.dp.toPx() }
 
     LaunchedEffect(hint.recordId, visible) {
         if (!visible || digitScales.isEmpty()) return@LaunchedEffect
@@ -7349,11 +7349,11 @@ fun CategoryTotalHint(hint: AfterSaveHint, visible: Boolean) {
         for (anim in digitScales) {
             anim.animateTo(
                 targetValue = maxScale,
-                animationSpec = tween(durationMillis = 115, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
             )
             anim.animateTo(
                 targetValue = 1.0f,
-                animationSpec = tween(durationMillis = 125, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 130, easing = FastOutSlowInEasing)
             )
         }
     }
@@ -7361,7 +7361,8 @@ fun CategoryTotalHint(hint: AfterSaveHint, visible: Boolean) {
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(250)) + expandVertically(tween(250), expandFrom = Alignment.Top),
-        exit = fadeOut(tween(250)) + shrinkVertically(tween(250), shrinkTowards = Alignment.Top)
+        exit = fadeOut(tween(250)) + shrinkVertically(tween(250), shrinkTowards = Alignment.Top),
+        modifier = Modifier.zIndex(10f)
     ) {
         Row(
             modifier = Modifier
@@ -7390,7 +7391,7 @@ fun CategoryTotalHint(hint: AfterSaveHint, visible: Boolean) {
                     val isEnlarged = scale > 1.05f
                     Box(
                         contentAlignment = Alignment.Center,
-                        modifier = Modifier.zIndex(if (isEnlarged) 1f else 0f)
+                        modifier = Modifier.zIndex(if (isEnlarged) 2f else 0f)
                     ) {
                         Text(
                             text = ch.toString(),
