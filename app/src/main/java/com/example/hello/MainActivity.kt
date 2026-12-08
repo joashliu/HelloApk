@@ -4576,18 +4576,29 @@ private fun AnimatedKeyboardLayer(
     // ===== 進度衍生曲線（關閉時自動反向）=====
     val p = currentP.coerceIn(0f, 1.15f)          // 允許輕微 overshoot
     val pClamped = p.coerceIn(0f, 1f)
+    val easedP = FastOutSlowInEasing.transform(pClamped)
+    val sinP = kotlin.math.sin(pClamped * Math.PI.toFloat())
 
-    // 傾斜：中段峰值 ≈ 4.2°，頭尾歸零（sin 對稱，反向完美）
-    val tiltDeg = kotlin.math.sin(pClamped * Math.PI.toFloat()) * 4.2f
+    // 3D 側斜主曲線：起步已有斜角，中段放大時維持強烈立體感，到位精準歸零
+    val tiltFactor = (1f - easedP) * 0.65f + sinP * 0.55f
+    val overshootDelta = (p - 1f).coerceAtLeast(0f)
+
+    // 三軸聯動：由右下角 FAB 側斜翻起再拍平（overshoot 時輕微回彈）
+    val rotX = tiltFactor * 26f - overshootDelta * 14f      // 上緣向後仰再前翻拍平
+    val rotY = -tiltFactor * 22f + overshootDelta * 12f     // 左側深斜入畫面，拉出 3D 側斜感
+    val rotZ = -tiltFactor * 4.5f + overshootDelta * 2.5f   // 輕微對角甩出弧度
 
     // 圓角：FAB 近似圓形 → 面板 34.dp
-    val cornerDp = androidx.compose.ui.util.lerp(28f, 34f, FastOutSlowInEasing.transform(pClamped))
+    val cornerDp = androidx.compose.ui.util.lerp(28f, 34f, easedP)
 
-    // 模糊：中段最明顯，到位後歸零
-    val blurRadius = (kotlin.math.sin(pClamped * Math.PI.toFloat()) * 5.5f).coerceAtLeast(0f)
+    // 減輕中段模糊，保留銳利嘅 3D 透視梯形邊緣
+    val blurRadius = (sinP * 2.2f).coerceAtLeast(0f)
 
     // 內容透明度：稍後於幾何出現，避免同 FAB 重影
-    val contentAlpha = ((pClamped - 0.08f) / 0.35f).coerceIn(0f, 1f)
+    val contentAlpha = ((pClamped - 0.06f) / 0.32f).coerceIn(0f, 1f)
+
+    // 動態曲面光影強度（只喺翻轉途中出現，到位後歸零）
+    val sheenAlpha = (tiltFactor * 0.22f).coerceIn(0f, 0.24f)
 
     Box(
         modifier = modifier
@@ -4610,29 +4621,39 @@ private fun AnimatedKeyboardLayer(
                 }
 
                 // 縮放：由 FAB 尺寸起步，允許輕微 overshoot 後回落
-                val baseScale = 0.12f + 0.88f * FastOutSlowInEasing.transform(pClamped)
-                val overshoot = if (p > 1f) 1f + (p - 1f) * 0.55f else 1f
+                val baseScale = 0.12f + 0.88f * easedP
+                val overshoot = if (p > 1f) 1f + overshootDelta * 0.55f else 1f
                 val s = baseScale * overshoot
                 scaleX = s
                 scaleY = s
 
-                // 柔和 3D 透視
-                rotationX = tiltDeg
-                cameraDistance = 16f * density.density
+                // 3D 側斜翻轉 + 拉近透視距增強近大遠細張力
+                rotationX = rotX
+                rotationY = rotY
+                rotationZ = rotZ
+                cameraDistance = 9.5f * density.density
+
+                // 中段輕微向上浮起弧線，強化空間層次
+                translationY = -sinP * 14.dp.toPx()
 
                 // 透明度快速升起
-                alpha = (pClamped * 2.2f).coerceIn(0f, 1f)
+                alpha = (pClamped * 2.4f).coerceIn(0f, 1f)
 
-                // 陰影跟住傾斜微升
-                shadowElevation = 0f
-    shape = RoundedCornerShape(cornerDp.dp)
-    clip = true
+                // 翻轉途中短暫浮空陰影，到位後自動歸零
+                shadowElevation = sinP * 18.dp.toPx()
+                shape = RoundedCornerShape(cornerDp.dp)
+                clip = true
             }
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .graphicsLayer { alpha = contentAlpha }
+                .graphicsLayer {
+                    alpha = contentAlpha
+                    // 輕微內部視差，令按鍵似貼喺立體面板內層
+                    translationX = -tiltFactor * 8.dp.toPx()
+                    translationY = tiltFactor * 6.dp.toPx()
+                }
                 .then(
                     if (blurRadius > 0.4f) {
                         Modifier.blur(
@@ -4643,6 +4664,23 @@ private fun AnimatedKeyboardLayer(
                         Modifier
                     }
                 )
+                .drawWithContent {
+                    drawContent()
+                    if (sheenAlpha > 0.01f) {
+                        // 模擬 3D 翻起受光：遠景左上微暗、近景右下微亮
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = sheenAlpha * 0.65f),
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = sheenAlpha)
+                                ),
+                                start = Offset.Zero,
+                                end = Offset(size.width, size.height)
+                            )
+                        )
+                    }
+                }
         ) {
             LedgerKeyboardPanel(
                 state = keyboardState,
