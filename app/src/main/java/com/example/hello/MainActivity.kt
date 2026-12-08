@@ -9575,24 +9575,24 @@ fun LedgerKeyboardPanel(
                                                     )
                                                     clearedByLongPress = false
                                                     val clearJob = panelScope.launch {
-                                                        delay(2000L)
-                                                        clearedByLongPress = true
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        val cur = latestState
-                                                        if (cur.focusedField == "rate") {
-                                                            selectRateOnInput = false
-                                                            latestOnStateChange(cur.copy(exchangeRateText = ""))
-                                                        } else {
-                                                            latestOnStateChange(
-                                                                cur.copy(
-                                                                    amountText = "",
-                                                                    selectAmountOnInput = false,
-                                                                    focusedField = "amount",
-                                                                    editingNote = false
-                                                                )
-                                                            )
-                                                        }
-                                                    }
+    delay(550L) // 由 2000L 改為 550L（0.55 秒）
+    clearedByLongPress = true
+    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+    val cur = latestState
+    if (cur.focusedField == "rate") {
+        selectRateOnInput = false
+        latestOnStateChange(cur.copy(exchangeRateText = ""))
+    } else {
+        latestOnStateChange(
+            cur.copy(
+                amountText = "",
+                selectAmountOnInput = false,
+                focusedField = "amount",
+                editingNote = false
+            )
+        )
+    }
+}
                                                     waitForUpOrCancellation(
                                                         pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
                                                     )
