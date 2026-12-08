@@ -4872,7 +4872,9 @@ fun LedgerContent(
     val isModeSwitching = isFilterModeJustChanged || isFilterModeTransitioning
 
     var isExitingFilter by remember { mutableStateOf(false) }
+    var isFilterDeckExpanded by remember { mutableStateOf(true) }
     var hasManuallyScrolledInFilter by remember { mutableStateOf(false) }
+    var manualExpandTime by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(filterMode) {
         val targetH = if (filterMode) 1f else 0f
@@ -4890,6 +4892,8 @@ fun LedgerContent(
         try {
             if (!filterMode) {
                 quickInputCollapseOffset = 0f
+            } else {
+                isFilterDeckExpanded = true
             }
             // 先將視口鎖實喺 index 0（1px 佔位），確保動畫第 1 幀已經睇到 7 日支出區展開
             listState.scrollToItem(0, 0)
@@ -4897,6 +4901,7 @@ fun LedgerContent(
             val (duration, easing) = if (filterMode) {
                 280 to FastOutSlowInEasing
             } else {
+                // 對齊 TopModeCardSwapContainer（360ms），同快速記帳區同步起止
                 360 to FastOutSlowInEasing
             }
             modeHeightProgress.animateTo(
@@ -4994,23 +4999,9 @@ fun LedgerContent(
 
     val effectiveScrolledAway = isScrolledAway && !isExitingFilter && !isModeSwitching
 
-    // ★ 1:1 跟手堆疊進度：
-    // 篩選 chips 作為 stickyHeader 放喺 LazyColumn index 2（0=weekly_chart, 1=magic_top_anchor, 2=filter_deck_sticky）
-    // 未頂到最頂（firstVisibleItemIndex < 2）前，filterStackProgress 嚴格為 0f（保持展開、唔會提早堆疊）；
-    // 一旦頂到最頂並繼續向上滑（睇唔晒下面紀錄），先按實際滾動距離逐步推進 0f..1f 堆疊。
-    val filterStackRangePx = remember(density) { with(density) { 120.dp.toPx() } }
-    val filterStackProgress by remember(filterMode, filterStackRangePx) {
-        derivedStateOf {
-            if (!filterMode) 0f
-            else {
-                val idx = listState.firstVisibleItemIndex
-                val off = listState.firstVisibleItemScrollOffset
-                when {
-                    idx < 2 -> 0f
-                    idx == 2 -> (off.toFloat() / filterStackRangePx).coerceIn(0f, 1f)
-                    else -> 1f
-                }
-            }
+    LaunchedEffect(effectiveScrolledAway, filterMode, isModeSwitching) {
+        if (!effectiveScrolledAway && filterMode && !isModeSwitching) {
+            isFilterDeckExpanded = true
         }
     }
 
@@ -5018,6 +5009,7 @@ fun LedgerContent(
     val latestHasTopNotes by rememberUpdatedState(topNotes.isNotEmpty())
     val latestIsAutoAnimating by rememberUpdatedState(isAutoAnimating)
     val latestMaxCollapsePx by rememberUpdatedState(maxCollapsePx)
+    val latestFilterDeckExpanded by rememberUpdatedState(isFilterDeckExpanded)
     val latestIsModeSwitching by rememberUpdatedState(isModeSwitching)
 
     val topScrollConnection = remember {
@@ -5025,12 +5017,16 @@ fun LedgerContent(
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (latestIsModeSwitching) return Offset.Zero
                 val isManualDrag = source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.Drag || source.toString() == "UserInput"
+                val now = System.currentTimeMillis()
 
                 if (latestFilterMode && isManualDrag && available.y < -1f) {
                     hasManuallyScrolledInFilter = true
                 }
 
-                // 篩選模式交由 LazyColumn 自然滾動帶動 chips 貼頂再堆疊，唔再一郁就截斷／彈走
+                if (isManualDrag && available.y < -2f && latestFilterDeckExpanded && (now - manualExpandTime > 500L)) {
+                    isFilterDeckExpanded = false
+                }
+
                 if (latestFilterMode || !latestHasTopNotes || latestIsAutoAnimating) return Offset.Zero
                 val delta = available.y
                 val next = (quickInputCollapseOffset - delta).coerceIn(0f, latestMaxCollapsePx)
@@ -5061,9 +5057,9 @@ fun LedgerContent(
 
     val collapseProgress = if (maxCollapsePx > 0f) (quickInputCollapseOffset / maxCollapsePx).coerceIn(0f, 1f) else 0f
     val effectiveCollapseProgress = if (!filterMode && isModeSwitching) 0f else collapseProgress
-    val effectiveFilterDeckExpanded = if (filterMode && isFilterModeJustChanged) true else filterStackProgress < 0.5f
+    val effectiveFilterDeckExpanded = if (filterMode && isFilterModeJustChanged) true else isFilterDeckExpanded
     val effectiveCompact = !isExitingFilter && !isModeSwitching && if (filterMode) {
-        filterStackProgress > 0.35f
+        hasManuallyScrolledInFilter && effectiveScrolledAway
     } else {
         collapseProgress > 0.05f || effectiveScrolledAway
     }
@@ -5071,6 +5067,8 @@ fun LedgerContent(
     val weeklyIntroProgress = remember { Animatable(1f) }
     var weeklyIntroTriggered by remember { mutableStateOf(false) }
 
+    // 永遠保留 Chart 組件（高度由 filterCollapseProgress 控制），避免退出篩選時先 dispose 再重新組成導致延遲閃現
+    // 高度接近 0 時 Chart 內部 early-return Spacer，效果同隱藏
     val showWeeklyChart by remember(weeklyExpenses) {
         derivedStateOf {
             weeklyExpenses.isNotEmpty()
@@ -5188,6 +5186,7 @@ fun LedgerContent(
         }
     }
 
+    // 關閉日期卡本身嘅 fadeIn/fadeOut，徹底消除進出篩選模式時嘅漸變閃動
     val listPlacementSpec = if (isModeSwitching) null else spring<androidx.compose.ui.unit.IntOffset>(0.9f, 350f)
 
     val currentYear = remember { getTimestampMeta(System.currentTimeMillis()).year }
@@ -5877,7 +5876,7 @@ fun LedgerContent(
                 val sectionGap = 8.dp
                 Spacer(Modifier.height(sectionGap))
 
-                // [2] 非篩選模式先喺頂部顯示快速輸入卡；篩選模式改由 LazyColumn 內聯跟手滾動吸頂
+                // [2] 內容區塊（快速輸入／篩選區）— 獨立雙卡串行上下交叉切換，同 7 日 Bar 同頻對沖高度
                 TopModeCardSwapContainer(
                     filterMode = filterMode,
                     modeHeightProgressProvider = { modeHeightProgress.value },
@@ -5913,8 +5912,62 @@ fun LedgerContent(
                         }
                     },
                     filterDeckCard = {
-                        // 篩選區已改放喺 LazyColumn 頂部，隨手指滑到最頂先吸頂堆疊
-                        Spacer(Modifier.height(0.dp))
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 0.dp)) {
+                            FilterDeckArea(
+                                categories = listOf(null) + visibleCategories,
+                                selectedCategory = filterCategory,
+                                months = availableMonths,
+                                selectedMonth = filterMonth,
+                                isExpanded = effectiveFilterDeckExpanded,
+                                onToggleExpand = {
+                                    isFilterDeckExpanded = true
+                                    manualExpandTime = System.currentTimeMillis()
+                                },
+                                onCategorySelect = { onFilterCategoryChange(if (it == filterCategory) null else it) },
+                                onMonthSelect = { onFilterMonthChange(if (it == filterMonth) null else it) }
+                            )
+
+                            Spacer(Modifier.height(8.dp))
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = effectiveFilterDeckExpanded,
+                                enter = expandVertically(spring(0.85f, 300f)) + fadeIn(),
+                                exit = shrinkVertically(spring(0.85f, 300f)) + fadeOut()
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text("時間範圍", fontSize = 13.sp, color = TEXT_SECONDARY, fontWeight = FontWeight.Medium)
+                                        Text("${formatTimeMin(filterStartTimeMin)} - ${formatTimeMin(filterEndTimeMin)}",
+                                             fontSize = 13.sp, color = BRAND_PRIMARY, fontWeight = FontWeight.Bold)
+                                    }
+
+                                    var sliderValues by remember(filterStartTimeMin, filterEndTimeMin) { mutableStateOf(filterStartTimeMin.toFloat()..filterEndTimeMin.toFloat()) }
+
+                                    androidx.compose.material3.RangeSlider(
+                                        value = sliderValues,
+                                        onValueChange = { sliderValues = it },
+                                        onValueChangeFinished = { onFilterTimeRangeChange(sliderValues.start.roundToInt(), sliderValues.endInclusive.roundToInt()) },
+                                        valueRange = 0f..1440f,
+                                        steps = 95,
+                                        colors = androidx.compose.material3.SliderDefaults.colors(
+                                            thumbColor = BRAND_PRIMARY,
+                                            activeTrackColor = BRAND_PRIMARY,
+                                            inactiveTrackColor = DIVIDER_COLOR
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            if (filtered.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                FilterResultsBarChart(
+                                    records = filtered,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
                     }
                 )
             } // Column (header expand-from-top)
@@ -5940,7 +5993,7 @@ fun LedgerContent(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 80.dp)
                     ) {
-                        // index 0: 7 日支出區
+                        // 固定保留 index 0 槽位（隱藏時用 1px 佔位），避免重插入時 LazyColumn 將視口推去 index 1
                         item(key = "weekly_chart", contentType = "weekly_chart") {
                             if (showWeeklyChart) {
                                 WeeklyExpenseChart(
@@ -5955,81 +6008,7 @@ fun LedgerContent(
                                 Spacer(Modifier.height(0.dp))
                             }
                         }
-                        // index 1: 頂部錨點
                         item(key = "magic_top_anchor", contentType = "anchor") { Spacer(Modifier.height(1.dp)) }
-
-                        // index 2: 篩選模式 chips 吸頂區（先一路滑到最頂，頂到最頂之後繼續向上滑先開始逐步堆疊）
-                        if (filterMode) {
-                            stickyHeader(key = "filter_deck_sticky", contentType = "filter_deck") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(SURFACE_BG)
-                                        .padding(horizontal = 16.dp, vertical = 2.dp)
-                                ) {
-                                    FilterDeckArea(
-                                        categories = listOf(null) + visibleCategories,
-                                        selectedCategory = filterCategory,
-                                        months = availableMonths,
-                                        selectedMonth = filterMonth,
-                                        isExpanded = effectiveFilterDeckExpanded,
-                                        onToggleExpand = {
-                                            scope.launch {
-                                                listState.animateScrollToItem(0, 0)
-                                            }
-                                        },
-                                        onCategorySelect = { onFilterCategoryChange(if (it == filterCategory) null else it) },
-                                        onMonthSelect = { onFilterMonthChange(if (it == filterMonth) null else it) }
-                                    )
-                                }
-                            }
-
-                            // index 3: 時間範圍滑桿 + 分佈長條圖（隨列表自然向上捲走，唔會一郁就閃縮）
-                            item(key = "filter_controls_body", contentType = "filter_controls") {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp)
-                                ) {
-                                    Spacer(Modifier.height(8.dp))
-                                    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text("時間範圍", fontSize = 13.sp, color = TEXT_SECONDARY, fontWeight = FontWeight.Medium)
-                                            Text("${formatTimeMin(filterStartTimeMin)} - ${formatTimeMin(filterEndTimeMin)}",
-                                                 fontSize = 13.sp, color = BRAND_PRIMARY, fontWeight = FontWeight.Bold)
-                                        }
-
-                                        var sliderValues by remember(filterStartTimeMin, filterEndTimeMin) { mutableStateOf(filterStartTimeMin.toFloat()..filterEndTimeMin.toFloat()) }
-
-                                        androidx.compose.material3.RangeSlider(
-                                            value = sliderValues,
-                                            onValueChange = { sliderValues = it },
-                                            onValueChangeFinished = { onFilterTimeRangeChange(sliderValues.start.roundToInt(), sliderValues.endInclusive.roundToInt()) },
-                                            valueRange = 0f..1440f,
-                                            steps = 95,
-                                            colors = androidx.compose.material3.SliderDefaults.colors(
-                                                thumbColor = BRAND_PRIMARY,
-                                                activeTrackColor = BRAND_PRIMARY,
-                                                inactiveTrackColor = DIVIDER_COLOR
-                                            ),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 4.dp)
-                                        )
-                                    }
-
-                                    if (filtered.isNotEmpty()) {
-                                        Spacer(Modifier.height(6.dp))
-                                        FilterResultsBarChart(
-                                            records = filtered,
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                    }
-                                    Spacer(Modifier.height(6.dp))
-                                }
-                            }
-                        }
-
                         if (displayGroups.isEmpty() && !showKeyboard) {
                             item(key = "__empty__", contentType = "empty") {
                                 Box(Modifier.fillParentMaxWidth().padding(top = 80.dp), contentAlignment = Alignment.Center) {
