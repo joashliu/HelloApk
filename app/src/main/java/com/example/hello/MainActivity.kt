@@ -9038,6 +9038,7 @@ fun LedgerKeyboardPanel(
 ) {
     val ctx = LocalContext.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val haptic = LocalHapticFeedback.current
     val panelScope = rememberCoroutineScope()
     val latestState by rememberUpdatedState(state)
     val latestOnStateChange by rememberUpdatedState(onStateChange)
@@ -9563,7 +9564,50 @@ fun LedgerKeyboardPanel(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     row.forEach { key ->
+                                        val isBackspace = key == "backspace"
+                                        var clearedByLongPress by remember { mutableStateOf(false) }
+                                        val longClearModifier = if (isBackspace) {
+                                            Modifier.pointerInput(Unit) {
+                                                awaitEachGesture {
+                                                    awaitFirstDown(
+                                                        requireUnconsumed = false,
+                                                        pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                                                    )
+                                                    clearedByLongPress = false
+                                                    val clearJob = panelScope.launch {
+                                                        delay(2000L)
+                                                        clearedByLongPress = true
+                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        val cur = latestState
+                                                        if (cur.focusedField == "rate") {
+                                                            selectRateOnInput = false
+                                                            latestOnStateChange(cur.copy(exchangeRateText = ""))
+                                                        } else {
+                                                            latestOnStateChange(
+                                                                cur.copy(
+                                                                    amountText = "",
+                                                                    selectAmountOnInput = false,
+                                                                    focusedField = "amount",
+                                                                    editingNote = false
+                                                                )
+                                                            )
+                                                        }
+                                                    }
+                                                    waitForUpOrCancellation(
+                                                        pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                                                    )
+                                                    clearJob.cancel()
+                                                }
+                                            }
+                                        } else {
+                                            Modifier
+                                        }
+
                                         KeyboardKey(key, {
+                                            if (isBackspace && clearedByLongPress) {
+                                                clearedByLongPress = false
+                                                return@KeyboardKey
+                                            }
                                             val editingRate = state.focusedField == "rate"
                                             if (!editingRate && state.focusedField != "amount") {
                                                 onStateChange(state.copy(focusedField = "amount", editingNote = false))
@@ -9625,7 +9669,7 @@ fun LedgerKeyboardPanel(
                                                     }
                                                 }
                                             }
-                                        }, Modifier.weight(1f).fillMaxHeight())
+                                        }, Modifier.weight(1f).fillMaxHeight().then(longClearModifier))
                                     }
                                 }
                             }
