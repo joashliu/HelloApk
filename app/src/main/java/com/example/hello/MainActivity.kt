@@ -4109,7 +4109,7 @@ private fun BoxScope.KeyboardAndFabLayer(
             Spacer(modifier = Modifier.width(60.dp))
         }
 
-        // [2] 實體鍵盤面板層 (底層) —— 支援頂部及上半部跟手下滑收起 / 上拉重新展開
+        // [2] 實體鍵盤面板層 (底層) —— 使用 Initial Pass 攔截垂直拖曳，完全跟手且不影響按鍵點擊
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -4119,31 +4119,79 @@ private fun BoxScope.KeyboardAndFabLayer(
                     }
                 }
                 .pointerInput(showKeyboard, imeOpen) {
-                    // 系統文字輸入法未彈起且鍵盤開啟時，允許手指喺鍵盤範圍垂直拖曳收起
                     if (!showKeyboard || imeOpen) return@pointerInput
+                    val touchSlop = viewConfiguration.touchSlop
                     val velocityTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
-                    detectVerticalDragGestures(
-                        onDragStart = {
+
+                    awaitPointerEventScope {
+                        while (true) {
+                            // 1. 等第一隻手指落下（Initial Pass 唔會被子元件食走）
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                            )
                             velocityTracker.resetTracking()
-                            onKeyboardDragStateChange(true)
-                            scope.launch { keyboardAnimProgress.stop() }
-                        },
-                        onVerticalDrag = { change, dragAmount ->
-                            change.consume()
-                            velocityTracker.addPosition(change.uptimeMillis, change.position)
-                            val safeH = keyboardContainerHeightPx.coerceAtLeast(320f)
-                            val nextP = (keyboardAnimProgress.value - (dragAmount / safeH))
-                                .coerceIn(0f, 1f)
-                            scope.launch { keyboardAnimProgress.snapTo(nextP) }
-                        },
-                        onDragEnd = {
-                            val vy = velocityTracker.calculateVelocity().y
-                            finishKeyboardDrag(vy)
-                        },
-                        onDragCancel = {
-                            finishKeyboardDrag(0f)
+                            velocityTracker.addPosition(down.uptimeMillis, down.position)
+
+                            var isDragging = false
+                            var totalDx = 0f
+                            var totalDy = 0f
+                            val pointerId = down.id
+
+                            while (true) {
+                                val event = awaitPointerEvent(
+                                    pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                                )
+                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+
+                                if (!change.pressed) {
+                                    // 手指離開螢幕
+                                    if (isDragging) {
+                                        change.consume()
+                                        val vy = velocityTracker.calculateVelocity().y
+                                        finishKeyboardDrag(vy)
+                                    }
+                                    break
+                                }
+
+                                val delta = change.position - change.previousPosition
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+
+                                if (!isDragging) {
+                                    totalDx += delta.x
+                                    totalDy += delta.y
+
+                                    // 超過 touchSlop 之後判斷方向：
+                                    if (kotlin.math.abs(totalDy) > touchSlop || kotlin.math.abs(totalDx) > touchSlop) {
+                                        // 明顯垂直滑動（且向下或正在收縮）→ 啟動跟手收起模式
+                                        if (kotlin.math.abs(totalDy) > kotlin.math.abs(totalDx) * 1.15f &&
+                                            (totalDy > 0f || keyboardAnimProgress.value < 0.99f)
+                                        ) {
+                                            isDragging = true
+                                            onKeyboardDragStateChange(true)
+                                            scope.launch { keyboardAnimProgress.stop() }
+                                            change.consume()
+
+                                            val safeH = keyboardContainerHeightPx.coerceAtLeast(320f)
+                                            val nextP = (keyboardAnimProgress.value - (totalDy / safeH))
+                                                .coerceIn(0f, 1f)
+                                            scope.launch { keyboardAnimProgress.snapTo(nextP) }
+                                        } else {
+                                            // 係左右滑動（例如掃常用項目 / 類別），放行俾子元件處理，唔再攔截
+                                            break
+                                        }
+                                    }
+                                } else {
+                                    // 已進入跟手拖曳模式：食走事件防止誤觸按鍵，並 1:1 更新進度
+                                    change.consume()
+                                    val safeH = keyboardContainerHeightPx.coerceAtLeast(320f)
+                                    val nextP = (keyboardAnimProgress.value - (delta.y / safeH))
+                                        .coerceIn(0f, 1f)
+                                    scope.launch { keyboardAnimProgress.snapTo(nextP) }
+                                }
+                            }
                         }
-                    )
+                    }
                 }
         ) {
             AnimatedKeyboardLayer(
