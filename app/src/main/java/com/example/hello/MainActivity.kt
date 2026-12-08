@@ -4219,30 +4219,6 @@ private fun BoxScope.KeyboardAndFabLayer(
                 extraBottomPadding = voiceLiftPad,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
-
-            // 鍵盤最頂端視覺拖曳小橫條（跟隨鍵盤進度一齊縮放位移）
-if (!imeOpen) {
-    Box(
-        modifier = Modifier
-            .align(Alignment.TopCenter)
-            .fillMaxWidth()
-            .height(22.dp)
-            .graphicsLayer {
-                val p = progressProvider()
-                alpha = p.coerceIn(0f, 1f)
-                translationY = (1f - p) * keyboardContainerHeightPx
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .width(36.dp)
-                .height(4.dp)
-                .clip(CircleShape)
-                .background(TEXT_TERTIARY.copy(alpha = 0.35f))
-        )
-    }
-}
         }
 
         // [3] FAB 按鈕層 (頂層)
