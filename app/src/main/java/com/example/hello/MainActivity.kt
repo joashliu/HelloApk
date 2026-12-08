@@ -1,5 +1,10 @@
 package com.example.hello
 
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.util.lerp
+import kotlin.math.sin
+import kotlin.math.abs
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.activity.SystemBarStyle
@@ -2721,28 +2726,35 @@ fun MainApp(
 
     var lastManualAmountInputMs by remember { mutableLongStateOf(0L) }
 
-    // 同頂部滑入（headerEnter）共用：展開 30ms delay + 480ms；收起 420ms
-    val keyboardAnimProgress = remember { Animatable(0f) }
-    var isDraggingKeyboard by remember { mutableStateOf(false) }
+    // iOS 風格流體展開：高阻尼、輕微 overshoot，總體約 0.35s
+val keyboardAnimProgress = remember { Animatable(0f) }
+var isDraggingKeyboard by remember { mutableStateOf(false) }
 
-    LaunchedEffect(showKeyboard) {
-        if (isDraggingKeyboard) return@LaunchedEffect
-        if (showKeyboard) {
-            if (keyboardAnimProgress.value < 0.01f) {
-                keyboardAnimProgress.snapTo(0f)
-                delay(HEADER_KEYBOARD_EXPAND_DELAY_MS)
-            }
-            keyboardAnimProgress.animateTo(
-                1f,
-                tween(HEADER_KEYBOARD_EXPAND_MS, easing = FastOutSlowInEasing)
-            )
-        } else {
-            keyboardAnimProgress.animateTo(
-                0f,
-                tween(HEADER_KEYBOARD_COLLAPSE_MS, easing = FastOutSlowInEasing)
-            )
+LaunchedEffect(showKeyboard) {
+    if (isDraggingKeyboard) return@LaunchedEffect
+    if (showKeyboard) {
+        if (keyboardAnimProgress.value < 0.02f) {
+            keyboardAnimProgress.snapTo(0f)
         }
+        keyboardAnimProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = 0.86f,
+                stiffness = 420f,
+                visibilityThreshold = 0.001f
+            )
+        )
+    } else {
+        keyboardAnimProgress.animateTo(
+            targetValue = 0f,
+            animationSpec = spring(
+                dampingRatio = 0.92f,
+                stiffness = 480f,
+                visibilityThreshold = 0.001f
+            )
+        )
     }
+}
 
     // 持續保存草稿同開關狀態
     LaunchedEffect(showKeyboard, keyboardState) {
@@ -3977,36 +3989,33 @@ private fun BoxScope.KeyboardAndFabLayer(
     var keyboardContainerHeightPx by remember { mutableFloatStateOf(950f) }
 
     fun finishKeyboardDrag(velocityY: Float) {
-        val currentP = keyboardAnimProgress.value
-        // 向下快速甩動，或已經拉低超過 45%（進度 < 0.55）就順勢收起；否則彈返上去展開
-        val shouldDismiss = velocityY > 900f || (velocityY > -350f && currentP < 0.55f)
-        scope.launch {
-            if (shouldDismiss) {
-                val remainRatio = currentP.coerceIn(0.15f, 1f)
-                val duration = (HEADER_KEYBOARD_COLLAPSE_MS * remainRatio)
-                    .toInt()
-                    .coerceIn(110, HEADER_KEYBOARD_COLLAPSE_MS)
-                keyboardAnimProgress.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(
-                        durationMillis = duration,
-                        easing = FastOutSlowInEasing
-                    )
+    val currentP = keyboardAnimProgress.value
+    val shouldDismiss = velocityY > 900f || (velocityY > -350f && currentP < 0.55f)
+    scope.launch {
+        if (shouldDismiss) {
+            keyboardAnimProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = 0.92f,
+                    stiffness = 480f,
+                    visibilityThreshold = 0.001f
                 )
-                onKeyboardDragStateChange(false)
-                onKeyboardDismiss()
-            } else {
-                keyboardAnimProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
+            )
+            onKeyboardDragStateChange(false)
+            onKeyboardDismiss()
+        } else {
+            keyboardAnimProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.86f,
+                    stiffness = 420f,
+                    visibilityThreshold = 0.001f
                 )
-                onKeyboardDragStateChange(false)
-            }
+            )
+            onKeyboardDragStateChange(false)
         }
     }
+}
 
     Box(
         modifier = Modifier
@@ -4378,8 +4387,10 @@ private fun AnimatedFabLayer(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val currentP = progressProvider()
-    val alpha = (1f - currentP * 2.5f).coerceIn(0f, 1f)
-    val scale = 1f - (0.5f * currentP)
+
+    // 展開初期更快淡出，避免同面板重影；同時輕微縮細模擬「被拉開」
+    val fadeAlpha = (1f - currentP * 3.8f).coerceIn(0f, 1f)
+    val expandScale = (1f - 0.55f * currentP).coerceIn(0.35f, 1f)
 
     // Google 系統語音彈窗
     var statusHint by remember { mutableStateOf("") }
@@ -4464,15 +4475,18 @@ private fun AnimatedFabLayer(
         }
     }
 
-    if (alpha <= 0.01f && !voiceBubbleVisible) return
+    // 完全展開後唔再畫 FAB（語音氣泡除外）
+    if (fadeAlpha <= 0.01f && !voiceBubbleVisible) return
 
     Row(
         modifier = modifier
             .padding(bottom = bottomPadding, end = 20.dp)
             .graphicsLayer {
-                this.alpha = alpha
-                scaleX = scale
-                scaleY = scale
+                alpha = fadeAlpha
+                scaleX = expandScale
+                scaleY = expandScale
+                // 輕微向上「被吸走」，配合面板由 FAB 位置展開
+                translationY = currentP * 12.dp.toPx()
                 transformOrigin = TransformOrigin(1f, 1f)
             },
         verticalAlignment = Alignment.CenterVertically,
@@ -4519,13 +4533,18 @@ private fun AnimatedFabLayer(
         )
         LaunchedEffect(fabPressed) {
             if (fabPressed) {
-                try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
+                try {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                } catch (_: Exception) {
+                }
             }
         }
+
         Box(
             modifier = Modifier
                 .size(56.dp)
                 .graphicsLayer {
+                    // 按壓縮放 × 展開縮放（外層已有 expandScale，呢度只留按壓）
                     scaleX = fabPressScale
                     scaleY = fabPressScale
                 }
@@ -4551,7 +4570,10 @@ private fun AnimatedFabLayer(
                     tint = Color(0xFFFDFDFD),
                     modifier = Modifier
                         .size(24.dp)
-                        .graphicsLayer { rotationZ = currentP * 90f }
+                        .graphicsLayer {
+                            // 展開過程中 icon 輕微旋轉，增加流體感
+                            rotationZ = currentP * 90f
+                        }
                 )
             }
         }
@@ -4576,15 +4598,28 @@ private fun AnimatedKeyboardLayer(
     modifier: Modifier = Modifier
 ) {
     val currentP = progressProvider()
-    val isActive = currentP > 0f || showKeyboard
-
+    val isActive = currentP > 0.001f || showKeyboard
     if (!isActive) return
 
-    // ★ 已完全移除 maxPanelHeight 嘅強制高度限制
-    // 咁樣當系統鍵盤推上嚟時，自訂鍵盤會保持完整高度並自然遮蓋上方嘅 Top Stat，
-    // 跌落嚟嘅時候亦會完整平滑過渡，唔會再出現被裁切嘅情況。
-
+    val density = LocalDensity.current
     val baseBottom = if (imeOpen) 8.dp else 20.dp
+
+    // ===== 進度衍生曲線（關閉時自動反向）=====
+    val p = currentP.coerceIn(0f, 1.15f)          // 允許輕微 overshoot
+    val pClamped = p.coerceIn(0f, 1f)
+
+    // 傾斜：中段峰值 ≈ 4.2°，頭尾歸零（sin 對稱，反向完美）
+    val tiltDeg = kotlin.math.sin(pClamped * Math.PI.toFloat()) * 4.2f
+
+    // 圓角：FAB 近似圓形 → 面板 34.dp
+    val cornerDp = androidx.compose.ui.util.lerp(28f, 34f, FastOutSlowInEasing.transform(pClamped))
+
+    // 模糊：中段最明顯，到位後歸零
+    val blurRadius = (kotlin.math.sin(pClamped * Math.PI.toFloat()) * 5.5f).coerceAtLeast(0f)
+
+    // 內容透明度：稍後於幾何出現，避免同 FAB 重影
+    val contentAlpha = ((pClamped - 0.08f) / 0.35f).coerceIn(0f, 1f)
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -4594,35 +4629,67 @@ private fun AnimatedKeyboardLayer(
                 start = 16.dp
             )
             .graphicsLayer {
-                alpha = currentP
+                // 起點對準右下角 FAB（約 56.dp）
                 val w = size.width
                 val h = size.height
                 if (w > 0f && h > 0f) {
-                    val ox = (1f - (32.dp.toPx() / w)).coerceIn(0.02f, 0.98f)
-                    val oy = (1f - (100.dp.toPx() / h)).coerceIn(0.02f, 0.98f)
+                    val ox = (1f - (28.dp.toPx() / w)).coerceIn(0.02f, 0.98f)
+                    val oy = (1f - (28.dp.toPx() / h)).coerceIn(0.02f, 0.98f)
                     transformOrigin = TransformOrigin(ox, oy)
                 } else {
-                    transformOrigin = TransformOrigin(1f, 1f)
+                    transformOrigin = TransformOrigin(0.92f, 0.95f)
                 }
-                val s = 0.13f + 0.87f * currentP
+
+                // 縮放：由 FAB 尺寸起步，允許輕微 overshoot 後回落
+                val baseScale = 0.12f + 0.88f * FastOutSlowInEasing.transform(pClamped)
+                val overshoot = if (p > 1f) 1f + (p - 1f) * 0.55f else 1f
+                val s = baseScale * overshoot
                 scaleX = s
                 scaleY = s
+
+                // 柔和 3D 透視
+                rotationX = tiltDeg
+                cameraDistance = 16f * density.density
+
+                // 透明度快速升起
+                alpha = (pClamped * 2.2f).coerceIn(0f, 1f)
+
+                // 陰影跟住傾斜微升
+                shadowElevation = (4f + kotlin.math.abs(tiltDeg) * 1.1f).dp.toPx()
+                shape = RoundedCornerShape(cornerDp.dp)
+                clip = true
             }
     ) {
-        LedgerKeyboardPanel(
-            state = keyboardState,
-            onStateChange = onKeyboardStateChange,
-            onDismiss = onKeyboardDismiss,
-            onConfirm = onKeyboardConfirm,
-            onNext = onKeyboardNext,
-            allNoteNames = allNoteNames,
-            noteCategoryMap = noteCategoryMap,
-            noteIconMap = noteIconMap,
-            nameFlashTrigger = nameFlashTrigger,
-            showKeyboard = showKeyboard,
-            imeOpen = imeOpen,
-            modifier = Modifier.fillMaxWidth()
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = contentAlpha }
+                .then(
+                    if (blurRadius > 0.4f) {
+                        Modifier.blur(
+                            radius = blurRadius.dp,
+                            edgeTreatment = BlurredEdgeTreatment.Unbounded
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
+            LedgerKeyboardPanel(
+                state = keyboardState,
+                onStateChange = onKeyboardStateChange,
+                onDismiss = onKeyboardDismiss,
+                onConfirm = onKeyboardConfirm,
+                onNext = onKeyboardNext,
+                allNoteNames = allNoteNames,
+                noteCategoryMap = noteCategoryMap,
+                noteIconMap = noteIconMap,
+                nameFlashTrigger = nameFlashTrigger,
+                showKeyboard = showKeyboard,
+                imeOpen = imeOpen,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }
 
