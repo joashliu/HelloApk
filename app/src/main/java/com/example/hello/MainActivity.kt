@@ -4674,10 +4674,12 @@ private fun AnimatedFabLayer(
                                     rotationZ = currentP * 90f
                                 }
                         )
-                    }
-                }
-            }
-        }
+                    } // 1. 閂 Icon 外層 Box
+                }     // 2. 閂 Crossfade
+            }         // 3. 閂 3D 按鈕頂面 Box
+        }             // 4. 閂外層 64.dp Box
+    }                 // 5. 閂 Row
+}                     // 6. 閂 AnimatedFabLayer  <-- 應該漏咗呢層或上一層
 
 @Composable
 private fun AnimatedKeyboardLayer(
