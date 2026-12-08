@@ -1305,14 +1305,51 @@ fun capitalizeNoteFirstLetter(name: String): String {
 
 // ---------- 主入口 ----------
 
+// 暫存最近一次語音識別係咪日元
+@Volatile
+internal var lastVoiceParsedIsJpy = false
+
+private val JPY_UNIT_REGEX by lazy {
+    Regex("(?i)(?:日元|日圓|日幣|yen|jpy|¥|￥)")
+}
+
 fun parseVoiceLedgerInput(raw: String): Pair<String, Double?> {
     val original = raw.trim()
-    if (original.isEmpty()) return "" to null
+    if (original.isEmpty()) {
+        lastVoiceParsedIsJpy = false
+        return "" to null
+    }
 
-    val normalized = normalizeNumericSeparators(original)
+    // 1. 偵測並抽走「日元 / yen / JPY / ¥」字眼
+    val isJpy = JPY_UNIT_REGEX.containsMatchIn(original)
+    lastVoiceParsedIsJpy = isJpy
+    val withoutJpy = if (isJpy) {
+        JPY_UNIT_REGEX.replace(original, " ").replace(Regex("\\s+"), " ").trim()
+    } else {
+        original
+    }
+
+    val normalized = normalizeNumericSeparators(withoutJpy)
     if (normalized.isEmpty()) return "" to null
 
-    // 1) 金额在前（需明确信号，且剩余部分不能是纯数字以免把 1.37 拆成 1.3 + 7）
+    // 2) 純金額（例如「日元 30」、「日元 30蚊」、「30蚊日元」、「30 yen」、「日元 12.5」）
+    Regex("^($INT_PART)\\s*$DOT_CHARS\\s*($FRAC_PART)\\s*$CURRENCY_OPT\$")
+        .find(normalized)?.let { m ->
+            val amt = parseAmount(m.groupValues[1], m.groupValues[2])
+            if (amt != null && amt > 0) return "" to amt
+        }
+    Regex("^($INT_PART)\\s*$HALF_UNIT_OPT\\s*半\\s*$CURRENCY_OPT\$")
+        .find(normalized)?.let { m ->
+            val amt = parseAmount(m.groupValues[1], "半")
+            if (amt != null && amt > 0) return "" to amt
+        }
+    Regex("^($INT_PART)\\s*[個个]?$CURRENCY_OPT\$")
+        .find(normalized)?.let { m ->
+            val amt = parseAmount(m.groupValues[1], null)
+            if (amt != null && amt > 0 && normalized != "衫") return "" to amt
+        }
+
+    // 3) 金额在前（例如「日元 30蚊 拉麵」、「30 yen 咖啡」）
     LEADING_DECIMAL.find(normalized)?.let { m ->
         val amt = parseAmount(m.groupValues[1], m.groupValues[2])
         val rest = capitalizeNoteFirstLetter(m.groupValues[3])
@@ -1332,7 +1369,7 @@ fun parseVoiceLedgerInput(raw: String): Pair<String, Double?> {
             return rest to amt
     }
 
-    // 2) 金额在后（【项目名称 + 金额】，完整提取 1.37 / 2.75 / 6个半 等）
+    // 4) 金额在后（例如「拉麵 1200 yen」、「一蘭 980蚊 日元」）
     TRAILING_DECIMAL.find(normalized)?.let { m ->
         val amt = parseAmount(m.groupValues[2], m.groupValues[3])
         if (amt != null && amt > 0)
@@ -3362,7 +3399,7 @@ fun MainApp(
             )
         }
 
-            KeyboardAndFabLayer(
+        KeyboardAndFabLayer(
             showKeyboard = showKeyboard,
             progressProvider = keyboardProgressProvider,
             currentPage = currentPage,
@@ -3393,7 +3430,10 @@ fun MainApp(
             },
             onVoiceResult = { note, amount ->
                 if (filter.modeOn) exitFilterMode()
+                val isJpy = lastVoiceParsedIsJpy
+                lastVoiceParsedIsJpy = false
                 val cat = when {
+                    isJpy -> "旅遊"
                     note.isNotBlank() -> ui.noteCategoryMap[note]
                     else -> null
                 }
@@ -3401,7 +3441,8 @@ fun MainApp(
                     openKeyboardForNew(
                         note = note,
                         amount = amount,
-                        forceCategory = cat
+                        forceCategory = cat,
+                        forceCurrency = if (isJpy) "JPY" else null
                     )
                 }
                 quickInputScrollToFirstTrigger++
