@@ -8013,7 +8013,7 @@ fun CalendarContent(
                                 ) {
                                     AnimatedInfoChip(
                                         label = "總計",
-                                        valueText = "$${formatAmountNoDecimal(totalNet)}",
+                                        valueText = "$${formatAmountNoDecimal(abs(totalNet))}",
                                         modifier = Modifier.weight(1f),
                                         valueFontSize = 16.sp,
                                         valueColor = if (totalNet >= 0) COLOR_INCOME else COLOR_EXPENSE
@@ -8158,7 +8158,7 @@ fun CalendarContent(
                         ) {
                             AnimatedInfoChip(
                                 label = "總計",
-                                valueText = "$${formatAmountNoDecimal(totalNet)}",
+                                valueText = "$${formatAmountNoDecimal(abs(totalNet))}",
                                 modifier = Modifier.weight(1f),
                                 valueFontSize = 16.sp,
                                 valueColor = if (totalNet >= 0) COLOR_INCOME else COLOR_EXPENSE
