@@ -7339,8 +7339,7 @@ fun CategoryTotalHint(hint: AfterSaveHint, visible: Boolean) {
     val digitScales = remember(hint.recordId, digitCount) {
         List(digitCount) { Animatable(1f) }
     }
-    val maxScale = 3.2f
-    val extraStrokePx = with(LocalDensity.current) { 1.85.dp.toPx() }
+    val maxScale = 3.6f
 
     LaunchedEffect(hint.recordId, visible) {
         if (!visible || digitScales.isEmpty()) return@LaunchedEffect
@@ -7387,7 +7386,6 @@ fun CategoryTotalHint(hint: AfterSaveHint, visible: Boolean) {
                 if (ch.isDigit()) {
                     val idx = currentDigitIdx++
                     val scale = digitScales[idx].value
-                    val enlargeProgress = ((scale - 1f) / (maxScale - 1f)).coerceIn(0f, 1f)
                     val isEnlarged = scale > 1.05f
                     Box(
                         contentAlignment = Alignment.Center,
@@ -7401,32 +7399,11 @@ fun CategoryTotalHint(hint: AfterSaveHint, visible: Boolean) {
                             maxLines = 1,
                             softWrap = false
                         )
-                        if (enlargeProgress > 0.02f) {
-                            Text(
-                                text = ch.toString(),
-                                color = fgColor,
-                                style = TextStyle(
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Black,
-                                    drawStyle = Stroke(
-                                        width = extraStrokePx * enlargeProgress,
-                                        join = androidx.compose.ui.graphics.StrokeJoin.Round
-                                    )
-                                ),
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.graphicsLayer {
-                                    scaleX = scale
-                                    scaleY = scale
-                                    transformOrigin = TransformOrigin(0.5f, 0.55f)
-                                }
-                            )
-                        }
                         Text(
                             text = ch.toString(),
                             fontSize = 12.sp,
                             color = fgColor,
-                            fontWeight = if (isEnlarged) FontWeight.Black else FontWeight.Medium,
+                            fontWeight = if (isEnlarged) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1,
                             softWrap = false,
                             modifier = Modifier.graphicsLayer {
