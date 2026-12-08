@@ -2162,6 +2162,392 @@ private fun getCachedBlurEffect(radiusPx: Int): androidx.compose.ui.graphics.Ren
     }
 }
 
+// =========================================================
+//  ★ MainApp
+// =========================================================
+@Immutable
+private data class RepaymentReminderInfo(
+    val note: String,
+    val dueMonth: Int,
+    val dueDay: Int,
+    val amount: Double = 0.0,
+    val daysRemaining: Int = 0,
+    val allPending: List<RepaymentReminderInfo> = emptyList()
+)
+
+private fun formatRepayStatusText(daysRemaining: Int): String = when {
+    daysRemaining < 0 -> "已逾期"
+    daysRemaining == 0 -> "今日到期"
+    else -> "剩 ${daysRemaining} 日"
+}
+
+private fun formatRepayBannerCopy(item: RepaymentReminderInfo): String =
+    "${item.note}｜${item.dueMonth}月${item.dueDay}日｜${formatRepayStatusText(item.daysRemaining)}"
+
+private fun repayBannerColors(daysRemaining: Int): Pair<Color, Color> = when {
+    daysRemaining < 0 -> Color(0xFFFEE2E2) to COLOR_EXPENSE          // 逾期：淺紅底 + 紅字
+    daysRemaining <= 3 -> Color(0xFFFFF3E0) to Color(0xFFEA580C)     // 1–3日 / 今日到期：淺橙底 + 橙字
+    else -> Color(0xFFF3F4F6) to Color(0xFF374151)                   // 4日或以上：淺灰底 + 深灰字
+}
+
+private fun computeRepaymentReminder(records: List<Record>): RepaymentReminderInfo? {
+    val nowMeta = getTimestampMeta(System.currentTimeMillis())
+    val curMonthKey = nowMeta.monthKey
+    val prevMonthKey = shiftMonthKey(curMonthKey, -1)
+    val nextMonthKey = shiftMonthKey(curMonthKey, 1)
+    val nextMonth = if (nowMeta.month == 12) 1 else nowMeta.month + 1
+    val maxDayThisMonth = Calendar.getInstance().getActualMaximum(Calendar.DAY_OF_MONTH)
+
+    val prevRepayments = records.filter {
+        it.category == "還錢" && getTimestampMeta(it.timestamp).monthKey == prevMonthKey
+    }
+    val curRepayments = records.filter {
+        it.category == "還錢" && getTimestampMeta(it.timestamp).monthKey == curMonthKey
+    }
+    val nextRepayments = records.filter {
+        it.category == "還錢" && getTimestampMeta(it.timestamp).monthKey == nextMonthKey
+    }
+
+    val curRepaidCards = curRepayments
+        .map { it.note.trim().ifBlank { "還錢" } }
+        .toSet()
+    val nextRepaidCards = nextRepayments
+        .map { it.note.trim().ifBlank { "還錢" } }
+        .toSet()
+
+    val pending = mutableListOf<RepaymentReminderInfo>()
+    val addedCards = mutableSetOf<String>()
+
+    // 1. 本月待還（根據上月還款日，提早 5 日開始提示，今個月有還款記錄即隱藏）
+    prevRepayments
+        .groupBy { it.note.trim().ifBlank { "還錢" } }
+        .forEach { (cardName, group) ->
+            if (cardName in curRepaidCards) return@forEach
+            val effectiveDueDay = group
+                .minOf { getTimestampMeta(it.timestamp).dayOfMonth }
+                .coerceAtMost(maxDayThisMonth)
+            val daysRemaining = effectiveDueDay - nowMeta.dayOfMonth
+            if (daysRemaining <= 5) {
+                pending.add(
+                    RepaymentReminderInfo(
+                        note = cardName,
+                        dueMonth = nowMeta.month,
+                        dueDay = effectiveDueDay,
+                        amount = 0.0,
+                        daysRemaining = daysRemaining
+                    )
+                )
+                addedCards.add(cardName)
+            }
+        }
+
+    // 2. 跨月待還（還款日喺月初 1–5 號，月底距離下月到期 <= 5 日）
+    curRepayments
+        .groupBy { it.note.trim().ifBlank { "還錢" } }
+        .forEach { (cardName, group) ->
+            if (cardName in addedCards || cardName in nextRepaidCards) return@forEach
+            val dueDay = group.minOf { getTimestampMeta(it.timestamp).dayOfMonth }
+            val daysUntilNextDue = (maxDayThisMonth - nowMeta.dayOfMonth) + dueDay
+            if (daysUntilNextDue in 1..5) {
+                pending.add(
+                    RepaymentReminderInfo(
+                        note = cardName,
+                        dueMonth = nextMonth,
+                        dueDay = dueDay,
+                        amount = 0.0,
+                        daysRemaining = daysUntilNextDue
+                    )
+                )
+            }
+        }
+
+    if (pending.isEmpty()) return null
+
+    // 最接近到期（已逾期 → 今日到期 → 剩最少日數）排最前
+    val sorted = pending.sortedWith(
+        compareBy<RepaymentReminderInfo> { it.daysRemaining }.thenBy { it.dueDay }
+    )
+    return sorted.first().copy(allPending = sorted)
+}
+
+@Composable
+private fun RepayBannerContentText(
+    bannerCopy: String,
+    accentColorState: androidx.compose.runtime.State<Color>,
+    pulseState: androidx.compose.runtime.State<Float>
+) {
+    val contentColor = androidx.compose.ui.graphics.lerp(
+        Color(0xFFFDFDFD),
+        accentColorState.value,
+        pulseState.value.coerceIn(0f, 1f)
+    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            imageVector = Icons.Default.NotificationsActive,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        AnimatedContent(
+            targetState = bannerCopy,
+            transitionSpec = {
+                fadeIn(tween(220, easing = FastOutSlowInEasing)) togetherWith
+                    fadeOut(tween(160, easing = FastOutSlowInEasing))
+            },
+            label = "repayBannerCopy",
+            modifier = Modifier.weight(1f)
+        ) { copy ->
+            Text(
+                text = copy,
+                color = contentColor,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun RepayBannerCloseButton(
+    accentColorState: androidx.compose.runtime.State<Color>,
+    pulseState: androidx.compose.runtime.State<Float>,
+    onDismiss: () -> Unit
+) {
+    val contentColor = androidx.compose.ui.graphics.lerp(
+        Color(0xFFFDFDFD),
+        accentColorState.value,
+        pulseState.value.coerceIn(0f, 1f)
+    )
+    IconButton(
+        onClick = onDismiss,
+        modifier = Modifier.size(30.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.Close,
+            contentDescription = "隱藏提示",
+            tint = contentColor,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun RepaymentReminderBanner(
+    info: RepaymentReminderInfo?,
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    onTapToPay: (RepaymentReminderInfo) -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val latestOnTapToPay by rememberUpdatedState(onTapToPay)
+    val view = androidx.compose.ui.platform.LocalView.current
+    var showAllDialog by remember { mutableStateOf(false) }
+
+    val isBannerActive = visible && info != null
+    var lastInfo by remember { mutableStateOf(info) }
+    LaunchedEffect(info) {
+        if (info != null) {
+            lastInfo = info
+        } else {
+            showAllDialog = false
+        }
+    }
+
+    val displayItem = info ?: lastInfo
+    val targetAccent = displayItem?.let { repayBannerColors(it.daysRemaining).second } ?: COLOR_EXPENSE
+    val accentColorState = animateColorAsState(
+        targetValue = targetAccent,
+        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        label = "repayAccent"
+    )
+
+    val pulseState: androidx.compose.runtime.State<Float> = if (isBannerActive) {
+        val infiniteTransition = rememberInfiniteTransition(label = "repayBannerPulse")
+        infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "repayPulse"
+        )
+    } else {
+        remember { mutableFloatStateOf(1f) }
+    }
+
+    val activeWeightState = animateFloatAsState(
+        targetValue = if (isBannerActive) 1f else 0f,
+        animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
+        label = "repayStatusBarWeight"
+    )
+
+    val lastBgRef = remember { mutableListOf(SURFACE_BG) }
+
+    val useWhiteStatusBarIcons by remember(isBannerActive, pulseState) {
+        derivedStateOf { isBannerActive && pulseState.value < 0.45f }
+    }
+    LaunchedEffect(useWhiteStatusBarIcons, view) {
+        if (!view.isAttachedToWindow) return@LaunchedEffect
+        runCatching {
+            val window = generateSequence(view.context) {
+                (it as? android.content.ContextWrapper)?.baseContext
+            }.filterIsInstance<android.app.Activity>().firstOrNull()?.window
+            if (window != null) {
+                androidx.core.view.WindowCompat
+                    .getInsetsController(window, view)
+                    .isAppearanceLightStatusBars = !useWhiteStatusBarIcons
+            }
+        }
+    }
+    DisposableEffect(view) {
+        onDispose {
+            runCatching {
+                val window = generateSequence(view.context) {
+                    (it as? android.content.ContextWrapper)?.baseContext
+                }.filterIsInstance<android.app.Activity>().firstOrNull()?.window
+                if (window != null) {
+                    androidx.core.view.WindowCompat
+                        .getInsetsController(window, view)
+                        .isAppearanceLightStatusBars = true
+                }
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .drawBehind {
+                val w = activeWeightState.value.coerceIn(0f, 1f)
+                val bg = if (isBannerActive) {
+                    val live = androidx.compose.ui.graphics.lerp(
+                        accentColorState.value,
+                        Color(0xFFFDFDFD),
+                        pulseState.value.coerceIn(0f, 1f)
+                    )
+                    lastBgRef[0] = live
+                    androidx.compose.ui.graphics.lerp(SURFACE_BG, live, w)
+                } else {
+                    androidx.compose.ui.graphics.lerp(SURFACE_BG, lastBgRef[0], w)
+                }
+                drawRect(color = bg)
+            }
+            .statusBarsPadding()
+    ) {
+        AnimatedVisibility(
+            visible = isBannerActive,
+            enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(tween(250)),
+            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(tween(200))
+        ) {
+            val item = displayItem ?: return@AnimatedVisibility
+            val latestItem by rememberUpdatedState(item)
+            val bannerCopy = formatRepayBannerCopy(item)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onTap = { latestOnTapToPay(latestItem) },
+                                onLongPress = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    showAllDialog = true
+                                }
+                            )
+                        }
+                        .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
+                ) {
+                    RepayBannerContentText(
+                        bannerCopy = bannerCopy,
+                        accentColorState = accentColorState,
+                        pulseState = pulseState
+                    )
+                }
+                RepayBannerCloseButton(
+                    accentColorState = accentColorState,
+                    pulseState = pulseState,
+                    onDismiss = onDismiss
+                )
+            }
+        }
+    }
+
+    if (showAllDialog && info != null) {
+        val allItems = info.allPending.ifEmpty { listOf(info) }
+        AlertDialog(
+            onDismissRequest = { showAllDialog = false },
+            title = {
+                Text(
+                    "全部待還清單（${allItems.size}）",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    allItems.forEach { entry ->
+                        val (rowBg, rowFg) = repayBannerColors(entry.daysRemaining)
+                        Surface(
+                            onClick = {
+                                showAllDialog = false
+                                latestOnTapToPay(entry)
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            color = rowBg,
+                            border = BorderStroke(0.5.dp, rowFg.copy(alpha = 0.22f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = rowFg,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = formatRepayBannerCopy(entry),
+                                    color = rowFg,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAllDialog = false }) {
+                    Text("關閉", fontWeight = FontWeight.Bold)
+                }
+            },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = SURFACE_CARD
+        )
+    }
+}
+
 @Composable
 fun MainApp(
     keyboardLaunchToken: Int = 0,
