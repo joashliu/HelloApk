@@ -1,5 +1,6 @@
 package com.example.hello
 
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.util.lerp
@@ -4493,20 +4494,15 @@ private fun AnimatedFabLayer(
             }
         }
 
-        // ★ 按壓回饋：撳落去 → FAB 縮細 + 變深色 + 陰影收成「笠落去」；
-        //    icon 由加號 Crossfade 變做語音 mic，鬆手即變返加號。
+        // ★ 3D 側斜立體按壓回饋：單一 progress 同步驅動傾斜、厚度下沉、光影同陰影
         val fabInteractionSource = remember { MutableInteractionSource() }
         val fabPressed by fabInteractionSource.collectIsPressedAsState()
-        val fabPressScale by animateFloatAsState(
-            targetValue = if (fabPressed) 0.85f else 1f,
-            animationSpec = spring(dampingRatio = 0.42f, stiffness = 560f),
-            label = "fabPressScale"
+        val pressProgress by animateFloatAsState(
+            targetValue = if (fabPressed) 1f else 0f,
+            animationSpec = spring(dampingRatio = 0.48f, stiffness = 540f),
+            label = "fabPress3D"
         )
-        val fabPressElevation by animateDpAsState(
-            targetValue = if (fabPressed) 1.dp else 4.dp,
-            animationSpec = spring(dampingRatio = 0.7f, stiffness = 520f),
-            label = "fabPressElevation"
-        )
+
         LaunchedEffect(fabPressed) {
             if (fabPressed) {
                 try {
@@ -4516,17 +4512,23 @@ private fun AnimatedFabLayer(
             }
         }
 
+        // 衍生立體光影色（沿用你原有嘅 BRAND_PRIMARY / BRAND_PRIMARY_DARK）
+        val surfaceHighlight = remember { lerp(BRAND_PRIMARY, Color.White, 0.30f) }
+        val surfaceShadow = remember { lerp(BRAND_PRIMARY_DARK, Color.Black, 0.25f) }
+        val rimWallTop = remember { lerp(BRAND_PRIMARY_DARK, Color.Black, 0.20f) }
+        val rimWallBottom = remember { lerp(BRAND_PRIMARY_DARK, Color.Black, 0.55f) }
+
+        // 3D 側斜參數（想再斜啲可以直接調大呢幾個數）
+        val tiltX = 16f + 12f * pressProgress     // 垂直仰角：靜止 16° → 按壓 28°
+        val tiltY = -15f - 8f * pressProgress     // 水平側斜：向左上方微傾，貼合右下角位置
+        val pressScale = 1f - 0.08f * pressProgress
+        val rimOffsetX = 3.dp                     // 側面厚度水平偏移
+        val rimOffsetY = 6.dp                     // 側面厚度垂直偏移
+
+        // 外層保持固定點擊範圍，避免按鈕傾斜移動時出現觸控抖動
         Box(
             modifier = Modifier
-                .size(56.dp)
-                .graphicsLayer {
-                    // 按壓縮放 × 展開縮放（外層已有 expandScale，呢度只留按壓）
-                    scaleX = fabPressScale
-                    scaleY = fabPressScale
-                }
-                .shadow(fabPressElevation, CircleShape)
-                .clip(CircleShape)
-                .background(if (fabPressed) BRAND_PRIMARY_DARK else BRAND_PRIMARY)
+                .size(64.dp)
                 .combinedClickable(
                     interactionSource = fabInteractionSource,
                     indication = null,
@@ -4535,26 +4537,147 @@ private fun AnimatedFabLayer(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            androidx.compose.animation.Crossfade(
-                targetState = fabPressed,
-                animationSpec = tween(110),
-                label = "fabIcon"
-            ) { pressed ->
-                Icon(
-                    if (pressed) Icons.Default.Mic else Icons.Default.Add,
-                    contentDescription = if (pressed) "語音記帳（放開手指取消）" else "新增（長按語音）",
-                    tint = Color(0xFFFDFDFD),
+            // 1. 斜向貼地柔光投影（按壓時收細貼地）
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .graphicsLayer {
+                        val p = pressProgress
+                        translationX = (6.dp.toPx() * (1f - 0.65f * p))
+                        translationY = (11.dp.toPx() * (1f - 0.65f * p))
+                        scaleX = 1.08f - 0.14f * p
+                        scaleY = 0.88f - 0.10f * p
+                        alpha = 0.42f - 0.18f * p
+                    }
+                    .background(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.65f),
+                                Color.Black.copy(alpha = 0.20f),
+                                Color.Transparent
+                            )
+                        ),
+                        shape = CircleShape
+                    )
+            )
+
+            // 2. 3D 實體側面底座（Extruded Cylinder Wall）
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .graphicsLayer {
+                        cameraDistance = 9f * density
+                        rotationX = tiltX
+                        rotationY = tiltY
+                        scaleX = pressScale
+                        scaleY = pressScale
+                        translationX = rimOffsetX.toPx()
+                        translationY = rimOffsetY.toPx()
+                    }
+                    .clip(CircleShape)
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(rimWallTop, rimWallBottom),
+                            start = Offset.Zero,
+                            end = Offset.Infinite
+                        )
+                    )
+            )
+
+            // 3. 3D 按鈕頂面（按壓時向右下壓入底座）
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .graphicsLayer {
+                        cameraDistance = 9f * density
+                        rotationX = tiltX
+                        rotationY = tiltY
+                        scaleX = pressScale
+                        scaleY = pressScale
+                        // 靜止浮起，撳落去時貼近底座（保留約 15% 厚度邊）
+                        translationX = rimOffsetX.toPx() * 0.82f * pressProgress
+                        translationY = rimOffsetY.toPx() * 0.82f * pressProgress
+                    }
+                    .clip(CircleShape)
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                lerp(surfaceHighlight, BRAND_PRIMARY, pressProgress * 0.6f),
+                                lerp(BRAND_PRIMARY, BRAND_PRIMARY_DARK, pressProgress),
+                                surfaceShadow
+                            ),
+                            start = Offset.Zero,
+                            end = Offset.Infinite
+                        )
+                    )
+                    // 倒角高光描邊：左上亮邊 → 右下暗邊
+                    .border(
+                        width = 1.5.dp,
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.62f - 0.32f * pressProgress),
+                                Color.White.copy(alpha = 0.10f),
+                                Color.Black.copy(alpha = 0.30f)
+                            ),
+                            start = Offset.Zero,
+                            end = Offset.Infinite
+                        ),
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                // 左上角柔和球面反光，強化立體質感
+                Box(
                     modifier = Modifier
-                        .size(24.dp)
-                        .graphicsLayer {
-                            // 展開過程中 icon 輕微旋轉，增加流體感
-                            rotationZ = currentP * 90f
-                        }
+                        .matchParentSize()
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.28f - 0.14f * pressProgress),
+                                    Color.Transparent
+                                ),
+                                center = Offset(18f, 14f),
+                                radius = 65f
+                            )
+                        )
                 )
+
+                // 4. Icon + 輕微浮雕陰影（增加層次視差）
+                androidx.compose.animation.Crossfade(
+                    targetState = fabPressed,
+                    animationSpec = tween(110),
+                    label = "fabIcon"
+                ) { pressed ->
+                    val iconVector = if (pressed) Icons.Default.Mic else Icons.Default.Add
+                    Box(contentAlignment = Alignment.Center) {
+                        // Icon 投影
+                        Icon(
+                            imageVector = iconVector,
+                            contentDescription = null,
+                            tint = Color.Black.copy(alpha = 0.32f),
+                            modifier = Modifier
+                                .size(24.dp)
+                                .graphicsLayer {
+                                    translationX = 1.2.dp.toPx()
+                                    translationY = 2.dp.toPx()
+                                    rotationZ = currentP * 90f
+                                }
+                        )
+                        // 主 Icon
+                        Icon(
+                            imageVector = iconVector,
+                            contentDescription = if (pressed) "語音記帳（放開手指取消）" else "新增（長按語音）",
+                            tint = Color(0xFFFDFDFD),
+                            modifier = Modifier
+                                .size(24.dp)
+                                .graphicsLayer {
+                                    rotationZ = currentP * 90f
+                                }
+                        )
+                    }
+                }
             }
         }
-    }
-}
 
 @Composable
 private fun AnimatedKeyboardLayer(
