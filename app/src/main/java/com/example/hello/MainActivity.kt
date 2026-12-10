@@ -2106,7 +2106,7 @@ fun LightweightEntryApp(
                     noteUsageCount = ui.noteUsageCount,
                     maxRowsPerPage = 3,
                     skipAppearAnimation = false,
-                    collapseProgress = 0f,
+                    collapseProgressProvider = { 0f },
                     onExpandClick = {},
                     onClick = { name ->
                         val amt = ui.recentAmountByNote[name]
@@ -5044,7 +5044,11 @@ fun LedgerContent(
         )
         onHeaderEnterConsumed()
     }
-    val headerP = if (headerEnterFromHidden && !headerHiddenArmed) 0f else headerExpandProgress.value
+    // ★ 效能：headerP 改 provider，layout/draw 階段先讀
+    val headerEnterState = rememberUpdatedState(headerEnterFromHidden && !headerHiddenArmed)
+    val headerPProvider = remember {
+        { if (headerEnterState.value) 0f else headerExpandProgress.value }
+    }
     var quickInputCollapseOffset by remember { mutableFloatStateOf(0f) }
     var isAutoAnimating by remember { mutableStateOf(false) }
 
@@ -5239,13 +5243,28 @@ fun LedgerContent(
         }
     }
 
-    val collapseProgress = if (maxCollapsePx > 0f) (quickInputCollapseOffset / maxCollapsePx).coerceIn(0f, 1f) else 0f
-    val effectiveCollapseProgress = if (!filterMode && isModeSwitching) 0f else collapseProgress
+    // ★ 效能：收起進度改用 provider 傳遞，layout 階段先讀，唔再喺 composition 讀，
+    // 避免每次滾動 delta 都重組成個 LedgerContent（第一下滾動卡住嘅主因）
+    val maxCollapsePxState = rememberUpdatedState(maxCollapsePx)
+    val collapseProgressProvider = remember {
+        {
+            val max = maxCollapsePxState.value
+            if (max > 0f) (quickInputCollapseOffset / max).coerceIn(0f, 1f) else 0f
+        }
+    }
+    val effectiveCollapseProgressProvider = remember(filterMode, isModeSwitching) {
+        { if (!filterMode && isModeSwitching) 0f else collapseProgressProvider() }
+    }
     val effectiveFilterDeckExpanded = if (filterMode && isFilterModeJustChanged) true else isFilterDeckExpanded
-    val effectiveCompact = !isExitingFilter && !isModeSwitching && if (filterMode) {
-        hasManuallyScrolledInFilter && effectiveScrolledAway
-    } else {
-        collapseProgress > 0.05f || effectiveScrolledAway
+    // ★ 效能：compact 只係布林開關，用 derivedStateOf 令佢翻轉嗰一刻先重組
+    val effectiveCompact by remember(filterMode, isExitingFilter, isModeSwitching, hasManuallyScrolledInFilter, effectiveScrolledAway) {
+        derivedStateOf {
+            !isExitingFilter && !isModeSwitching && if (filterMode) {
+                hasManuallyScrolledInFilter && effectiveScrolledAway
+            } else {
+                collapseProgressProvider() > 0.05f || effectiveScrolledAway
+            }
+        }
     }
 
     val weeklyIntroProgress = remember { Animatable(1f) }
@@ -5497,7 +5516,7 @@ fun LedgerContent(
                     .fillMaxWidth()
                     .clipToBounds()
                     .graphicsLayer {
-                        val p = headerP.coerceIn(0f, 1f)
+                        val p = headerPProvider().coerceIn(0f, 1f)
                         alpha = if (p <= 0.001f) 0f else (0.35f + 0.65f * p)
                     }
                     .layout { measurable, constraints ->
@@ -5507,7 +5526,7 @@ fun LedgerContent(
                         )
                         val placeable = measurable.measure(loose)
                         val fullH = placeable.height
-                        val animatedH = (fullH * headerP.coerceIn(0f, 1f))
+                        val animatedH = (fullH * headerPProvider().coerceIn(0f, 1f))
                             .roundToInt()
                             .coerceIn(0, fullH)
                         layout(
@@ -6058,8 +6077,11 @@ fun LedgerContent(
                 }
 
                 // 收起快速輸入時同步收窄間距，令 TopStats 同下面日期貼近啲（展開時維持 8dp）
-                val sectionGap = androidx.compose.ui.unit.lerp(8.dp, 3.dp, effectiveCollapseProgress)
-                Spacer(Modifier.height(sectionGap))
+                // ★ 效能：高度喺 layout 階段先計，滾動時唔觸發重組
+                Spacer(Modifier.layout { _, constraints ->
+                    val h = androidx.compose.ui.unit.lerp(8.dp, 3.dp, effectiveCollapseProgressProvider()).roundToPx()
+                    layout(constraints.maxWidth.coerceAtLeast(0), h) {}
+                })
 
                 // [2] 內容區塊（快速輸入／篩選區）— 獨立雙卡串行上下交叉切換，同 7 日 Bar 同頻對沖高度
                 TopModeCardSwapContainer(
@@ -6075,7 +6097,7 @@ fun LedgerContent(
                                 noteUsageCount = noteUsageCount,
                                 maxRowsPerPage = 4,
                                 skipAppearAnimation = !isFirstShow || isModeSwitching,
-                                collapseProgress = effectiveCollapseProgress,
+                                collapseProgressProvider = effectiveCollapseProgressProvider,
                                 onExpandClick = {
                                     scope.launch {
                                         try {
@@ -6157,8 +6179,12 @@ fun LedgerContent(
                 )
             } // Column (header expand-from-top)
 
-            // 同 sectionGap 一齊隨收起進度收窄：8dp → 3dp
-            Spacer(Modifier.height(androidx.compose.ui.unit.lerp(8.dp, 3.dp, effectiveCollapseProgress) * headerP.coerceIn(0f, 1f)))
+            // 同 sectionGap 一齊隨收起進度收窄：8dp → 3dp（layout 階段計，唔觸發重組）
+            Spacer(Modifier.layout { _, constraints ->
+                val h = (androidx.compose.ui.unit.lerp(8.dp, 3.dp, effectiveCollapseProgressProvider()) *
+                    headerPProvider().coerceIn(0f, 1f)).roundToPx()
+                layout(constraints.maxWidth.coerceAtLeast(0), h) {}
+            })
 
             Box(
                 Modifier.weight(1f).fillMaxWidth().clipToBounds()
@@ -10825,7 +10851,7 @@ fun QuickInputSection(
     noteUsageCount: Map<String, Int> = emptyMap(),
     maxRowsPerPage: Int = 4,
     skipAppearAnimation: Boolean = false,
-    collapseProgress: Float = 0f,
+    collapseProgressProvider: () -> Float = { 0f },
     onExpandClick: () -> Unit = {},
     onClick: (String) -> Unit,
     hiddenQuickNotes: Set<String> = emptySet(),
@@ -11032,13 +11058,25 @@ fun QuickInputSection(
             )
 
             // 摺疊時高度收到 0，唔留「展開快速輸入」掣位；列表可一路滑到 Top Stats 後便
+            // ★ 效能：高度喺 layout 階段先計；內容永遠以完整高度量度一次（量度結果可快取），
+            // 收起時只改 layout 高度 + 裁切，Pager/Chips 唔使每幀重新排版
             val collapsedHeight = 0.dp
-            val finalHeight = androidx.compose.ui.unit.lerp(animatedHeight, collapsedHeight, collapseProgress)
 
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(finalHeight)
+                    .layout { measurable, constraints ->
+                        val fullH = animatedHeight.roundToPx().coerceAtLeast(0)
+                        val p = collapseProgressProvider().coerceIn(0f, 1f)
+                        val h = androidx.compose.ui.unit.lerp(animatedHeight, collapsedHeight, p)
+                            .roundToPx().coerceAtLeast(0)
+                        val placeable = measurable.measure(
+                            constraints.copy(minHeight = fullH, maxHeight = fullH)
+                        )
+                        layout(placeable.width, h) {
+                            placeable.placeRelative(0, 0)
+                        }
+                    }
                     .graphicsLayer {
                         // ★ 棒型圖式純高度壓縮（由上往下收），唔用蒙糊／淡出
                         transformOrigin = TransformOrigin(0.5f, 0f)
@@ -11069,10 +11107,8 @@ fun QuickInputSection(
                             .background(BRAND_PRIMARY_LIGHT),
                         contentAlignment = Alignment.Center
                     ) {
-                        val actionTextAlpha = (1f - collapseProgress * 2.5f).coerceIn(0f, 1f)
-                        // ★ 加大文字高度到 18.dp，確保字腳唔會被裁切
-                        val textHeightDp = 18.dp * actionTextAlpha
-                        val spacingDp = 2.dp * actionTextAlpha
+                        // ★ 效能：alpha/高度喺 layout+draw 階段先計，收起時唔觸發重組
+                        val actionTextAlphaProvider = { (1f - collapseProgressProvider() * 2.5f).coerceIn(0f, 1f) }
 
                         Row(
                             modifier = Modifier.fillMaxSize(),
@@ -11098,7 +11134,9 @@ fun QuickInputSection(
                                     tint = if (travelModeOn) Color(0xFF10B981) else BRAND_PRIMARY_DARK,
                                     modifier = Modifier.size(20.dp)
                                 )
-                                Spacer(Modifier.height(spacingDp))
+                                Spacer(Modifier.layout { _, constraints ->
+                                    layout(constraints.maxWidth.coerceAtLeast(0), (2.dp * actionTextAlphaProvider()).roundToPx()) {}
+                                })
                                 Text(
                                     "旅遊",
                                     fontSize = 11.sp,
@@ -11107,8 +11145,13 @@ fun QuickInputSection(
                                     // ★ 移除字體默認 Padding，防止內部裁切
                                     style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
                                     modifier = Modifier
-                                        .height(textHeightDp)
-                                        .graphicsLayer { alpha = actionTextAlpha }
+                                        .layout { measurable, constraints ->
+                                            // ★ 加大文字高度到 18.dp，確保字腳唔會被裁切
+                                            val h = (18.dp * actionTextAlphaProvider()).roundToPx()
+                                            val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+                                            layout(placeable.width, h) { placeable.placeRelative(0, 0) }
+                                        }
+                                        .graphicsLayer { alpha = actionTextAlphaProvider() }
                                 )
                             }
 
@@ -11130,7 +11173,9 @@ fun QuickInputSection(
                                 verticalArrangement = Arrangement.Center
                             ) {
                                 Icon(Icons.Default.Settings, "管理", tint = BRAND_PRIMARY_DARK, modifier = Modifier.size(20.dp))
-                                Spacer(Modifier.height(spacingDp))
+                                Spacer(Modifier.layout { _, constraints ->
+                                    layout(constraints.maxWidth.coerceAtLeast(0), (2.dp * actionTextAlphaProvider()).roundToPx()) {}
+                                })
                                 Text(
                                     "管理",
                                     fontSize = 11.sp,
@@ -11139,8 +11184,13 @@ fun QuickInputSection(
                                     // ★ 移除字體默認 Padding
                                     style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
                                     modifier = Modifier
-                                        .height(textHeightDp)
-                                        .graphicsLayer { alpha = actionTextAlpha }
+                                        .layout { measurable, constraints ->
+                                            // ★ 加大文字高度到 18.dp，確保字腳唔會被裁切
+                                            val h = (18.dp * actionTextAlphaProvider()).roundToPx()
+                                            val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+                                            layout(placeable.width, h) { placeable.placeRelative(0, 0) }
+                                        }
+                                        .graphicsLayer { alpha = actionTextAlphaProvider() }
                                 )
                             }
                         }
