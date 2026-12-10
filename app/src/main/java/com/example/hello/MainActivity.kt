@@ -6934,6 +6934,11 @@ private data class FilterMonthSlotInfo(
     val inYearOrder: Int
 )
 
+private data class DeckChipKey(val isMonth: Boolean, val value: String?)
+
+// ease-in-out：起步慢、中途加速、收尾減速（CSS ease-in-out 同款貝茲曲線）
+private val DeckEaseInOut = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
+
 @Composable
 fun FilterDeckArea(
     categories: List<String?>,
@@ -7034,17 +7039,96 @@ fun FilterDeckArea(
             if (hasStackedLayers) 2.dp else 0.dp
         val collapsedHeight = chipH + 8.dp
 
-        val containerHeightState = animateDpAsState(
-            targetValue = if (isExpanded) expandedHeight else collapsedHeight,
-            animationSpec = spring(dampingRatio = 0.8f, stiffness = 300f),
-            label = "deckContainerH"
-        )
+        // ── Chips 重排動畫：單一共享進度驅動全部 Chip ──
+        // 目標位置（dp 浮點座標）：類別 + 月份一齊計，全部同步移動
+        val catDeckX = (totalWidth.value / 4) - (chipW.value / 2)
+        val monthDeckX = (totalWidth.value * 3 / 4) - (chipW.value / 2)
+        val monthStartY = catRows * (chipH + gap).value + 8f
+
+        val targetPositions = remember(
+            safeCategories, monthList, monthSlotInfos, isExpanded,
+            selectedCategory, selectedMonth, chipW, totalWidth, catRows
+        ) {
+            val map = mutableMapOf<DeckChipKey, Offset>()
+            safeCategories.forEachIndexed { idx, cat ->
+                val col = idx % 4
+                val row = idx / 4
+                val expX = col * (chipW + gap).value
+                val expY = row * (chipH + gap).value
+                val staggerX = if (cat == selectedCategory) 0f else (idx % 3) * 2f
+                val staggerY = if (cat == selectedCategory) 0f else (idx % 3) * 3f
+                map[DeckChipKey(false, cat)] =
+                    if (isExpanded) Offset(expX, expY) else Offset(catDeckX + staggerX, staggerY)
+            }
+            monthList.forEachIndexed { idx, m ->
+                val slotInfo = monthSlotInfos[idx]
+                val col = slotInfo.slotIndex % 4
+                val row = slotInfo.slotIndex / 4
+                val yearStaggerX = if (slotInfo.isStackedInYear) slotInfo.stackLayer * 2f else 0f
+                val yearStaggerY = if (slotInfo.isStackedInYear) slotInfo.stackLayer * 3f else 0f
+                val expX = col * (chipW + gap).value + yearStaggerX
+                val expY = monthStartY + row * (chipH + gap).value + yearStaggerY
+                val staggerX = if (m == selectedMonth) 0f else (idx % 3) * 2f
+                val staggerY = if (m == selectedMonth) 0f else (idx % 3) * 3f
+                map[DeckChipKey(true, m)] =
+                    if (isExpanded) Offset(expX, expY) else Offset(monthDeckX + staggerX, staggerY)
+            }
+            map.toMap()
+        }
+        val targetHeightF = if (isExpanded) expandedHeight.value else collapsedHeight.value
+
+        // 畫面實際顯示位置只由動畫迴圈更新：目標改變嗰一幀仍然顯示舊位置（即起始位），唔會跳去中途
+        var displayedPositions by remember { mutableStateOf(targetPositions) }
+        var displayedAlphas by remember { mutableStateOf(targetPositions.keys.associateWith { 1f }) }
+        var displayedHeightF by remember { mutableFloatStateOf(targetHeightF) }
+
+        LaunchedEffect(targetPositions, targetHeightF) {
+            val startPositions = displayedPositions
+            val startAlphas = displayedAlphas
+            val startHeight = displayedHeightF
+            val allKeys = startPositions.keys + targetPositions.keys
+            fun deckAnchor(key: DeckChipKey) =
+                if (key.isMonth) Offset(monthDeckX, 0f) else Offset(catDeckX, 0f)
+            // 新 Chip 由牌堆錨點出發行完整路線；消失嘅 Chip 返去牌堆錨點並淡出，唔會突然彈走
+            val startMap = allKeys.associateWith { k -> startPositions[k] ?: deckAnchor(k) }
+            val endMap = allKeys.associateWith { k -> targetPositions[k] ?: deckAnchor(k) }
+            val startAlphaMap = allKeys.associateWith { k -> startAlphas[k] ?: 0f }
+            val endAlphaMap = allKeys.associateWith { k -> if (k in targetPositions) 1f else 0f }
+            if (startMap == endMap && startAlphaMap == endAlphaMap && startHeight == targetHeightF) {
+                displayedPositions = targetPositions
+                displayedAlphas = endAlphaMap
+                displayedHeightF = targetHeightF
+                return@LaunchedEffect
+            }
+            // 第 0 幀：全部 Chip 釘喺各自嘅起始位置，之後先連續插值
+            displayedPositions = startMap
+            displayedAlphas = startAlphaMap
+            displayedHeightF = startHeight
+            Animatable(0f).animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 450, easing = DeckEaseInOut)
+            ) {
+                val progress = value
+                displayedPositions = allKeys.associateWith { k ->
+                    val from = startMap.getValue(k)
+                    val to = endMap.getValue(k)
+                    Offset(lerp(from.x, to.x, progress), lerp(from.y, to.y, progress))
+                }
+                displayedAlphas = allKeys.associateWith { k ->
+                    lerp(startAlphaMap.getValue(k), endAlphaMap.getValue(k), progress)
+                }
+                displayedHeightF = lerp(startHeight, targetHeightF, progress)
+            }
+            displayedPositions = targetPositions
+            displayedAlphas = targetPositions.keys.associateWith { 1f }
+            displayedHeightF = targetHeightF
+        }
 
         Box(
             Modifier
                 .fillMaxWidth()
                 .layout { measurable, constraints ->
-                    val hPx = containerHeightState.value.roundToPx().coerceAtLeast(0)
+                    val hPx = displayedHeightF.dp.roundToPx().coerceAtLeast(0)
                     val placeable = measurable.measure(
                         constraints.copy(minHeight = hPx, maxHeight = hPx)
                     )
@@ -7064,39 +7148,32 @@ fun FilterDeckArea(
                 )
             }
 
-            safeCategories.forEachIndexed { idx, cat ->
-                key(cat ?: "all_categories_key") {
+            // 類別 Chips（包括動畫期間退場緊嘅舊 Chip，等佢行完先消失）
+            val renderedCats = (safeCategories + displayedPositions.keys
+                .filter { !it.isMonth }
+                .map { it.value })
+                .distinct()
+            renderedCats.forEach { cat ->
+                key("cat_" + (cat ?: "__all__")) {
+                    val chipKey = DeckChipKey(false, cat)
+                    val isCurrent = chipKey in targetPositions
+                    val pos = displayedPositions[chipKey] ?: targetPositions[chipKey] ?: Offset(catDeckX, 0f)
+                    val alpha = displayedAlphas[chipKey] ?: 1f
                     val isSelected = cat == selectedCategory
-                    val col = idx % 4
-                    val row = idx / 4
-                    val expX = col * (chipW + gap).value
-                    val expY = row * (chipH + gap).value
-
-                    val deckX = (totalWidth.value / 4) - (chipW.value / 2)
-                    val staggerX = if (isSelected) 0f else (idx % 3) * 2f
-                    val staggerY = if (isSelected) 0f else (idx % 3) * 3f
-                    val colX = deckX + staggerX
-                    val colY = staggerY
-
-                    val animXState = animateFloatAsState(
-                        if (isExpanded) expX else colX,
-                        spring(0.75f, 350f),
-                        label = "x_$cat"
-                    )
-                    val animYState = animateFloatAsState(
-                        if (isExpanded) expY else colY,
-                        spring(0.75f, 350f),
-                        label = "y_$cat"
-                    )
-
-                    val zIndex = if (isSelected) 10f else (1f - idx * 0.01f)
-
+                    val idx = safeCategories.indexOf(cat)
+                    // 已選取 Chip 全程最高層級（100），移動全程繪製喺所有 Chip 之上，唔會被遮擋
+                    val z = when {
+                        isSelected -> 100f
+                        isCurrent -> 1f - idx * 0.01f
+                        else -> 0.5f
+                    }
                     Box(
                         Modifier
-                            .zIndex(zIndex)
+                            .zIndex(z)
                             .graphicsLayer {
-                                translationX = animXState.value.dp.toPx()
-                                translationY = animYState.value.dp.toPx()
+                                translationX = pos.x.dp.toPx()
+                                translationY = pos.y.dp.toPx()
+                                this.alpha = alpha
                             }
                             .width(chipW)
                             .height(chipH)
@@ -7105,62 +7182,53 @@ fun FilterDeckArea(
                             selected = isSelected,
                             label = cat ?: "全部",
                             fillWidth = true,
-                            onClick = { if (isExpanded) onCategorySelect(cat) else onToggleExpand() }
+                            onClick = {
+                                if (isCurrent) {
+                                    if (isExpanded) onCategorySelect(cat) else onToggleExpand()
+                                }
+                            }
                         )
                     }
                 }
             }
 
-            val monthStartY = catRows * (chipH + gap).value + 8f
-            monthList.forEachIndexed { idx, m ->
-                key(m ?: "all_months_key") {
+            // 月份 Chips
+            val renderedMonths = (monthList + displayedPositions.keys
+                .filter { it.isMonth }
+                .map { it.value })
+                .distinct()
+            renderedMonths.forEach { m ->
+                key("mon_" + (m ?: "__all__")) {
+                    val chipKey = DeckChipKey(true, m)
+                    val isCurrent = chipKey in targetPositions
+                    val idx = monthList.indexOf(m)
+                    val slotInfo = if (idx >= 0) monthSlotInfos[idx] else null
+                    val pos = displayedPositions[chipKey] ?: targetPositions[chipKey] ?: Offset(monthDeckX, 0f)
+                    val alpha = displayedAlphas[chipKey] ?: 1f
                     val isSelected = m == selectedMonth
-                    val slotInfo = monthSlotInfos[idx]
-                    val col = slotInfo.slotIndex % 4
-                    val row = slotInfo.slotIndex / 4
-                    val yearStaggerX = if (slotInfo.isStackedInYear) slotInfo.stackLayer * 2f else 0f
-                    val yearStaggerY = if (slotInfo.isStackedInYear) slotInfo.stackLayer * 3f else 0f
-                    val expX = col * (chipW + gap).value + yearStaggerX
-                    val expY = monthStartY + row * (chipH + gap).value + yearStaggerY
-
-                    val deckX = (totalWidth.value * 3 / 4) - (chipW.value / 2)
-                    val staggerX = if (isSelected) 0f else (idx % 3) * 2f
-                    val staggerY = if (isSelected) 0f else (idx % 3) * 3f
-                    val colX = deckX + staggerX
-                    val colY = staggerY
-
-                    val animXState = animateFloatAsState(
-                        if (isExpanded) expX else colX,
-                        spring(0.75f, 350f),
-                        label = "mx_$m"
-                    )
-                    val animYState = animateFloatAsState(
-                        if (isExpanded) expY else colY,
-                        spring(0.75f, 350f),
-                        label = "my_$m"
-                    )
-
-                    val zIndex = when {
-                        isSelected -> 10f
-                        isExpanded && slotInfo.isStackedInYear -> {
+                    val z = when {
+                        isSelected -> 90f
+                        slotInfo != null && isExpanded && slotInfo.isStackedInYear -> {
                             if (slotInfo.isYearStackTop) 5f else (4f - slotInfo.inYearOrder * 0.01f)
                         }
-                        else -> 1f - idx * 0.01f
+                        isCurrent -> 1f - idx * 0.01f
+                        else -> 0.5f
                     }
 
                     // 非當年月份堆疊時一律只顯示「xxxx年」（例如 2027年），展開後先顯示月份
                     val chipLabel = when {
                         m == null -> "全年"
-                        isExpanded && slotInfo.isStackedInYear && slotInfo.yearKey != null -> "${slotInfo.yearKey}年"
+                        slotInfo != null && isExpanded && slotInfo.isStackedInYear && slotInfo.yearKey != null -> "${slotInfo.yearKey}年"
                         else -> formatMonthLabel(m)
                     }
 
                     Box(
                         Modifier
-                            .zIndex(zIndex)
+                            .zIndex(z)
                             .graphicsLayer {
-                                translationX = animXState.value.dp.toPx()
-                                translationY = animYState.value.dp.toPx()
+                                translationX = pos.x.dp.toPx()
+                                translationY = pos.y.dp.toPx()
+                                this.alpha = alpha
                             }
                             .width(chipW)
                             .height(chipH)
@@ -7170,12 +7238,14 @@ fun FilterDeckArea(
                             label = chipLabel,
                             fillWidth = true,
                             onClick = {
-                                when {
-                                    !isExpanded -> onToggleExpand()
-                                    slotInfo.isStackedInYear && slotInfo.yearKey != null -> {
-                                        expandedOtherYears = expandedOtherYears + slotInfo.yearKey
+                                if (isCurrent && slotInfo != null) {
+                                    when {
+                                        !isExpanded -> onToggleExpand()
+                                        slotInfo.isStackedInYear && slotInfo.yearKey != null -> {
+                                            expandedOtherYears = expandedOtherYears + slotInfo.yearKey
+                                        }
+                                        else -> onMonthSelect(m)
                                     }
-                                    else -> onMonthSelect(m)
                                 }
                             }
                         )
@@ -10537,7 +10607,7 @@ fun AnimatedCalendarCategoryChips(
 
     val animatedHeight by animateDpAsState(
         targetValue = targetHeight,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 300f),
+        animationSpec = tween(durationMillis = 450, easing = DeckEaseInOut),
         label = "calChipsGridHeight"
     )
 
@@ -10560,10 +10630,12 @@ fun AnimatedCalendarCategoryChips(
             Box(
                 modifier = Modifier
                     .height(40.dp)
+                    // 已選取 Chip 全程最高層級，移動時唔會俾其他 Chip 遮住
+                    .zIndex(if (filterCategory == cat) 10f else 1f)
                     .animateItem(
-                        fadeInSpec = tween(280, easing = FastOutSlowInEasing),
-                        fadeOutSpec = tween(220, easing = FastOutSlowInEasing),
-                        placementSpec = spring(dampingRatio = 0.85f, stiffness = 300f)
+                        fadeInSpec = tween(450, easing = DeckEaseInOut),
+                        fadeOutSpec = tween(300, easing = DeckEaseInOut),
+                        placementSpec = tween(450, easing = DeckEaseInOut)
                     ),
                 contentAlignment = Alignment.Center
             ) {
