@@ -5486,7 +5486,7 @@ fun LedgerContent(
                 if (groupYear != null) prevVisibleYear = groupYear
 
                 stickyHeader(key = "header_$dateKey", contentType = "day_header") {
-                    Box(modifier = Modifier.fillMaxWidth().height(64.dp).background(SURFACE_BG)) {
+                    Box(modifier = Modifier.fillMaxWidth().height(60.dp).background(SURFACE_BG)) {
                         DayHeader(dateKey = dateKey, income = stat.income, expense = stat.expense, listState = listState)
                     }
                 }
@@ -6136,7 +6136,8 @@ fun LedgerContent(
                     )
                 }
 
-                val sectionGap = 8.dp
+                // 收起快速輸入時同步收窄間距，令 TopStats 同下面日期貼近啲（展開時維持 8dp）
+                val sectionGap = androidx.compose.ui.unit.lerp(8.dp, 3.dp, effectiveCollapseProgress)
                 Spacer(Modifier.height(sectionGap))
 
                 // [2] 內容區塊（快速輸入／篩選區）— 獨立雙卡串行上下交叉切換，同 7 日 Bar 同頻對沖高度
@@ -6235,7 +6236,8 @@ fun LedgerContent(
                 )
             } // Column (header expand-from-top)
 
-            Spacer(Modifier.height(8.dp * headerP.coerceIn(0f, 1f)))
+            // 同 sectionGap 一齊隨收起進度收窄：8dp → 3dp
+            Spacer(Modifier.height(androidx.compose.ui.unit.lerp(8.dp, 3.dp, effectiveCollapseProgress) * headerP.coerceIn(0f, 1f)))
 
             Box(
                 Modifier.weight(1f).fillMaxWidth().clipToBounds()
