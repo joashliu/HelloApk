@@ -174,6 +174,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -1791,6 +1792,12 @@ class MainActivity : ComponentActivity() {
         splash.setKeepOnScreenCondition { !AppStartupState.isFirstDataReady }
         super.onCreate(savedInstanceState)
 
+        // ★ 效能：Splash 最多等 1.5 秒，數據未到都先入 App 顯示 loading，唔好無限等網絡
+        lifecycleScope.launch {
+            delay(1500)
+            AppStartupState.isFirstDataReady = true
+        }
+
         // ★ 強制 edge-to-edge + 透明狀態欄同導航欄（深色圖示）
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(
@@ -1812,10 +1819,7 @@ class MainActivity : ComponentActivity() {
         handleLaunchIntent(intent)
 
         lifecycleScope.launch(Dispatchers.IO) {
-            NotificationCaptureBridge.init(applicationContext)
-            CaptureOverlayController.init(applicationContext)
-            ScreenReadFabController.init(applicationContext)
-            VoiceEdgeGestureController.init(applicationContext)
+            // controller init 已經喺 LedgerApplication 做咗，呢度唔再重複
             ensureNotificationChannels(applicationContext)
             cleanupStaleConfirmNotifications(applicationContext)
             try {
@@ -1841,7 +1845,8 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(notesInfo) {
-                persistTopQuickNotes(notesInfo)
+                // ★ 效能：寫 prefs + 組 JSON 搬去 IO，唔好喺主線程做
+                withContext(Dispatchers.IO) { persistTopQuickNotes(notesInfo) }
                 showQuickAddNotification()
             }
 
@@ -2006,8 +2011,8 @@ fun LightweightEntryApp(
     val haptic = LocalHapticFeedback.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
-    val ui by vm.ledgerUiState.collectAsState()
-    val lastSavedCategory by vm.lastSavedCategory.collectAsState()
+    val ui by vm.ledgerUiState.collectAsStateWithLifecycle()
+    val lastSavedCategory by vm.lastSavedCategory.collectAsStateWithLifecycle()
 
     var keyboardState by remember {
         val cat = if (lastSavedCategory == "旅遊") "旅遊" else "飲食"
@@ -2101,7 +2106,7 @@ fun LightweightEntryApp(
                     noteUsageCount = ui.noteUsageCount,
                     maxRowsPerPage = 3,
                     skipAppearAnimation = false,
-                    collapseProgress = 0f,
+                    collapseProgressProvider = { 0f },
                     onExpandClick = {},
                     onClick = { name ->
                         val amt = ui.recentAmountByNote[name]
@@ -2171,16 +2176,6 @@ private fun getCachedBlurEffect(radiusPx: Int): androidx.compose.ui.graphics.Ren
 // =========================================================
 //  ★ MainApp
 // =========================================================
-@Immutable
-private data class RepaymentReminderInfo(
-    val note: String,
-    val dueMonth: Int,
-    val dueDay: Int,
-    val amount: Double = 0.0,
-    val daysRemaining: Int = 0,
-    val allPending: List<RepaymentReminderInfo> = emptyList()
-)
-
 private fun formatRepayStatusText(daysRemaining: Int): String = when {
     daysRemaining < 0 -> "已逾期"
     daysRemaining == 0 -> "今日到期"
@@ -2194,86 +2189,6 @@ private fun repayBannerColors(daysRemaining: Int): Pair<Color, Color> = when {
     daysRemaining < 0 -> Color(0xFFFEE2E2) to COLOR_EXPENSE          // 逾期：淺紅底 + 紅字
     daysRemaining <= 3 -> Color(0xFFFFF3E0) to Color(0xFFEA580C)     // 1–3日 / 今日到期：淺橙底 + 橙字
     else -> Color(0xFFF3F4F6) to Color(0xFF374151)                   // 4日或以上：淺灰底 + 深灰字
-}
-
-private fun computeRepaymentReminder(records: List<Record>): RepaymentReminderInfo? {
-    val nowMeta = getTimestampMeta(System.currentTimeMillis())
-    val curMonthKey = nowMeta.monthKey
-    val prevMonthKey = shiftMonthKey(curMonthKey, -1)
-    val nextMonthKey = shiftMonthKey(curMonthKey, 1)
-    val nextMonth = if (nowMeta.month == 12) 1 else nowMeta.month + 1
-    val maxDayThisMonth = Calendar.getInstance().getActualMaximum(Calendar.DAY_OF_MONTH)
-
-    val prevRepayments = records.filter {
-        it.category == "還錢" && getTimestampMeta(it.timestamp).monthKey == prevMonthKey
-    }
-    val curRepayments = records.filter {
-        it.category == "還錢" && getTimestampMeta(it.timestamp).monthKey == curMonthKey
-    }
-    val nextRepayments = records.filter {
-        it.category == "還錢" && getTimestampMeta(it.timestamp).monthKey == nextMonthKey
-    }
-
-    val curRepaidCards = curRepayments
-        .map { it.note.trim().ifBlank { "還錢" } }
-        .toSet()
-    val nextRepaidCards = nextRepayments
-        .map { it.note.trim().ifBlank { "還錢" } }
-        .toSet()
-
-    val pending = mutableListOf<RepaymentReminderInfo>()
-    val addedCards = mutableSetOf<String>()
-
-    // 1. 本月待還（根據上月還款日，提早 5 日開始提示，今個月有還款記錄即隱藏）
-    prevRepayments
-        .groupBy { it.note.trim().ifBlank { "還錢" } }
-        .forEach { (cardName, group) ->
-            if (cardName in curRepaidCards) return@forEach
-            val effectiveDueDay = group
-                .minOf { getTimestampMeta(it.timestamp).dayOfMonth }
-                .coerceAtMost(maxDayThisMonth)
-            val daysRemaining = effectiveDueDay - nowMeta.dayOfMonth
-            if (daysRemaining <= 5) {
-                pending.add(
-                    RepaymentReminderInfo(
-                        note = cardName,
-                        dueMonth = nowMeta.month,
-                        dueDay = effectiveDueDay,
-                        amount = 0.0,
-                        daysRemaining = daysRemaining
-                    )
-                )
-                addedCards.add(cardName)
-            }
-        }
-
-    // 2. 跨月待還（還款日喺月初 1–5 號，月底距離下月到期 <= 5 日）
-    curRepayments
-        .groupBy { it.note.trim().ifBlank { "還錢" } }
-        .forEach { (cardName, group) ->
-            if (cardName in addedCards || cardName in nextRepaidCards) return@forEach
-            val dueDay = group.minOf { getTimestampMeta(it.timestamp).dayOfMonth }
-            val daysUntilNextDue = (maxDayThisMonth - nowMeta.dayOfMonth) + dueDay
-            if (daysUntilNextDue in 1..5) {
-                pending.add(
-                    RepaymentReminderInfo(
-                        note = cardName,
-                        dueMonth = nextMonth,
-                        dueDay = dueDay,
-                        amount = 0.0,
-                        daysRemaining = daysUntilNextDue
-                    )
-                )
-            }
-        }
-
-    if (pending.isEmpty()) return null
-
-    // 最接近到期（已逾期 → 今日到期 → 剩最少日數）排最前
-    val sorted = pending.sortedWith(
-        compareBy<RepaymentReminderInfo> { it.daysRemaining }.thenBy { it.dueDay }
-    )
-    return sorted.first().copy(allPending = sorted)
 }
 
 @Composable
@@ -2385,6 +2300,12 @@ private fun RepaymentReminderBanner(
         remember { mutableFloatStateOf(1f) }
     }
 
+    // ★ 效能：文字/圖示顏色用量化版 pulse（每 1/24 步先變），避免每幀重組；
+    // 背景漸變仍然喺 drawBehind 用平滑版，視覺上睇唔出分別
+    val pulseQuantizedState = remember(pulseState) {
+        derivedStateOf { (pulseState.value * 24f).roundToInt() / 24f }
+    }
+
     val activeWeightState = animateFloatAsState(
         targetValue = if (isBannerActive) 1f else 0f,
         animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
@@ -2476,12 +2397,12 @@ private fun RepaymentReminderBanner(
                     RepayBannerContentText(
                         bannerCopy = bannerCopy,
                         accentColorState = accentColorState,
-                        pulseState = pulseState
+                        pulseState = pulseQuantizedState
                     )
                 }
                 RepayBannerCloseButton(
                     accentColorState = accentColorState,
-                    pulseState = pulseState,
+                    pulseState = pulseQuantizedState,
                     onDismiss = onDismiss
                 )
             }
@@ -2571,17 +2492,17 @@ fun MainApp(
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    val lastSavedCategory by vm.lastSavedCategory.collectAsState()
-    val ui by vm.ledgerUiState.collectAsState()
-    val filter by vm.filterState.collectAsState()
-    val justAddedIds by vm.justAddedIds.collectAsState()
-    val deletingIds by vm.deletingIds.collectAsState()
-    val rawRecords by vm.records.collectAsState()
-    val weeklyExpenses = remember(rawRecords) { computeWeeklyExpenses(rawRecords) }
+    // ★ 效能：collectAsStateWithLifecycle（背景時停止收集）+ 統計由 ViewModel 喺 Default 線程計好先派落嚟
+    val lastSavedCategory by vm.lastSavedCategory.collectAsStateWithLifecycle()
+    val ui by vm.ledgerUiState.collectAsStateWithLifecycle()
+    val filter by vm.filterState.collectAsStateWithLifecycle()
+    val justAddedIds by vm.justAddedIds.collectAsStateWithLifecycle()
+    val deletingIds by vm.deletingIds.collectAsStateWithLifecycle()
+    val weeklyExpenses by vm.weeklyExpenses.collectAsStateWithLifecycle()
     var hasPlayedWeeklyIntro by rememberSaveable { mutableStateOf(false) }
 
     // 全局到期還錢提示（每次重開 App 都會自動重設顯示）
-    val repaymentReminder = remember(rawRecords) { computeRepaymentReminder(rawRecords) }
+    val repaymentReminder by vm.repaymentReminder.collectAsStateWithLifecycle()
     var repaymentBannerDismissed by remember { mutableStateOf(false) }
 
     var ledgerHasBeenShownOnce by rememberSaveable { mutableStateOf(false) }
@@ -3260,9 +3181,9 @@ LaunchedEffect(showKeyboard) {
                 // ===== Page 1: 比較 =====
                 if (1 in visitedPages) {
                     Box(Modifier.fillMaxSize().pageTransitionLayer(1)) {
-                        val compareMonthA by vm.compareMonthA.collectAsState()
-                        val compareMonthB by vm.compareMonthB.collectAsState()
-                        val compareUi by vm.compareUiState.collectAsState()
+                        val compareMonthA by vm.compareMonthA.collectAsStateWithLifecycle()
+                        val compareMonthB by vm.compareMonthB.collectAsStateWithLifecycle()
+                        val compareUi by vm.compareUiState.collectAsStateWithLifecycle()
                         CompareContent(
                             compareUi = compareUi,
                             selectedMonthA = compareMonthA,
@@ -3288,9 +3209,9 @@ LaunchedEffect(showKeyboard) {
                 if (2 in visitedPages) {
                     val active = currentPage == 2
                     Box(Modifier.fillMaxSize().pageTransitionLayer(2)) {
-                        val calendarMonthKey by vm.calendarMonthKey.collectAsState()
-                        val calendarFilterCategory by vm.calendarFilterCategory.collectAsState()
-                        val calendarUi by vm.calendarUiState.collectAsState()
+                        val calendarMonthKey by vm.calendarMonthKey.collectAsStateWithLifecycle()
+                        val calendarFilterCategory by vm.calendarFilterCategory.collectAsStateWithLifecycle()
+                        val calendarUi by vm.calendarUiState.collectAsStateWithLifecycle()
                         CalendarContent(
                             calendarUi = calendarUi,
                             currentMonthKey = calendarMonthKey,
@@ -3319,7 +3240,7 @@ LaunchedEffect(showKeyboard) {
                 // ===== Page 3: 透視 =====
                 if (3 in visitedPages) {
                     Box(Modifier.fillMaxSize().pageTransitionLayer(3)) {
-                        val pivotUi by vm.pivotUiState.collectAsState()
+                        val pivotUi by vm.pivotUiState.collectAsStateWithLifecycle()
                         PivotContent(
                             pivotUi = pivotUi,
                             onYearChange = { vm.setPivotYear(it) },
@@ -5123,7 +5044,11 @@ fun LedgerContent(
         )
         onHeaderEnterConsumed()
     }
-    val headerP = if (headerEnterFromHidden && !headerHiddenArmed) 0f else headerExpandProgress.value
+    // ★ 效能：headerP 改 provider，layout/draw 階段先讀
+    val headerEnterState = rememberUpdatedState(headerEnterFromHidden && !headerHiddenArmed)
+    val headerPProvider = remember {
+        { if (headerEnterState.value) 0f else headerExpandProgress.value }
+    }
     var quickInputCollapseOffset by remember { mutableFloatStateOf(0f) }
     var isAutoAnimating by remember { mutableStateOf(false) }
 
@@ -5318,13 +5243,28 @@ fun LedgerContent(
         }
     }
 
-    val collapseProgress = if (maxCollapsePx > 0f) (quickInputCollapseOffset / maxCollapsePx).coerceIn(0f, 1f) else 0f
-    val effectiveCollapseProgress = if (!filterMode && isModeSwitching) 0f else collapseProgress
+    // ★ 效能：收起進度改用 provider 傳遞，layout 階段先讀，唔再喺 composition 讀，
+    // 避免每次滾動 delta 都重組成個 LedgerContent（第一下滾動卡住嘅主因）
+    val maxCollapsePxState = rememberUpdatedState(maxCollapsePx)
+    val collapseProgressProvider = remember {
+        {
+            val max = maxCollapsePxState.value
+            if (max > 0f) (quickInputCollapseOffset / max).coerceIn(0f, 1f) else 0f
+        }
+    }
+    val effectiveCollapseProgressProvider = remember(filterMode, isModeSwitching) {
+        { if (!filterMode && isModeSwitching) 0f else collapseProgressProvider() }
+    }
     val effectiveFilterDeckExpanded = if (filterMode && isFilterModeJustChanged) true else isFilterDeckExpanded
-    val effectiveCompact = !isExitingFilter && !isModeSwitching && if (filterMode) {
-        hasManuallyScrolledInFilter && effectiveScrolledAway
-    } else {
-        collapseProgress > 0.05f || effectiveScrolledAway
+    // ★ 效能：compact 只係布林開關，用 derivedStateOf 令佢翻轉嗰一刻先重組
+    val effectiveCompact by remember(filterMode, isExitingFilter, isModeSwitching, hasManuallyScrolledInFilter, effectiveScrolledAway) {
+        derivedStateOf {
+            !isExitingFilter && !isModeSwitching && if (filterMode) {
+                hasManuallyScrolledInFilter && effectiveScrolledAway
+            } else {
+                collapseProgressProvider() > 0.05f || effectiveScrolledAway
+            }
+        }
     }
 
     val weeklyIntroProgress = remember { Animatable(1f) }
@@ -5576,7 +5516,7 @@ fun LedgerContent(
                     .fillMaxWidth()
                     .clipToBounds()
                     .graphicsLayer {
-                        val p = headerP.coerceIn(0f, 1f)
+                        val p = headerPProvider().coerceIn(0f, 1f)
                         alpha = if (p <= 0.001f) 0f else (0.35f + 0.65f * p)
                     }
                     .layout { measurable, constraints ->
@@ -5586,7 +5526,7 @@ fun LedgerContent(
                         )
                         val placeable = measurable.measure(loose)
                         val fullH = placeable.height
-                        val animatedH = (fullH * headerP.coerceIn(0f, 1f))
+                        val animatedH = (fullH * headerPProvider().coerceIn(0f, 1f))
                             .roundToInt()
                             .coerceIn(0, fullH)
                         layout(
@@ -6137,8 +6077,11 @@ fun LedgerContent(
                 }
 
                 // 收起快速輸入時同步收窄間距，令 TopStats 同下面日期貼近啲（展開時維持 8dp）
-                val sectionGap = androidx.compose.ui.unit.lerp(8.dp, 3.dp, effectiveCollapseProgress)
-                Spacer(Modifier.height(sectionGap))
+                // ★ 效能：高度喺 layout 階段先計，滾動時唔觸發重組
+                Spacer(Modifier.layout { _, constraints ->
+                    val h = androidx.compose.ui.unit.lerp(8.dp, 3.dp, effectiveCollapseProgressProvider()).roundToPx()
+                    layout(constraints.maxWidth.coerceAtLeast(0), h) {}
+                })
 
                 // [2] 內容區塊（快速輸入／篩選區）— 獨立雙卡串行上下交叉切換，同 7 日 Bar 同頻對沖高度
                 TopModeCardSwapContainer(
@@ -6154,7 +6097,7 @@ fun LedgerContent(
                                 noteUsageCount = noteUsageCount,
                                 maxRowsPerPage = 4,
                                 skipAppearAnimation = !isFirstShow || isModeSwitching,
-                                collapseProgress = effectiveCollapseProgress,
+                                collapseProgressProvider = effectiveCollapseProgressProvider,
                                 onExpandClick = {
                                     scope.launch {
                                         try {
@@ -6236,8 +6179,12 @@ fun LedgerContent(
                 )
             } // Column (header expand-from-top)
 
-            // 同 sectionGap 一齊隨收起進度收窄：8dp → 3dp
-            Spacer(Modifier.height(androidx.compose.ui.unit.lerp(8.dp, 3.dp, effectiveCollapseProgress) * headerP.coerceIn(0f, 1f)))
+            // 同 sectionGap 一齊隨收起進度收窄：8dp → 3dp（layout 階段計，唔觸發重組）
+            Spacer(Modifier.layout { _, constraints ->
+                val h = (androidx.compose.ui.unit.lerp(8.dp, 3.dp, effectiveCollapseProgressProvider()) *
+                    headerPProvider().coerceIn(0f, 1f)).roundToPx()
+                layout(constraints.maxWidth.coerceAtLeast(0), h) {}
+            })
 
             Box(
                 Modifier.weight(1f).fillMaxWidth().clipToBounds()
@@ -10904,7 +10851,7 @@ fun QuickInputSection(
     noteUsageCount: Map<String, Int> = emptyMap(),
     maxRowsPerPage: Int = 4,
     skipAppearAnimation: Boolean = false,
-    collapseProgress: Float = 0f,
+    collapseProgressProvider: () -> Float = { 0f },
     onExpandClick: () -> Unit = {},
     onClick: (String) -> Unit,
     hiddenQuickNotes: Set<String> = emptySet(),
@@ -11111,13 +11058,25 @@ fun QuickInputSection(
             )
 
             // 摺疊時高度收到 0，唔留「展開快速輸入」掣位；列表可一路滑到 Top Stats 後便
+            // ★ 效能：高度喺 layout 階段先計；內容永遠以完整高度量度一次（量度結果可快取），
+            // 收起時只改 layout 高度 + 裁切，Pager/Chips 唔使每幀重新排版
             val collapsedHeight = 0.dp
-            val finalHeight = androidx.compose.ui.unit.lerp(animatedHeight, collapsedHeight, collapseProgress)
 
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(finalHeight)
+                    .layout { measurable, constraints ->
+                        val fullH = animatedHeight.roundToPx().coerceAtLeast(0)
+                        val p = collapseProgressProvider().coerceIn(0f, 1f)
+                        val h = androidx.compose.ui.unit.lerp(animatedHeight, collapsedHeight, p)
+                            .roundToPx().coerceAtLeast(0)
+                        val placeable = measurable.measure(
+                            constraints.copy(minHeight = fullH, maxHeight = fullH)
+                        )
+                        layout(placeable.width, h) {
+                            placeable.placeRelative(0, 0)
+                        }
+                    }
                     .graphicsLayer {
                         // ★ 棒型圖式純高度壓縮（由上往下收），唔用蒙糊／淡出
                         transformOrigin = TransformOrigin(0.5f, 0f)
@@ -11148,10 +11107,8 @@ fun QuickInputSection(
                             .background(BRAND_PRIMARY_LIGHT),
                         contentAlignment = Alignment.Center
                     ) {
-                        val actionTextAlpha = (1f - collapseProgress * 2.5f).coerceIn(0f, 1f)
-                        // ★ 加大文字高度到 18.dp，確保字腳唔會被裁切
-                        val textHeightDp = 18.dp * actionTextAlpha
-                        val spacingDp = 2.dp * actionTextAlpha
+                        // ★ 效能：alpha/高度喺 layout+draw 階段先計，收起時唔觸發重組
+                        val actionTextAlphaProvider = { (1f - collapseProgressProvider() * 2.5f).coerceIn(0f, 1f) }
 
                         Row(
                             modifier = Modifier.fillMaxSize(),
@@ -11177,7 +11134,9 @@ fun QuickInputSection(
                                     tint = if (travelModeOn) Color(0xFF10B981) else BRAND_PRIMARY_DARK,
                                     modifier = Modifier.size(20.dp)
                                 )
-                                Spacer(Modifier.height(spacingDp))
+                                Spacer(Modifier.layout { _, constraints ->
+                                    layout(constraints.maxWidth.coerceAtLeast(0), (2.dp * actionTextAlphaProvider()).roundToPx()) {}
+                                })
                                 Text(
                                     "旅遊",
                                     fontSize = 11.sp,
@@ -11186,8 +11145,13 @@ fun QuickInputSection(
                                     // ★ 移除字體默認 Padding，防止內部裁切
                                     style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
                                     modifier = Modifier
-                                        .height(textHeightDp)
-                                        .graphicsLayer { alpha = actionTextAlpha }
+                                        .layout { measurable, constraints ->
+                                            // ★ 加大文字高度到 18.dp，確保字腳唔會被裁切
+                                            val h = (18.dp * actionTextAlphaProvider()).roundToPx()
+                                            val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+                                            layout(placeable.width, h) { placeable.placeRelative(0, 0) }
+                                        }
+                                        .graphicsLayer { alpha = actionTextAlphaProvider() }
                                 )
                             }
 
@@ -11209,7 +11173,9 @@ fun QuickInputSection(
                                 verticalArrangement = Arrangement.Center
                             ) {
                                 Icon(Icons.Default.Settings, "管理", tint = BRAND_PRIMARY_DARK, modifier = Modifier.size(20.dp))
-                                Spacer(Modifier.height(spacingDp))
+                                Spacer(Modifier.layout { _, constraints ->
+                                    layout(constraints.maxWidth.coerceAtLeast(0), (2.dp * actionTextAlphaProvider()).roundToPx()) {}
+                                })
                                 Text(
                                     "管理",
                                     fontSize = 11.sp,
@@ -11218,8 +11184,13 @@ fun QuickInputSection(
                                     // ★ 移除字體默認 Padding
                                     style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
                                     modifier = Modifier
-                                        .height(textHeightDp)
-                                        .graphicsLayer { alpha = actionTextAlpha }
+                                        .layout { measurable, constraints ->
+                                            // ★ 加大文字高度到 18.dp，確保字腳唔會被裁切
+                                            val h = (18.dp * actionTextAlphaProvider()).roundToPx()
+                                            val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+                                            layout(placeable.width, h) { placeable.placeRelative(0, 0) }
+                                        }
+                                        .graphicsLayer { alpha = actionTextAlphaProvider() }
                                 )
                             }
                         }
