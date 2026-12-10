@@ -1002,7 +1002,7 @@ fun computeWeeklyExpenses(records: List<Record>): List<WeeklyExpenseDay> {
 //  ★ 還款提醒（由 MainActivity 搬過嚟，喺 Default 線程計）
 // =========================================================
 @Immutable
-internal data class RepaymentReminderInfo(
+data class RepaymentReminderInfo(
     val note: String,
     val dueMonth: Int,
     val dueDay: Int,
