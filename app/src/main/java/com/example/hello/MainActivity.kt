@@ -174,6 +174,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -1791,6 +1792,12 @@ class MainActivity : ComponentActivity() {
         splash.setKeepOnScreenCondition { !AppStartupState.isFirstDataReady }
         super.onCreate(savedInstanceState)
 
+        // ★ 效能：Splash 最多等 1.5 秒，數據未到都先入 App 顯示 loading，唔好無限等網絡
+        lifecycleScope.launch {
+            delay(1500)
+            AppStartupState.isFirstDataReady = true
+        }
+
         // ★ 強制 edge-to-edge + 透明狀態欄同導航欄（深色圖示）
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(
@@ -1812,10 +1819,7 @@ class MainActivity : ComponentActivity() {
         handleLaunchIntent(intent)
 
         lifecycleScope.launch(Dispatchers.IO) {
-            NotificationCaptureBridge.init(applicationContext)
-            CaptureOverlayController.init(applicationContext)
-            ScreenReadFabController.init(applicationContext)
-            VoiceEdgeGestureController.init(applicationContext)
+            // controller init 已經喺 LedgerApplication 做咗，呢度唔再重複
             ensureNotificationChannels(applicationContext)
             cleanupStaleConfirmNotifications(applicationContext)
             try {
@@ -1841,7 +1845,8 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(notesInfo) {
-                persistTopQuickNotes(notesInfo)
+                // ★ 效能：寫 prefs + 組 JSON 搬去 IO，唔好喺主線程做
+                withContext(Dispatchers.IO) { persistTopQuickNotes(notesInfo) }
                 showQuickAddNotification()
             }
 
@@ -2006,8 +2011,8 @@ fun LightweightEntryApp(
     val haptic = LocalHapticFeedback.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
-    val ui by vm.ledgerUiState.collectAsState()
-    val lastSavedCategory by vm.lastSavedCategory.collectAsState()
+    val ui by vm.ledgerUiState.collectAsStateWithLifecycle()
+    val lastSavedCategory by vm.lastSavedCategory.collectAsStateWithLifecycle()
 
     var keyboardState by remember {
         val cat = if (lastSavedCategory == "旅遊") "旅遊" else "飲食"
@@ -2171,16 +2176,6 @@ private fun getCachedBlurEffect(radiusPx: Int): androidx.compose.ui.graphics.Ren
 // =========================================================
 //  ★ MainApp
 // =========================================================
-@Immutable
-private data class RepaymentReminderInfo(
-    val note: String,
-    val dueMonth: Int,
-    val dueDay: Int,
-    val amount: Double = 0.0,
-    val daysRemaining: Int = 0,
-    val allPending: List<RepaymentReminderInfo> = emptyList()
-)
-
 private fun formatRepayStatusText(daysRemaining: Int): String = when {
     daysRemaining < 0 -> "已逾期"
     daysRemaining == 0 -> "今日到期"
@@ -2194,86 +2189,6 @@ private fun repayBannerColors(daysRemaining: Int): Pair<Color, Color> = when {
     daysRemaining < 0 -> Color(0xFFFEE2E2) to COLOR_EXPENSE          // 逾期：淺紅底 + 紅字
     daysRemaining <= 3 -> Color(0xFFFFF3E0) to Color(0xFFEA580C)     // 1–3日 / 今日到期：淺橙底 + 橙字
     else -> Color(0xFFF3F4F6) to Color(0xFF374151)                   // 4日或以上：淺灰底 + 深灰字
-}
-
-private fun computeRepaymentReminder(records: List<Record>): RepaymentReminderInfo? {
-    val nowMeta = getTimestampMeta(System.currentTimeMillis())
-    val curMonthKey = nowMeta.monthKey
-    val prevMonthKey = shiftMonthKey(curMonthKey, -1)
-    val nextMonthKey = shiftMonthKey(curMonthKey, 1)
-    val nextMonth = if (nowMeta.month == 12) 1 else nowMeta.month + 1
-    val maxDayThisMonth = Calendar.getInstance().getActualMaximum(Calendar.DAY_OF_MONTH)
-
-    val prevRepayments = records.filter {
-        it.category == "還錢" && getTimestampMeta(it.timestamp).monthKey == prevMonthKey
-    }
-    val curRepayments = records.filter {
-        it.category == "還錢" && getTimestampMeta(it.timestamp).monthKey == curMonthKey
-    }
-    val nextRepayments = records.filter {
-        it.category == "還錢" && getTimestampMeta(it.timestamp).monthKey == nextMonthKey
-    }
-
-    val curRepaidCards = curRepayments
-        .map { it.note.trim().ifBlank { "還錢" } }
-        .toSet()
-    val nextRepaidCards = nextRepayments
-        .map { it.note.trim().ifBlank { "還錢" } }
-        .toSet()
-
-    val pending = mutableListOf<RepaymentReminderInfo>()
-    val addedCards = mutableSetOf<String>()
-
-    // 1. 本月待還（根據上月還款日，提早 5 日開始提示，今個月有還款記錄即隱藏）
-    prevRepayments
-        .groupBy { it.note.trim().ifBlank { "還錢" } }
-        .forEach { (cardName, group) ->
-            if (cardName in curRepaidCards) return@forEach
-            val effectiveDueDay = group
-                .minOf { getTimestampMeta(it.timestamp).dayOfMonth }
-                .coerceAtMost(maxDayThisMonth)
-            val daysRemaining = effectiveDueDay - nowMeta.dayOfMonth
-            if (daysRemaining <= 5) {
-                pending.add(
-                    RepaymentReminderInfo(
-                        note = cardName,
-                        dueMonth = nowMeta.month,
-                        dueDay = effectiveDueDay,
-                        amount = 0.0,
-                        daysRemaining = daysRemaining
-                    )
-                )
-                addedCards.add(cardName)
-            }
-        }
-
-    // 2. 跨月待還（還款日喺月初 1–5 號，月底距離下月到期 <= 5 日）
-    curRepayments
-        .groupBy { it.note.trim().ifBlank { "還錢" } }
-        .forEach { (cardName, group) ->
-            if (cardName in addedCards || cardName in nextRepaidCards) return@forEach
-            val dueDay = group.minOf { getTimestampMeta(it.timestamp).dayOfMonth }
-            val daysUntilNextDue = (maxDayThisMonth - nowMeta.dayOfMonth) + dueDay
-            if (daysUntilNextDue in 1..5) {
-                pending.add(
-                    RepaymentReminderInfo(
-                        note = cardName,
-                        dueMonth = nextMonth,
-                        dueDay = dueDay,
-                        amount = 0.0,
-                        daysRemaining = daysUntilNextDue
-                    )
-                )
-            }
-        }
-
-    if (pending.isEmpty()) return null
-
-    // 最接近到期（已逾期 → 今日到期 → 剩最少日數）排最前
-    val sorted = pending.sortedWith(
-        compareBy<RepaymentReminderInfo> { it.daysRemaining }.thenBy { it.dueDay }
-    )
-    return sorted.first().copy(allPending = sorted)
 }
 
 @Composable
@@ -2385,6 +2300,12 @@ private fun RepaymentReminderBanner(
         remember { mutableFloatStateOf(1f) }
     }
 
+    // ★ 效能：文字/圖示顏色用量化版 pulse（每 1/24 步先變），避免每幀重組；
+    // 背景漸變仍然喺 drawBehind 用平滑版，視覺上睇唔出分別
+    val pulseQuantizedState = remember(pulseState) {
+        derivedStateOf { (pulseState.value * 24f).roundToInt() / 24f }
+    }
+
     val activeWeightState = animateFloatAsState(
         targetValue = if (isBannerActive) 1f else 0f,
         animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
@@ -2476,12 +2397,12 @@ private fun RepaymentReminderBanner(
                     RepayBannerContentText(
                         bannerCopy = bannerCopy,
                         accentColorState = accentColorState,
-                        pulseState = pulseState
+                        pulseState = pulseQuantizedState
                     )
                 }
                 RepayBannerCloseButton(
                     accentColorState = accentColorState,
-                    pulseState = pulseState,
+                    pulseState = pulseQuantizedState,
                     onDismiss = onDismiss
                 )
             }
@@ -2571,17 +2492,17 @@ fun MainApp(
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    val lastSavedCategory by vm.lastSavedCategory.collectAsState()
-    val ui by vm.ledgerUiState.collectAsState()
-    val filter by vm.filterState.collectAsState()
-    val justAddedIds by vm.justAddedIds.collectAsState()
-    val deletingIds by vm.deletingIds.collectAsState()
-    val rawRecords by vm.records.collectAsState()
-    val weeklyExpenses = remember(rawRecords) { computeWeeklyExpenses(rawRecords) }
+    // ★ 效能：collectAsStateWithLifecycle（背景時停止收集）+ 統計由 ViewModel 喺 Default 線程計好先派落嚟
+    val lastSavedCategory by vm.lastSavedCategory.collectAsStateWithLifecycle()
+    val ui by vm.ledgerUiState.collectAsStateWithLifecycle()
+    val filter by vm.filterState.collectAsStateWithLifecycle()
+    val justAddedIds by vm.justAddedIds.collectAsStateWithLifecycle()
+    val deletingIds by vm.deletingIds.collectAsStateWithLifecycle()
+    val weeklyExpenses by vm.weeklyExpenses.collectAsStateWithLifecycle()
     var hasPlayedWeeklyIntro by rememberSaveable { mutableStateOf(false) }
 
     // 全局到期還錢提示（每次重開 App 都會自動重設顯示）
-    val repaymentReminder = remember(rawRecords) { computeRepaymentReminder(rawRecords) }
+    val repaymentReminder by vm.repaymentReminder.collectAsStateWithLifecycle()
     var repaymentBannerDismissed by remember { mutableStateOf(false) }
 
     var ledgerHasBeenShownOnce by rememberSaveable { mutableStateOf(false) }
@@ -3260,9 +3181,9 @@ LaunchedEffect(showKeyboard) {
                 // ===== Page 1: 比較 =====
                 if (1 in visitedPages) {
                     Box(Modifier.fillMaxSize().pageTransitionLayer(1)) {
-                        val compareMonthA by vm.compareMonthA.collectAsState()
-                        val compareMonthB by vm.compareMonthB.collectAsState()
-                        val compareUi by vm.compareUiState.collectAsState()
+                        val compareMonthA by vm.compareMonthA.collectAsStateWithLifecycle()
+                        val compareMonthB by vm.compareMonthB.collectAsStateWithLifecycle()
+                        val compareUi by vm.compareUiState.collectAsStateWithLifecycle()
                         CompareContent(
                             compareUi = compareUi,
                             selectedMonthA = compareMonthA,
@@ -3288,9 +3209,9 @@ LaunchedEffect(showKeyboard) {
                 if (2 in visitedPages) {
                     val active = currentPage == 2
                     Box(Modifier.fillMaxSize().pageTransitionLayer(2)) {
-                        val calendarMonthKey by vm.calendarMonthKey.collectAsState()
-                        val calendarFilterCategory by vm.calendarFilterCategory.collectAsState()
-                        val calendarUi by vm.calendarUiState.collectAsState()
+                        val calendarMonthKey by vm.calendarMonthKey.collectAsStateWithLifecycle()
+                        val calendarFilterCategory by vm.calendarFilterCategory.collectAsStateWithLifecycle()
+                        val calendarUi by vm.calendarUiState.collectAsStateWithLifecycle()
                         CalendarContent(
                             calendarUi = calendarUi,
                             currentMonthKey = calendarMonthKey,
@@ -3319,7 +3240,7 @@ LaunchedEffect(showKeyboard) {
                 // ===== Page 3: 透視 =====
                 if (3 in visitedPages) {
                     Box(Modifier.fillMaxSize().pageTransitionLayer(3)) {
-                        val pivotUi by vm.pivotUiState.collectAsState()
+                        val pivotUi by vm.pivotUiState.collectAsStateWithLifecycle()
                         PivotContent(
                             pivotUi = pivotUi,
                             onYearChange = { vm.setPivotYear(it) },

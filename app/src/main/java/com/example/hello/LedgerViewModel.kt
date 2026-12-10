@@ -8,7 +8,9 @@ import com.google.firebase.Firebase
 import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.firestore
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,6 +30,11 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
 
     private val db by lazy { Firebase.firestore }
     private val prefs by lazy { app.getSharedPreferences("ledger_prefs", Context.MODE_PRIVATE) }
+
+    // ★ 效能/正確性：所有 recordsById/ghostRecordsById 寫入同排序都收歸單一背景線程串行處理，
+    // 主線程唔再做全量排序，HashMap 亦唔會再跨線程競態
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val storeDispatcher = Dispatchers.Default.limitedParallelism(1)
 
     private val recordsById = HashMap<String, Record>()
     private val ghostRecordsById = HashMap<String, Record>()
@@ -220,7 +227,23 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PivotUiState())
 
+    // ★ 效能：7 日圖表同還款提醒以前喺 composition 主線程計，而家搬去 Default pipeline
+    val weeklyExpenses: StateFlow<List<WeeklyExpenseDay>> = combine(_records, _timeBucket) { records, _ ->
+        computeWeeklyExpenses(records)
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val repaymentReminder: StateFlow<RepaymentReminderInfo?> = combine(_records, _timeBucket) { records, _ ->
+        computeRepaymentReminder(records)
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     init {
+        // ★ 效能：Firestore listener 同 prefs 讀取並行，唔好等 prefs 讀完先開始攞數據
+        viewModelScope.launch(storeDispatcher) { listenToFirestore() }
+
         viewModelScope.launch(Dispatchers.IO) {
             val savedCategory = prefs.getString("last_category", "飲食") ?: "飲食"
             val savedMonthA = prefs.getString("compare_month_a", _defaultMonthA) ?: _defaultMonthA
@@ -230,10 +253,9 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
             _compareMonthA.value = savedMonthA
             _compareMonthB.value = savedMonthB
             _hiddenQuickNotes.value = savedHidden
-            withContext(Dispatchers.Default) { listenToFirestore() }
         }
 
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             _records.collect { records ->
                 val shouldSync =
                     _isComparePageActive.value ||
@@ -265,7 +287,12 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun emitSorted() {
-        _records.value = buildSortedList()
+        val newList = buildSortedList()
+        // ★ 效能：內容無變（例如 cache snapshot 同 server snapshot 相同）就唔好再 emit，
+        // 避免下游 noteIndex/ledgerUiState 全量重算同成棵 UI 重組
+        if (newList != _records.value) {
+            _records.value = newList
+        }
     }
 
     private fun listenToFirestore() {
@@ -273,16 +300,22 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
             .orderBy("timestamp", Query.Direction.DESCENDING)
             .addSnapshotListener { snap, err ->
                 _loading.value = false
-                AppStartupState.isFirstDataReady = true
-                if (err != null || snap == null) return@addSnapshotListener
+                if (err != null || snap == null) {
+                    AppStartupState.isFirstDataReady = true
+                    return@addSnapshotListener
+                }
 
                 val changes = snap.documentChanges
-                if (changes.isEmpty()) return@addSnapshotListener
+                if (changes.isEmpty()) {
+                    AppStartupState.isFirstDataReady = true
+                    return@addSnapshotListener
+                }
 
                 val isFirstSnapshot = !hasReceivedFirstSnapshot
                 hasReceivedFirstSnapshot = true
 
-                viewModelScope.launch(Dispatchers.Default) {
+                // ★ 效能：等第一批數據處理完、emit 咗先收 Splash，避免 Splash 收起後先閃空列表
+                viewModelScope.launch(storeDispatcher) {
                     val remoteAdded = ArrayList<String>(changes.size)
                     val remoteRemoved = ArrayList<String>(changes.size)
 
@@ -309,6 +342,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
 
                     if (remoteAdded.isEmpty() && remoteRemoved.isEmpty()) {
                         emitSorted()
+                        if (isFirstSnapshot) AppStartupState.isFirstDataReady = true
                         return@launch
                     }
 
@@ -319,6 +353,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
                         _deletingIds.update { it + remoteRemoved.toSet() }
                     }
                     emitSorted()
+                    if (isFirstSnapshot) AppStartupState.isFirstDataReady = true
 
                     if (remoteAdded.isNotEmpty() && !isFirstSnapshot) {
                         val ids = remoteAdded.toSet()
@@ -331,8 +366,10 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
                         val ids = remoteRemoved.toSet()
                         viewModelScope.launch {
                             delay(900)
-                            for (id in ids) ghostRecordsById.remove(id)
-                            emitSorted()
+                            withContext(storeDispatcher) {
+                                for (id in ids) ghostRecordsById.remove(id)
+                                emitSorted()
+                            }
                             _deletingIds.update { it - ids }
                         }
                     }
@@ -344,10 +381,12 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         val newId = db.collection("records").document().id
         val toSave = record.copy(id = newId)
         getTimestampMeta(toSave.timestamp)
-        recordsById[newId] = toSave
-        _justAddedIds.update { it + newId }
-        emitSorted()
         onIdReady(newId)
+        viewModelScope.launch(storeDispatcher) {
+            recordsById[newId] = toSave
+            _justAddedIds.update { it + newId }
+            emitSorted()
+        }
         viewModelScope.launch {
             delay(800)
             _justAddedIds.update { it - newId }
@@ -359,26 +398,28 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateRecord(id: String, amount: Double, note: String, category: String, timestamp: Long) {
         getTimestampMeta(timestamp)
-        val existing = recordsById[id] ?: return
+        viewModelScope.launch(storeDispatcher) {
+            val existing = recordsById[id] ?: return@launch
 
-        val newIconUrl = if (existing.note != note) {
-            latestIconForNote(note)
-        } else {
-            existing.iconUrl
-        }
+            val newIconUrl = if (existing.note != note) {
+                latestIconForNote(note)
+            } else {
+                existing.iconUrl
+            }
 
-        recordsById[id] = existing.copy(
-            amount = amount, note = note, category = category, timestamp = timestamp, iconUrl = newIconUrl
-        )
-        emitSorted()
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                db.collection("records").document(id).update(mapOf(
-                    "amount" to amount, "note" to note,
-                    "category" to category, "timestamp" to timestamp,
-                    "iconUrl" to newIconUrl
-                )).await()
-            } catch (_: Exception) {}
+            recordsById[id] = existing.copy(
+                amount = amount, note = note, category = category, timestamp = timestamp, iconUrl = newIconUrl
+            )
+            emitSorted()
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    db.collection("records").document(id).update(mapOf(
+                        "amount" to amount, "note" to note,
+                        "category" to category, "timestamp" to timestamp,
+                        "iconUrl" to newIconUrl
+                    )).await()
+                } catch (_: Exception) {}
+            }
         }
     }
 
@@ -387,9 +428,11 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun commitDelete(id: String) {
         _deletingIds.update { it - id }
-        recordsById.remove(id)
-        ghostRecordsById.remove(id)
-        emitSorted()
+        viewModelScope.launch(storeDispatcher) {
+            recordsById.remove(id)
+            ghostRecordsById.remove(id)
+            emitSorted()
+        }
         viewModelScope.launch(Dispatchers.IO) {
             try { db.collection("records").document(id).delete().await() } catch (_: Exception) {}
         }
@@ -399,11 +442,13 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun restoreRecord(record: Record) {
         getTimestampMeta(record.timestamp)
-        recordsById[record.id] = record
-        ghostRecordsById.remove(record.id)
-        _deletingIds.update { it - record.id }
-        _justAddedIds.update { it + record.id }
-        emitSorted()
+        viewModelScope.launch(storeDispatcher) {
+            recordsById[record.id] = record
+            ghostRecordsById.remove(record.id)
+            _deletingIds.update { it - record.id }
+            _justAddedIds.update { it + record.id }
+            emitSorted()
+        }
         viewModelScope.launch {
             delay(800)
             _justAddedIds.update { it - record.id }
@@ -585,8 +630,9 @@ internal fun computeLedgerUiState(
 
     val base = if (filter.modeOn) catMonthFiltered else records
     val futureCutoff = now + 60_000L
-    val ledgerRecords = if (filter.showFuture) base else base.filter { it.timestamp <= futureCutoff }
 
+    // ★ 效能：未來過濾、日期 grouping、TopStats 統計合併成單趟掃描，getTimestampMeta 每筆只查一次
+    val ledgerRecords = ArrayList<Record>(base.size)
     var hasIncome = false
     var hasExpense = false
     var totalIncome = 0.0
@@ -596,14 +642,25 @@ internal fun computeLedgerUiState(
     var allSameNote = true
 
     val currentMonthKey = getTimestampMeta(now).monthKey
-    val topStatRecords = when {
-        !filter.modeOn -> ledgerRecords.filter { getTimestampMeta(it.timestamp).monthKey == currentMonthKey }
-        filterMon == null -> ledgerRecords
-        else -> ledgerRecords.filter { getTimestampMeta(it.timestamp).monthKey == filterMon }
+    // null 代表 TopStats 計全部 ledgerRecords
+    val topStatMonthKey: String? = when {
+        !filter.modeOn -> currentMonthKey
+        filterMon == null -> null
+        else -> filterMon
     }
 
-    for (r in topStatRecords) {
-        if (r.id !in deletingIds && r.category != "還錢") {
+    for (r in base) {
+        if (!filter.showFuture && r.timestamp > futureCutoff) continue
+        ledgerRecords.add(r)
+        val meta = getTimestampMeta(r.timestamp)
+        groupedMap.getOrPut(meta.dateKey) { ArrayList() }.add(r)
+        if (filter.modeOn && allSameNote) {
+            if (firstNote == null) firstNote = r.note
+            else if (firstNote != r.note) allSameNote = false
+        }
+        if ((topStatMonthKey == null || meta.monthKey == topStatMonthKey) &&
+            r.id !in deletingIds && r.category != "還錢"
+        ) {
             if (r.category == INCOME_CATEGORY) {
                 hasIncome = true; totalIncome += r.amount
             } else {
@@ -612,22 +669,15 @@ internal fun computeLedgerUiState(
         }
     }
 
-    for (r in ledgerRecords) {
-        val dKey = getTimestampMeta(r.timestamp).dateKey
-        groupedMap.getOrPut(dKey) { ArrayList() }.add(r)
-        if (filter.modeOn && allSameNote) {
-            if (firstNote == null) firstNote = r.note
-            else if (firstNote != r.note) allSameNote = false
-        }
-    }
-
     val groupedByDate = groupedMap.entries.map { it.key to it.value }
     val isExactNoteFilter = filter.modeOn && ledgerRecords.isNotEmpty() && allSameNote
 
     val finalTopNotes = if (filter.showFuture) noteIndex.topNotes else {
+        val wantedNotes = noteIndex.topNotes.mapTo(HashSet()) { it.first }
         val notesWithPast = HashSet<String>()
         for (r in records) {
-            if (r.timestamp <= futureCutoff && r.note.isNotBlank()) notesWithPast.add(r.note)
+            if (notesWithPast.size >= wantedNotes.size) break
+            if (r.timestamp <= futureCutoff && r.note in wantedNotes) notesWithPast.add(r.note)
         }
         noteIndex.topNotes.filter { it.first in notesWithPast }
     }
@@ -946,4 +996,100 @@ fun computeWeeklyExpenses(records: List<Record>): List<WeeklyExpenseDay> {
         )
     }
     return result
+}
+
+// =========================================================
+//  ★ 還款提醒（由 MainActivity 搬過嚟，喺 Default 線程計）
+// =========================================================
+@Immutable
+internal data class RepaymentReminderInfo(
+    val note: String,
+    val dueMonth: Int,
+    val dueDay: Int,
+    val amount: Double = 0.0,
+    val daysRemaining: Int = 0,
+    val allPending: List<RepaymentReminderInfo> = emptyList()
+)
+
+internal fun computeRepaymentReminder(records: List<Record>): RepaymentReminderInfo? {
+    val nowMeta = getTimestampMeta(System.currentTimeMillis())
+    val curMonthKey = nowMeta.monthKey
+    val prevMonthKey = shiftMonthKey(curMonthKey, -1)
+    val nextMonthKey = shiftMonthKey(curMonthKey, 1)
+    val nextMonth = if (nowMeta.month == 12) 1 else nowMeta.month + 1
+    val maxDayThisMonth = Calendar.getInstance().getActualMaximum(Calendar.DAY_OF_MONTH)
+
+    // ★ 效能：單趟掃描分桶，唔再三次全量 filter
+    val prevRepayments = ArrayList<Record>()
+    val curRepayments = ArrayList<Record>()
+    val nextRepayments = ArrayList<Record>()
+    for (r in records) {
+        if (r.category != "還錢") continue
+        when (getTimestampMeta(r.timestamp).monthKey) {
+            prevMonthKey -> prevRepayments.add(r)
+            curMonthKey -> curRepayments.add(r)
+            nextMonthKey -> nextRepayments.add(r)
+        }
+    }
+
+    val curRepaidCards = curRepayments
+        .map { it.note.trim().ifBlank { "還錢" } }
+        .toSet()
+    val nextRepaidCards = nextRepayments
+        .map { it.note.trim().ifBlank { "還錢" } }
+        .toSet()
+
+    val pending = mutableListOf<RepaymentReminderInfo>()
+    val addedCards = mutableSetOf<String>()
+
+    // 1. 本月待還（根據上月還款日，提早 5 日開始提示，今個月有還款記錄即隱藏）
+    prevRepayments
+        .groupBy { it.note.trim().ifBlank { "還錢" } }
+        .forEach { (cardName, group) ->
+            if (cardName in curRepaidCards) return@forEach
+            val effectiveDueDay = group
+                .minOf { getTimestampMeta(it.timestamp).dayOfMonth }
+                .coerceAtMost(maxDayThisMonth)
+            val daysRemaining = effectiveDueDay - nowMeta.dayOfMonth
+            if (daysRemaining <= 5) {
+                pending.add(
+                    RepaymentReminderInfo(
+                        note = cardName,
+                        dueMonth = nowMeta.month,
+                        dueDay = effectiveDueDay,
+                        amount = 0.0,
+                        daysRemaining = daysRemaining
+                    )
+                )
+                addedCards.add(cardName)
+            }
+        }
+
+    // 2. 跨月待還（還款日喺月初 1–5 號，月底距離下月到期 <= 5 日）
+    curRepayments
+        .groupBy { it.note.trim().ifBlank { "還錢" } }
+        .forEach { (cardName, group) ->
+            if (cardName in addedCards || cardName in nextRepaidCards) return@forEach
+            val dueDay = group.minOf { getTimestampMeta(it.timestamp).dayOfMonth }
+            val daysUntilNextDue = (maxDayThisMonth - nowMeta.dayOfMonth) + dueDay
+            if (daysUntilNextDue in 1..5) {
+                pending.add(
+                    RepaymentReminderInfo(
+                        note = cardName,
+                        dueMonth = nextMonth,
+                        dueDay = dueDay,
+                        amount = 0.0,
+                        daysRemaining = daysUntilNextDue
+                    )
+                )
+            }
+        }
+
+    if (pending.isEmpty()) return null
+
+    // 最接近到期（已逾期 → 今日到期 → 剩最少日數）排最前
+    val sorted = pending.sortedWith(
+        compareBy<RepaymentReminderInfo> { it.daysRemaining }.thenBy { it.dueDay }
+    )
+    return sorted.first().copy(allPending = sorted)
 }

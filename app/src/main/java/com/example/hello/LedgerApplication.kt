@@ -1,8 +1,6 @@
 package com.example.hello
 
 import android.app.Application
-import android.os.Handler
-import android.os.Looper
 
 class LedgerApplication : Application() {
     override fun onCreate() {
@@ -12,9 +10,7 @@ class LedgerApplication : Application() {
         ScreenReadFabController.init(this)
         VoiceEdgeGestureController.init(this)
 
-        // 延遲少少等系統 WindowManager 就緒，自動恢復懸浮手勢同 OCR 懸浮掣
-        Handler(Looper.getMainLooper()).postDelayed({
-            try { VoiceEdgeGestureController.refresh(this) } catch (_: Exception) {}
-        }, 600L)
+        // ★ 效能：懸浮手勢/懸浮掣 refresh 改由 MainActivity 喺 IO 線程做（同 onResume），
+        // 唔再喺啟動後 600ms 喺主線程做 WindowManager 操作撞首幾幀動畫
     }
 }
