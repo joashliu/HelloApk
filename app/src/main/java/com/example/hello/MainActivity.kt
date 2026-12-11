@@ -5018,7 +5018,12 @@ fun LedgerContent(
     }
 
     val density = LocalDensity.current
-    val maxCollapsePx = remember(density) { with(density) { 120.dp.toPx() } }
+    // ★ 跟手：收起總距離 = 快速輸入區實際完整高度 + 兩處間距收窄量（8→3dp ×2），
+    // 令高度減少量同手指滑動距離 1:1。未量度到之前用 120dp 兜底。
+    var quickInputFullHeightPx by remember { mutableFloatStateOf(with(density) { 120.dp.toPx() }) }
+    val maxCollapsePx = remember(density, quickInputFullHeightPx) {
+        quickInputFullHeightPx + with(density) { 10.dp.toPx() }
+    }
 
     // 由其他頁撳 FAB 返記帳頁：頂部高度 0→滿（下面內容貼頂，再被一齊推落）
     val headerExpandProgress = remember {
@@ -6098,6 +6103,7 @@ fun LedgerContent(
                                 maxRowsPerPage = 4,
                                 skipAppearAnimation = !isFirstShow || isModeSwitching,
                                 collapseProgressProvider = effectiveCollapseProgressProvider,
+                                onFullHeightPxChanged = { px -> quickInputFullHeightPx = px },
                                 onExpandClick = {
                                     scope.launch {
                                         try {
@@ -10852,6 +10858,7 @@ fun QuickInputSection(
     maxRowsPerPage: Int = 4,
     skipAppearAnimation: Boolean = false,
     collapseProgressProvider: () -> Float = { 0f },
+    onFullHeightPxChanged: (Float) -> Unit = {},
     onExpandClick: () -> Unit = {},
     onClick: (String) -> Unit,
     hiddenQuickNotes: Set<String> = emptySet(),
@@ -11056,6 +11063,11 @@ fun QuickInputSection(
                 animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing),
                 label = "quickPanelHeight"
             )
+
+            // ★ 跟手：將完整高度回報俾外層，令收起距離同手指滑動 1:1
+            LaunchedEffect(targetHeightDp) {
+                onFullHeightPxChanged(with(density) { targetHeightDp.toPx() })
+            }
 
             // 摺疊時高度收到 0，唔留「展開快速輸入」掣位；列表可一路滑到 Top Stats 後便
             // ★ 效能：高度喺 layout 階段先計；內容永遠以完整高度量度一次（量度結果可快取），
