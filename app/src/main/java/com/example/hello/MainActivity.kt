@@ -1,5 +1,6 @@
 package com.example.hello
 
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
@@ -2176,6 +2177,113 @@ private fun getCachedBlurEffect(radiusPx: Int): androidx.compose.ui.graphics.Ren
 // =========================================================
 //  ★ MainApp
 // =========================================================
+
+// =========================================================
+// 🟢 GitHub 更新檢查（用 HttpURLConnection，唔使加額外依賴）
+// =========================================================
+data class GitHubRelease(
+    val version: String,
+    val body: String,
+    val downloadUrl: String
+)
+
+suspend fun checkLatestRelease(repoPath: String): GitHubRelease? = withContext(Dispatchers.IO) {
+    try {
+        val conn = URL("https://api.github.com/repos/$repoPath/releases/latest")
+            .openConnection() as HttpURLConnection
+        conn.requestMethod = "GET"
+        conn.setRequestProperty("Accept", "application/vnd.github.v3+json")
+        conn.setRequestProperty("User-Agent", "LedgerApp")
+        conn.connectTimeout = 10000
+        conn.readTimeout = 10000
+        try {
+            if (conn.responseCode != 200) return@withContext null
+            val json = JSONObject(conn.inputStream.bufferedReader().readText())
+            val tagName = json.optString("tag_name", "")
+            val body = json.optString("body", "")
+            val assets = json.optJSONArray("assets")
+            var apkUrl = ""
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val asset = assets.getJSONObject(i)
+                    if (asset.optString("name", "").endsWith(".apk", ignoreCase = true)) {
+                        apkUrl = asset.optString("browser_download_url", "")
+                        break
+                    }
+                }
+            }
+            if (tagName.isBlank() || apkUrl.isBlank()) return@withContext null
+            GitHubRelease(version = tagName, body = body, downloadUrl = apkUrl)
+        } finally {
+            conn.disconnect()
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+fun isNewerVersion(latest: String, current: String): Boolean {
+    val l = latest.removePrefix("v").split(".").mapNotNull { it.toIntOrNull() }
+    val c = current.removePrefix("v").split(".").mapNotNull { it.toIntOrNull() }
+    for (i in 0 until maxOf(l.size, c.size)) {
+        val lv = l.getOrElse(i) { 0 }
+        val cv = c.getOrElse(i) { 0 }
+        if (lv > cv) return true
+        if (lv < cv) return false
+    }
+    return false
+}
+
+fun getCurrentVersion(context: Context): String = try {
+    context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0"
+} catch (_: Exception) { "1.0" }
+
+suspend fun downloadApk(context: Context, url: String, fileName: String): File? =
+    withContext(Dispatchers.IO) {
+        try {
+            val conn = URL(url).openConnection() as HttpURLConnection
+            conn.connectTimeout = 15000
+            conn.readTimeout = 30000
+            try {
+                if (conn.responseCode != 200) return@withContext null
+                val apkFile = File(context.cacheDir, fileName)
+                conn.inputStream.use { input ->
+                    apkFile.outputStream().use { output -> input.copyTo(output) }
+                }
+                apkFile
+            } finally {
+                conn.disconnect()
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+fun installApk(context: Context, apkFile: File) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                data = Uri.parse("package:${context.packageName}")
+            }
+            context.startActivity(intent)
+            Toast.makeText(context, "請允許安裝未知來源應用後重試", Toast.LENGTH_LONG).show()
+            return
+        }
+    }
+    val apkUri = FileProvider.getUriForFile(
+        context, "${context.packageName}.fileprovider", apkFile
+    )
+    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(apkUri, "application/vnd.android.package-archive")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(installIntent)
+}
+
+// =========================================================
+//  到期還錢提示 - 輔助函數
+// =========================================================
 private fun formatRepayStatusText(daysRemaining: Int): String = when {
     daysRemaining < 0 -> "已逾期"
     daysRemaining == 0 -> "今日到期"
@@ -2300,8 +2408,6 @@ private fun RepaymentReminderBanner(
         remember { mutableFloatStateOf(1f) }
     }
 
-    // ★ 效能：文字/圖示顏色用量化版 pulse（每 1/24 步先變），避免每幀重組；
-    // 背景漸變仍然喺 drawBehind 用平滑版，視覺上睇唔出分別
     val pulseQuantizedState = remember(pulseState) {
         derivedStateOf { (pulseState.value * 24f).roundToInt() / 24f }
     }
@@ -2492,6 +2598,10 @@ fun MainApp(
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
+    // 🟢 GitHub 更新檢查 state
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var updateRelease by remember { mutableStateOf<GitHubRelease?>(null) }
+
     // ★ 效能：collectAsStateWithLifecycle（背景時停止收集）+ 統計由 ViewModel 喺 Default 線程計好先派落嚟
     val lastSavedCategory by vm.lastSavedCategory.collectAsStateWithLifecycle()
     val ui by vm.ledgerUiState.collectAsStateWithLifecycle()
@@ -2649,34 +2759,34 @@ fun MainApp(
     var lastManualAmountInputMs by remember { mutableLongStateOf(0L) }
 
     // iOS 風格流體展開：高阻尼、輕微 overshoot，總體約 0.35s
-val keyboardAnimProgress = remember { Animatable(0f) }
-var isDraggingKeyboard by remember { mutableStateOf(false) }
+    val keyboardAnimProgress = remember { Animatable(0f) }
+    var isDraggingKeyboard by remember { mutableStateOf(false) }
 
-LaunchedEffect(showKeyboard) {
-    if (isDraggingKeyboard) return@LaunchedEffect
-    if (showKeyboard) {
-        if (keyboardAnimProgress.value < 0.02f) {
-            keyboardAnimProgress.snapTo(0f)
+    LaunchedEffect(showKeyboard) {
+        if (isDraggingKeyboard) return@LaunchedEffect
+        if (showKeyboard) {
+            if (keyboardAnimProgress.value < 0.02f) {
+                keyboardAnimProgress.snapTo(0f)
+            }
+            keyboardAnimProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.86f,
+                    stiffness = 420f,
+                    visibilityThreshold = 0.001f
+                )
+            )
+        } else {
+            keyboardAnimProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = 0.92f,
+                    stiffness = 480f,
+                    visibilityThreshold = 0.001f
+                )
+            )
         }
-        keyboardAnimProgress.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = 0.86f,
-                stiffness = 420f,
-                visibilityThreshold = 0.001f
-            )
-        )
-    } else {
-        keyboardAnimProgress.animateTo(
-            targetValue = 0f,
-            animationSpec = spring(
-                dampingRatio = 0.92f,
-                stiffness = 480f,
-                visibilityThreshold = 0.001f
-            )
-        )
     }
-}
 
     // 持續保存草稿同開關狀態
     LaunchedEffect(showKeyboard, keyboardState) {
@@ -3097,155 +3207,183 @@ LaunchedEffect(showKeyboard) {
                 }
             )
 
-            // ===== 4 個頁面容器 =====
-            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-
-                // ===== Page 0: 記帳 =====
-                if (0 in visitedPages) {
-                    Box(Modifier.fillMaxSize().pageTransitionLayer(0)) {
-                        LedgerContent(
-                            isFirstShow = !ledgerHasBeenShownOnce,
-                            loading = ui.loading,
-                            filtered = ui.ledgerRecords,
-                            groupedByDate = ui.groupedByDate,
-                            topNotes = ui.topNotes,
-                            noteIconMap = ui.noteIconMap,
-                            noteCategoryMap = ui.noteCategoryMap,
-                            noteUsageCount = ui.noteUsageCount,
-                            hasIncome = ui.hasIncome,
-                            hasExpense = ui.hasExpense,
-                            totalIncome = ui.totalIncome,
-                            totalExpense = ui.totalExpense,
-                            // 用 filter.modeOn（即時）而非 appliedFilterMode，令退出篩選時頂部卡 + 7日支出立刻開始過渡
-                            filterMode = filter.modeOn,
-                            filterCategory = ui.appliedFilterCategory,
-                            onFilterCategoryChange = { vm.setFilterCategory(it) },
-                            filterMonth = ui.appliedFilterMonth,
-                            onFilterMonthChange = { vm.setFilterMonth(it) },
-                            filterStartTimeMin = filter.startTimeMin,
-                            filterEndTimeMin = filter.endTimeMin,
-                            onFilterTimeRangeChange = { s, e -> vm.setFilterTimeRange(s, e) },
-                            availableMonths = ui.availableMonths,
-                            visibleCategories = ui.visibleCategories,
-                            expandedId = expandedId,
-                            onExpandChange = { expandedId = it },
-                            isExactNoteFilter = ui.isExactNoteFilter,
-                            onQuickInputClick = { name ->
-                                val savedInput = loadLastNoteInput(name)
-                                if (savedInput != null) {
-                                    openKeyboardForNew(
-                                        note = name,
-                                        amount = savedInput.first,
-                                        forceCurrency = savedInput.second
-                                    )
+            // ===== 4 個頁面容器（🟢 下拉檢查 GitHub 更新） =====
+            PullToRefreshBox(
+                isRefreshing = isCheckingUpdate,
+                onRefresh = {
+                    // 轉場中唔好觸發，避免動畫打架
+                    if (leavingPage == null) {
+                        isCheckingUpdate = true
+                        scope.launch {
+                            try {
+                                // 🟢 換成你自己嘅 GitHub owner/repo
+                                val release = checkLatestRelease("你的用戶名/你的Repo名")
+                                if (release != null &&
+                                    isNewerVersion(release.version, getCurrentVersion(context))
+                                ) {
+                                    updateRelease = release
                                 } else {
-                                    val amt = ui.recentAmountByNote[name]
-                                    openKeyboardForNew(
-                                        note = name,
-                                        amount = if (amt != null && amt > 0.0) amt else null,
-                                        forceCurrency = if (amt != null && amt > 0.0) "HKD" else null
-                                    )
+                                    Toast.makeText(context, "已是最新版本", Toast.LENGTH_SHORT).show()
                                 }
-                            },
-                            onCopyClick = { openKeyboardForCopy(it) },
-                            onEditClick = { openKeyboardForEdit(it) },
-                            onDeleteClick = { deleteRecordWithUndo(it) },
-                            onChangeIconClick = { iconTargetRecord = it; showIconSourceDialog = true },
-                            onFilterByName = { name ->
-                                val trimmed = name.trim()
-                                filterSearch = TextFieldValue(trimmed)
-                                vm.filterByName(trimmed)
-                            },
-                            showKeyboard = showKeyboard,
-                            showFuture = filter.showFuture,
-                            onShowFutureChange = { vm.setShowFuture(it) },
-                            scrollToTopTrigger = scrollToTopTrigger,
-                            justAddedIds = justAddedIds,
-                            deletingIds = deletingIds,
-                            afterSaveHint = afterSaveHint,
-                            afterSaveHintVisible = afterSaveHintVisible,
-                            keyboardProgressProvider = keyboardProgressProvider,
-                            weeklyExpenses = weeklyExpenses,
-                            shouldPlayWeeklyIntro = !hasPlayedWeeklyIntro && !ui.loading,
-                            onWeeklyIntroFinished = { hasPlayedWeeklyIntro = true },
-                            hiddenQuickNotes = ui.hiddenQuickNotes,
-                            onHideNote = { vm.hideQuickNote(it) },
-                            onUnhideNote = { vm.unhideQuickNote(it) },
-                            quickInputScrollToFirstTrigger = quickInputScrollToFirstTrigger,
-                            headerEnterFromHidden = headerEnterFromHidden,
-                            onHeaderEnterConsumed = { headerEnterFromHidden = false }
-                        )
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "檢查失敗：${e.message}", Toast.LENGTH_SHORT).show()
+                            } finally {
+                                isCheckingUpdate = false
+                            }
+                        }
                     }
-                }
+                },
+                modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()
+            ) {
+                Box(Modifier.fillMaxSize()) {
 
-                // ===== Page 1: 比較 =====
-                if (1 in visitedPages) {
-                    Box(Modifier.fillMaxSize().pageTransitionLayer(1)) {
-                        val compareMonthA by vm.compareMonthA.collectAsStateWithLifecycle()
-                        val compareMonthB by vm.compareMonthB.collectAsStateWithLifecycle()
-                        val compareUi by vm.compareUiState.collectAsStateWithLifecycle()
-                        CompareContent(
-                            compareUi = compareUi,
-                            selectedMonthA = compareMonthA,
-                            onMonthAChange = { newA ->
-                                var newB = compareMonthB
-                                if (newA == newB) newB = shiftMonthKey(newA, 1)
-                                vm.setCompareMonthA(newA)
-                                if (newB != compareMonthB) vm.setCompareMonthB(newB)
-                            },
-                            selectedMonthB = compareMonthB,
-                            onMonthBChange = { newB ->
-                                var newA = compareMonthA
-                                if (newB == newA) newA = shiftMonthKey(newB, -1)
-                                vm.setCompareMonthB(newB)
-                                if (newA != compareMonthA) vm.setCompareMonthA(newA)
-                            },
-                            onAddClick = { goLedgerAndAdd { openKeyboardForNew() } }
-                        )
-                    }
-                }
-
-                // ===== Page 2: 月曆 =====
-                if (2 in visitedPages) {
-                    val active = currentPage == 2
-                    Box(Modifier.fillMaxSize().pageTransitionLayer(2)) {
-                        val calendarMonthKey by vm.calendarMonthKey.collectAsStateWithLifecycle()
-                        val calendarFilterCategory by vm.calendarFilterCategory.collectAsStateWithLifecycle()
-                        val calendarUi by vm.calendarUiState.collectAsStateWithLifecycle()
-                        CalendarContent(
-                            calendarUi = calendarUi,
-                            currentMonthKey = calendarMonthKey,
-                            onMonthChange = { vm.setCalendarMonthKey(it) },
-                            filterCategory = calendarFilterCategory,
-                            onFilterCategoryChange = { vm.setCalendarFilterCategory(it) },
-                            onCopyClick = { r -> goLedgerAndAdd { openKeyboardForCopy(r) } },
-                            onEditClick = { r -> goLedgerAndAdd { openKeyboardForEdit(r) } },
-                            onFilterClick = { r ->
-                                goLedgerAndAdd {
-                                    val trimmed = r.note.trim()
+                    // ===== Page 0: 記帳 =====
+                    if (0 in visitedPages) {
+                        Box(Modifier.fillMaxSize().pageTransitionLayer(0)) {
+                            LedgerContent(
+                                isFirstShow = !ledgerHasBeenShownOnce,
+                                loading = ui.loading,
+                                filtered = ui.ledgerRecords,
+                                groupedByDate = ui.groupedByDate,
+                                topNotes = ui.topNotes,
+                                noteIconMap = ui.noteIconMap,
+                                noteCategoryMap = ui.noteCategoryMap,
+                                noteUsageCount = ui.noteUsageCount,
+                                hasIncome = ui.hasIncome,
+                                hasExpense = ui.hasExpense,
+                                totalIncome = ui.totalIncome,
+                                totalExpense = ui.totalExpense,
+                                // 用 filter.modeOn（即時）而非 appliedFilterMode，令退出篩選時頂部卡 + 7日支出立刻開始過渡
+                                filterMode = filter.modeOn,
+                                filterCategory = ui.appliedFilterCategory,
+                                onFilterCategoryChange = { vm.setFilterCategory(it) },
+                                filterMonth = ui.appliedFilterMonth,
+                                onFilterMonthChange = { vm.setFilterMonth(it) },
+                                filterStartTimeMin = filter.startTimeMin,
+                                filterEndTimeMin = filter.endTimeMin,
+                                onFilterTimeRangeChange = { s, e -> vm.setFilterTimeRange(s, e) },
+                                availableMonths = ui.availableMonths,
+                                visibleCategories = ui.visibleCategories,
+                                expandedId = expandedId,
+                                onExpandChange = { expandedId = it },
+                                isExactNoteFilter = ui.isExactNoteFilter,
+                                onQuickInputClick = { name ->
+                                    val savedInput = loadLastNoteInput(name)
+                                    if (savedInput != null) {
+                                        openKeyboardForNew(
+                                            note = name,
+                                            amount = savedInput.first,
+                                            forceCurrency = savedInput.second
+                                        )
+                                    } else {
+                                        val amt = ui.recentAmountByNote[name]
+                                        openKeyboardForNew(
+                                            note = name,
+                                            amount = if (amt != null && amt > 0.0) amt else null,
+                                            forceCurrency = if (amt != null && amt > 0.0) "HKD" else null
+                                        )
+                                    }
+                                },
+                                onCopyClick = { openKeyboardForCopy(it) },
+                                onEditClick = { openKeyboardForEdit(it) },
+                                onDeleteClick = { deleteRecordWithUndo(it) },
+                                onChangeIconClick = { iconTargetRecord = it; showIconSourceDialog = true },
+                                onFilterByName = { name ->
+                                    val trimmed = name.trim()
                                     filterSearch = TextFieldValue(trimmed)
                                     vm.filterByName(trimmed)
-                                }
-                            },
-                            onDeleteClick = { deleteRecordWithUndo(it) },
-                            onChangeIconClick = { iconTargetRecord = it; showIconSourceDialog = true },
-                            onAddClick = { goLedgerAndAdd { openKeyboardForNew() } },
-                            deletingIds = deletingIds,
-                            justAddedIds = justAddedIds,
-                            isActive = active
-                        )
+                                },
+                                showKeyboard = showKeyboard,
+                                showFuture = filter.showFuture,
+                                onShowFutureChange = { vm.setShowFuture(it) },
+                                scrollToTopTrigger = scrollToTopTrigger,
+                                justAddedIds = justAddedIds,
+                                deletingIds = deletingIds,
+                                afterSaveHint = afterSaveHint,
+                                afterSaveHintVisible = afterSaveHintVisible,
+                                keyboardProgressProvider = keyboardProgressProvider,
+                                weeklyExpenses = weeklyExpenses,
+                                shouldPlayWeeklyIntro = !hasPlayedWeeklyIntro && !ui.loading,
+                                onWeeklyIntroFinished = { hasPlayedWeeklyIntro = true },
+                                hiddenQuickNotes = ui.hiddenQuickNotes,
+                                onHideNote = { vm.hideQuickNote(it) },
+                                onUnhideNote = { vm.unhideQuickNote(it) },
+                                quickInputScrollToFirstTrigger = quickInputScrollToFirstTrigger,
+                                headerEnterFromHidden = headerEnterFromHidden,
+                                onHeaderEnterConsumed = { headerEnterFromHidden = false }
+                            )
+                        }
                     }
-                }
 
-                // ===== Page 3: 透視 =====
-                if (3 in visitedPages) {
-                    Box(Modifier.fillMaxSize().pageTransitionLayer(3)) {
-                        val pivotUi by vm.pivotUiState.collectAsStateWithLifecycle()
-                        PivotContent(
-                            pivotUi = pivotUi,
-                            onYearChange = { vm.setPivotYear(it) },
-                            onAddClick = { goLedgerAndAdd { openKeyboardForNew() } }
-                        )
+                    // ===== Page 1: 比較 =====
+                    if (1 in visitedPages) {
+                        Box(Modifier.fillMaxSize().pageTransitionLayer(1)) {
+                            val compareMonthA by vm.compareMonthA.collectAsStateWithLifecycle()
+                            val compareMonthB by vm.compareMonthB.collectAsStateWithLifecycle()
+                            val compareUi by vm.compareUiState.collectAsStateWithLifecycle()
+                            CompareContent(
+                                compareUi = compareUi,
+                                selectedMonthA = compareMonthA,
+                                onMonthAChange = { newA ->
+                                    var newB = compareMonthB
+                                    if (newA == newB) newB = shiftMonthKey(newA, 1)
+                                    vm.setCompareMonthA(newA)
+                                    if (newB != compareMonthB) vm.setCompareMonthB(newB)
+                                },
+                                selectedMonthB = compareMonthB,
+                                onMonthBChange = { newB ->
+                                    var newA = compareMonthA
+                                    if (newB == newA) newA = shiftMonthKey(newB, -1)
+                                    vm.setCompareMonthB(newB)
+                                    if (newA != compareMonthA) vm.setCompareMonthA(newA)
+                                },
+                                onAddClick = { goLedgerAndAdd { openKeyboardForNew() } }
+                            )
+                        }
+                    }
+
+                    // ===== Page 2: 月曆 =====
+                    if (2 in visitedPages) {
+                        val active = currentPage == 2
+                        Box(Modifier.fillMaxSize().pageTransitionLayer(2)) {
+                            val calendarMonthKey by vm.calendarMonthKey.collectAsStateWithLifecycle()
+                            val calendarFilterCategory by vm.calendarFilterCategory.collectAsStateWithLifecycle()
+                            val calendarUi by vm.calendarUiState.collectAsStateWithLifecycle()
+                            CalendarContent(
+                                calendarUi = calendarUi,
+                                currentMonthKey = calendarMonthKey,
+                                onMonthChange = { vm.setCalendarMonthKey(it) },
+                                filterCategory = calendarFilterCategory,
+                                onFilterCategoryChange = { vm.setCalendarFilterCategory(it) },
+                                onCopyClick = { r -> goLedgerAndAdd { openKeyboardForCopy(r) } },
+                                onEditClick = { r -> goLedgerAndAdd { openKeyboardForEdit(r) } },
+                                onFilterClick = { r ->
+                                    goLedgerAndAdd {
+                                        val trimmed = r.note.trim()
+                                        filterSearch = TextFieldValue(trimmed)
+                                        vm.filterByName(trimmed)
+                                    }
+                                },
+                                onDeleteClick = { deleteRecordWithUndo(it) },
+                                onChangeIconClick = { iconTargetRecord = it; showIconSourceDialog = true },
+                                onAddClick = { goLedgerAndAdd { openKeyboardForNew() } },
+                                deletingIds = deletingIds,
+                                justAddedIds = justAddedIds,
+                                isActive = active
+                            )
+                        }
+                    }
+
+                    // ===== Page 3: 透視 =====
+                    if (3 in visitedPages) {
+                        Box(Modifier.fillMaxSize().pageTransitionLayer(3)) {
+                            val pivotUi by vm.pivotUiState.collectAsStateWithLifecycle()
+                            PivotContent(
+                                pivotUi = pivotUi,
+                                onYearChange = { vm.setPivotYear(it) },
+                                onAddClick = { goLedgerAndAdd { openKeyboardForNew() } }
+                            )
+                        }
                     }
                 }
             }
@@ -3416,6 +3554,58 @@ LaunchedEffect(showKeyboard) {
                 }
             }
         }
+    }
+
+    // =========================================================
+    // 🟢 GitHub 更新 Dialog
+    // =========================================================
+    updateRelease?.let { release ->
+        AlertDialog(
+            onDismissRequest = { updateRelease = null },
+            title = {
+                Text(
+                    "發現新版本 ${release.version}",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp
+                )
+            },
+            text = {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 300.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        release.body.ifBlank { "（此版本沒有提供更新說明）" },
+                        fontSize = 13.sp,
+                        color = TEXT_SECONDARY
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        val apk = downloadApk(context, release.downloadUrl, "update.apk")
+                        if (apk != null) {
+                            updateRelease = null
+                            installApk(context, apk)
+                        } else {
+                            Toast.makeText(context, "下載失敗，請檢查網絡", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }) {
+                    Text("立即更新", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { updateRelease = null }) {
+                    Text("稍後", color = TEXT_SECONDARY)
+                }
+            },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = SURFACE_CARD
+        )
     }
 
     if (showIconSourceDialog) {
