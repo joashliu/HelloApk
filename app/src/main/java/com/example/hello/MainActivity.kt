@@ -1,5 +1,6 @@
 package com.example.hello
 
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
@@ -2475,6 +2476,7 @@ private fun RepaymentReminderBanner(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)   // 🟢 加呢行（PullToRefreshBox 係 experimental）
 @Composable
 fun MainApp(
     keyboardLaunchToken: Int = 0,
@@ -2491,6 +2493,9 @@ fun MainApp(
 
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+
+    // 🟢 GitHub 更新 state（邏輯喺 GitHubUpdater.kt）
+    val gitHubUpdate = rememberGitHubUpdateState()
 
     // ★ 效能：collectAsStateWithLifecycle（背景時停止收集）+ 統計由 ViewModel 喺 Default 線程計好先派落嚟
     val lastSavedCategory by vm.lastSavedCategory.collectAsStateWithLifecycle()
@@ -3097,8 +3102,18 @@ LaunchedEffect(showKeyboard) {
                 }
             )
 
-            // ===== 4 個頁面容器 =====
-            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+            // ===== 4 個頁面容器（🟢 下拉檢查 GitHub 更新） =====
+            PullToRefreshBox(
+                isRefreshing = gitHubUpdate.isChecking,
+                onRefresh = {
+                    // 轉場中唔好觸發，避免動畫打架
+                    if (leavingPage == null) {
+                        gitHubUpdate.triggerCheck(context, scope)
+                    }
+                },
+                modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()
+            ) {
+                Box(Modifier.fillMaxSize()) {
 
                 // ===== Page 0: 記帳 =====
                 if (0 in visitedPages) {
@@ -3248,7 +3263,8 @@ LaunchedEffect(showKeyboard) {
                         )
                     }
                 }
-            }
+                }   // 🟢 閉合內層 Box(Modifier.fillMaxSize())
+            }       // 🟢 閉合 PullToRefreshBox
         }
 
         AnimatedVisibility(
@@ -3417,6 +3433,11 @@ LaunchedEffect(showKeyboard) {
             }
         }
     }
+
+    // =========================================================
+    // 🟢 GitHub 更新 Dialog（邏輯喺 GitHubUpdater.kt）
+    // =========================================================
+    GitHubUpdateDialog(gitHubUpdate)
 
     if (showIconSourceDialog) {
         val target = iconTargetRecord
