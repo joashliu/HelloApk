@@ -2653,9 +2653,23 @@ fun MainApp(
 
     var lastManualAmountInputMs by remember { mutableLongStateOf(0L) }
 
-    // iOS 風格流體展開：高阻尼、輕微 overshoot，總體約 0.35s
+    // ★ iOS 27 開 App 式展開：SpringBoard genieFullScreenCenterRowZoomUpSettings，
+    // 開 0.24s、關 0.336s，damping ratio 1（零 overshoot、唔回彈）；進度本身就係 spring 輸出，唔再疊加 easing
 val keyboardAnimProgress = remember { Animatable(0f) }
 var isDraggingKeyboard by remember { mutableStateOf(false) }
+
+// ★ 背景退後：iOS 開 App 時主畫面縮到 0.88，0.7s spring、damping 0.88
+val homeScale = remember { Animatable(1f) }
+LaunchedEffect(showKeyboard) {
+    homeScale.animateTo(
+        targetValue = if (showKeyboard) 0.88f else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.88f,
+            stiffness = 80f,
+            visibilityThreshold = 0.001f
+        )
+    )
+}
 
 LaunchedEffect(showKeyboard) {
     if (isDraggingKeyboard) return@LaunchedEffect
@@ -2666,8 +2680,8 @@ LaunchedEffect(showKeyboard) {
         keyboardAnimProgress.animateTo(
             targetValue = 1f,
             animationSpec = spring(
-                dampingRatio = 0.86f,
-                stiffness = 420f,
+                dampingRatio = 1f,
+                stiffness = 685f,
                 visibilityThreshold = 0.001f
             )
         )
@@ -2675,8 +2689,8 @@ LaunchedEffect(showKeyboard) {
         keyboardAnimProgress.animateTo(
             targetValue = 0f,
             animationSpec = spring(
-                dampingRatio = 0.92f,
-                stiffness = 480f,
+                dampingRatio = 1f,
+                stiffness = 350f,
                 visibilityThreshold = 0.001f
             )
         )
@@ -3085,7 +3099,14 @@ LaunchedEffect(showKeyboard) {
 
     Box(Modifier.fillMaxSize().background(SURFACE_BG)) {
 
-        Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().graphicsLayer {
+                // ★ iOS 開 App：背後主畫面縮細退後，鍵盤打開時縮到 0.88
+                scaleX = homeScale.value
+                scaleY = homeScale.value
+                transformOrigin = TransformOrigin(0.5f, 0.5f)
+            }
+        ) {
             // ===== 全局最頂到期還錢提示條 =====
             RepaymentReminderBanner(
                 info = repaymentReminder,
@@ -4512,32 +4533,17 @@ private fun AnimatedKeyboardLayer(
     val isActive = currentP > 0.001f || showKeyboard
     if (!isActive) return
 
-    val density = LocalDensity.current
     val baseBottom = if (imeOpen) 8.dp else 20.dp
 
-    // ===== 進度衍生曲線（關閉時自動反向）=====
-    val p = currentP.coerceIn(0f, 1.15f)          // 允許輕微 overshoot
-    val pClamped = p.coerceIn(0f, 1f)
-    val easedP = FastOutSlowInEasing.transform(pClamped)
-    val sinP = kotlin.math.sin(pClamped * Math.PI.toFloat())
-
-    // 3D 側斜主曲線：起步已有斜角，中段放大時維持強烈立體感，到位精準歸零
-    val tiltFactor = (1f - easedP) * 0.65f + sinP * 0.55f
-    val overshootDelta = (p - 1f).coerceAtLeast(0f)
-
-    // 三軸聯動：由右下角 FAB 側斜翻起再拍平（overshoot 時輕微回彈）
-    val rotX = tiltFactor * 26f - overshootDelta * 14f      // 上緣向後仰再前翻拍平
-    val rotY = -tiltFactor * 22f + overshootDelta * 12f     // 左側深斜入畫面，拉出 3D 側斜感
-    val rotZ = -tiltFactor * 4.5f + overshootDelta * 2.5f   // 輕微對角甩出弧度
+    // ===== iOS 27 開 App：進度本身就係臨界阻尼 spring 輸出（0.24s 開／0.336s 關），
+    // 唔傾斜、唔回彈、唔浮起；圓角跟住進度由 FAB 近似圓形變到面板 34.dp
+    val pClamped = currentP.coerceIn(0f, 1f)
 
     // 圓角：FAB 近似圓形 → 面板 34.dp
-    val cornerDp = androidx.compose.ui.util.lerp(28f, 34f, easedP)
+    val cornerDp = androidx.compose.ui.util.lerp(28f, 34f, pClamped)
 
     // 內容透明度：稍後於幾何出現，避免同 FAB 重影
     val contentAlpha = ((pClamped - 0.06f) / 0.32f).coerceIn(0f, 1f)
-
-    // 動態曲面光影強度（只喺翻轉途中出現，到位後歸零）
-    val sheenAlpha = (tiltFactor * 0.22f).coerceIn(0f, 0.24f)
 
     Box(
         modifier = modifier
@@ -4559,21 +4565,10 @@ private fun AnimatedKeyboardLayer(
                     transformOrigin = TransformOrigin(0.92f, 0.95f)
                 }
 
-                // 縮放：由 FAB 尺寸起步，允許輕微 overshoot 後回落
-                val baseScale = 0.12f + 0.88f * easedP
-                val overshoot = if (p > 1f) 1f + overshootDelta * 0.55f else 1f
-                val s = baseScale * overshoot
+                // 縮放：由 FAB 尺寸起步，臨界阻尼、唔回彈；圓角同縮放一齊走，唔使另外傾斜
+                val s = 0.12f + 0.88f * pClamped
                 scaleX = s
                 scaleY = s
-
-                // 3D 側斜翻轉 + 拉近透視距增強近大遠細張力
-                rotationX = rotX
-                rotationY = rotY
-                rotationZ = rotZ
-                cameraDistance = 9.5f * density.density
-
-                // 中段輕微向上浮起弧線，強化空間層次
-                translationY = -sinP * 14.dp.toPx()
 
                 // 透明度快速升起
                 alpha = (pClamped * 2.4f).coerceIn(0f, 1f)
@@ -4587,10 +4582,9 @@ private fun AnimatedKeyboardLayer(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                // 單一柔和陰影：形狀同面板 34.dp 圓角完全一致，
-                // 翻轉途中略浮起（sinP 加深），到位後維持一層靜態陰影
+                // 單一柔和陰影：形狀同面板 34.dp 圓角完全一致，展開途中隨進度加深，到位後維持一層靜態陰影
                 .shadow(
-                    elevation = (6f + sinP * 8f).dp,
+                    elevation = (6f + pClamped * 8f).dp,
                     shape = RoundedCornerShape(34.dp),
                     clip = false,
                     ambientColor = Color.Black.copy(alpha = 0.10f),
@@ -4598,26 +4592,6 @@ private fun AnimatedKeyboardLayer(
                 )
                 .graphicsLayer {
                     alpha = contentAlpha
-                    // 輕微內部視差，令按鍵似貼喺立體面板內層
-                    translationX = -tiltFactor * 8.dp.toPx()
-                    translationY = tiltFactor * 6.dp.toPx()
-                }
-                .drawWithContent {
-                    drawContent()
-                    if (sheenAlpha > 0.01f) {
-                        // 模擬 3D 翻起受光：遠景左上微暗、近景右下微亮
-                        drawRect(
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.Black.copy(alpha = sheenAlpha * 0.65f),
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = sheenAlpha)
-                                ),
-                                start = Offset.Zero,
-                                end = Offset(size.width, size.height)
-                            )
-                        )
-                    }
                 }
         ) {
             LedgerKeyboardPanel(
