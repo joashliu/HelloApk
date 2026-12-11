@@ -35,8 +35,25 @@ class PaymentNotificationListener : NotificationListenerService() {
             Triple("麥當勞",   "麥當勞", "飲食"),
             Triple("麦当劳",   "麥當勞", "飲食"),
             Triple("KFC",      "KFC",   "飲食"),
-            Triple("肯德基",   "KFC",   "飲食")
+            Triple("肯德基",   "KFC",   "飲食"),
+            Triple("深圳通",   "深圳地鐵", "交通")
         )
+
+        // 通用繳付句式：「成功向深圳市深圳通有限公司繳付 HKD2.74,點擊查閱詳情。」
+        // 抽出「成功向」同「繳付/付款/支付」之間嘅商戶名
+        private val PAY_TO_PATTERN = Regex(
+            """成功向(.+?)(?:繳付|缴付|付款|支付|消費|消费)"""
+        )
+
+        // 通用規則嘅分類推測關鍵字
+        private val TRANSIT_KEYS = listOf("地鐵", "地铁", "巴士", "深圳通", "八達通", "八达通", "交通", "鐵路", "铁路", "渡輪", "渡轮")
+        private val FOOD_KEYS = listOf("餐", "食", "茶", "咖啡", "麥當勞", "麦当劳", "肯德基", "KFC", "McDonald")
+
+        private fun guessCategory(merchant: String): String = when {
+            TRANSIT_KEYS.any { merchant.contains(it, ignoreCase = true) } -> "交通"
+            FOOD_KEYS.any { merchant.contains(it, ignoreCase = true) } -> "飲食"
+            else -> "其他"
+        }
 
         private fun extractAmount(t: String): Double {
             fun d(s: String) = s.replace(",", "").toDoubleOrNull() ?: 0.0
@@ -108,7 +125,35 @@ class PaymentNotificationListener : NotificationListenerService() {
         }
 
         // =========================================================
-        // 🎯 第二優先：原有易乘碼 / 乘車碼邏輯（保持不變）
+        // 🎯 第二優先：通用繳付句式（成功向X繳付 HKD金額）
+        // 例：「成功向深圳市深圳通有限公司繳付 HKD2.74,點擊查閱詳情。」
+        // =========================================================
+        if (amount > 0.0 && amount <= MAX_AMOUNT) {
+            val merchant = PAY_TO_PATTERN.find(fullText)?.groupValues?.getOrNull(1)
+                ?.trim()?.trim('，', ',', '。', ' ')
+                .orEmpty()
+            if (merchant.isNotBlank()) {
+                // 商戶名對返白名單顯示名（例如深圳通 → 深圳地鐵），冇對應就用原文商戶名
+                val mapped = MERCHANTS.firstOrNull { (k, _, _) ->
+                    merchant.contains(k, ignoreCase = true)
+                }
+                val name = mapped?.second ?: merchant
+                val category = mapped?.third ?: guessCategory(merchant)
+                val now = System.currentTimeMillis()
+                val dedupeKey = "$name|$amount"
+                if (now - (recentProcessed[dedupeKey] ?: 0L) < COOLDOWN_MS) {
+                    Log.d(TAG, "⏳ 繳付句式冷卻中，忽略重複：$name · $amount")
+                    return
+                }
+                recentProcessed[dedupeKey] = now
+                Log.d(TAG, "🔥 繳付句式命中：$name · $amount (merchant=$merchant, category=$category)")
+                NotificationCaptureBridge.pushCaptured(name, amount, category)
+                return
+            }
+        }
+
+        // =========================================================
+        // 🎯 第三優先：原有易乘碼 / 乘車碼邏輯（保持不變）
         // =========================================================
         if (fullText.contains("乘車碼") || fullText.contains("易乘碼")) {
             Log.d(TAG, "👀 偵測到乘車碼通知")
