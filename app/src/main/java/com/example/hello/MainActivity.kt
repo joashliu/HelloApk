@@ -11228,6 +11228,17 @@ fun QuickInputSection(
                                 }
                             } else {
                                 val chips = pagesWithChips.getOrNull(page) ?: emptyList()
+                                // ★ 移動中嘅 chip 永遠置頂：記住上一輪順序，計每隻 chip 向前移咗幾多格
+                                // 向前移得愈多，zIndex 愈高，確保升上第一位嗰隻唔會畀其他 chip 遮住
+                                var prevChipOrder by remember { mutableStateOf<List<String>>(emptyList()) }
+                                val forwardBoost = remember(chips) {
+                                    val prev = prevChipOrder
+                                    chips.mapIndexed { newIdx, chip ->
+                                        val oldIdx = prev.indexOf(chip.name)
+                                        chip.name to if (oldIdx == -1) 0f else (oldIdx - newIdx).coerceAtLeast(0).toFloat()
+                                    }.toMap()
+                                }
+                                LaunchedEffect(chips) { prevChipOrder = chips.map { it.name } }
                                 Box(Modifier.fillMaxWidth()
                                     .padding(start = 14.dp, end = 14.dp, top = panelVPaddingDp)) {
                                     chips.forEach { chip ->
@@ -11235,6 +11246,11 @@ fun QuickInputSection(
                                             val animX = animateFloatAsState(chip.targetX, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 320f), label="x")
                                             val animY = animateFloatAsState(chip.targetY, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 320f), label="y")
                                             val animW = animateFloatAsState(chip.targetW, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 320f), label="w")
+
+                                            // ★ 仲未移/縮到目標位 = 移動中，zIndex 升起置頂；移定之後還原 0f
+                                            val isMoving = kotlin.math.abs(animX.value - chip.targetX) > 0.5f ||
+                                                kotlin.math.abs(animY.value - chip.targetY) > 0.5f ||
+                                                kotlin.math.abs(animW.value - chip.targetW) > 0.5f
 
                                             var appear by remember { mutableStateOf(skipAppearAnimation) }
                                             LaunchedEffect(Unit) {
@@ -11245,6 +11261,7 @@ fun QuickInputSection(
 
                                             Box(
                                                 Modifier
+                                                    .zIndex(if (isMoving) 10f + (forwardBoost[chip.name] ?: 0f) else 0f)
                                                     .offset { IntOffset(animX.value.roundToInt(), animY.value.roundToInt()) }
                                                     .layout { measurable, constraints ->
                                                         val w = animW.value.roundToInt()
