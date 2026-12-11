@@ -3217,7 +3217,7 @@ fun MainApp(
                         scope.launch {
                             try {
                                 // 🟢 換成你自己嘅 GitHub owner/repo
-                                val release = checkLatestRelease(joashliu/hello")
+                                val release = checkLatestRelease("joashliu/HelloApk")
                                 if (release != null &&
                                     isNewerVersion(release.version, getCurrentVersion(context))
                                 ) {
