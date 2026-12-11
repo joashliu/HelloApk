@@ -2653,23 +2653,10 @@ fun MainApp(
 
     var lastManualAmountInputMs by remember { mutableLongStateOf(0L) }
 
-    // ★ iOS 27 開 App 式展開：SpringBoard genieFullScreenCenterRowZoomUpSettings，
-    // 開 0.24s、關 0.336s，damping ratio 1（零 overshoot、唔回彈）；進度本身就係 spring 輸出，唔再疊加 easing
+    // ★ iOS 27.3 Beta 式展開：比舊版快約 30%（開約 0.17s、關約 0.235s），
+    // 輕微 spring 彈性（damping 0.85，到位有一丁點過衝回彈）；背景唔縮細，維持原狀
 val keyboardAnimProgress = remember { Animatable(0f) }
 var isDraggingKeyboard by remember { mutableStateOf(false) }
-
-// ★ 背景退後：iOS 開 App 時主畫面縮到 0.88，0.7s spring、damping 0.88
-val homeScale = remember { Animatable(1f) }
-LaunchedEffect(showKeyboard) {
-    homeScale.animateTo(
-        targetValue = if (showKeyboard) 0.88f else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.88f,
-            stiffness = 80f,
-            visibilityThreshold = 0.001f
-        )
-    )
-}
 
 LaunchedEffect(showKeyboard) {
     if (isDraggingKeyboard) return@LaunchedEffect
@@ -2680,8 +2667,8 @@ LaunchedEffect(showKeyboard) {
         keyboardAnimProgress.animateTo(
             targetValue = 1f,
             animationSpec = spring(
-                dampingRatio = 1f,
-                stiffness = 685f,
+                dampingRatio = 0.85f,
+                stiffness = 1370f,
                 visibilityThreshold = 0.001f
             )
         )
@@ -2689,8 +2676,8 @@ LaunchedEffect(showKeyboard) {
         keyboardAnimProgress.animateTo(
             targetValue = 0f,
             animationSpec = spring(
-                dampingRatio = 1f,
-                stiffness = 350f,
+                dampingRatio = 0.85f,
+                stiffness = 710f,
                 visibilityThreshold = 0.001f
             )
         )
@@ -3099,14 +3086,7 @@ LaunchedEffect(showKeyboard) {
 
     Box(Modifier.fillMaxSize().background(SURFACE_BG)) {
 
-        Column(
-            Modifier.fillMaxSize().graphicsLayer {
-                // ★ iOS 開 App：背後主畫面縮細退後，鍵盤打開時縮到 0.88
-                scaleX = homeScale.value
-                scaleY = homeScale.value
-                transformOrigin = TransformOrigin(0.5f, 0.5f)
-            }
-        ) {
+        Column(Modifier.fillMaxSize()) {
             // ===== 全局最頂到期還錢提示條 =====
             RepaymentReminderBanner(
                 info = repaymentReminder,
@@ -4533,11 +4513,17 @@ private fun AnimatedKeyboardLayer(
     val isActive = currentP > 0.001f || showKeyboard
     if (!isActive) return
 
+    val density = LocalDensity.current
     val baseBottom = if (imeOpen) 8.dp else 20.dp
 
-    // ===== iOS 27 開 App：進度本身就係臨界阻尼 spring 輸出（0.24s 開／0.336s 關），
-    // 唔傾斜、唔回彈、唔浮起；圓角跟住進度由 FAB 近似圓形變到面板 34.dp
-    val pClamped = currentP.coerceIn(0f, 1f)
+    // ===== iOS 27.3 Beta：梯形透視——底邊貼底先到，頂邊最後先翻平
+    // 傾斜由開頭最大、跟進度一路返平到 0；上緣向後仰 → 上短下長嘅梯形
+    val p = currentP.coerceIn(0f, 1.05f)
+    val pClamped = p.coerceIn(0f, 1f)
+    val tiltFactor = 1f - pClamped
+    val rotX = tiltFactor * 10f       // 上緣向後仰，成塊面板似向前探出
+    val rotY = -tiltFactor * 5f       // 輕微側斜，四角視差
+    val rotZ = -tiltFactor * 1.5f     // 極輕微對角
 
     // 圓角：FAB 近似圓形 → 面板 34.dp
     val cornerDp = androidx.compose.ui.util.lerp(28f, 34f, pClamped)
@@ -4565,10 +4551,16 @@ private fun AnimatedKeyboardLayer(
                     transformOrigin = TransformOrigin(0.92f, 0.95f)
                 }
 
-                // 縮放：由 FAB 尺寸起步，臨界阻尼、唔回彈；圓角同縮放一齊走，唔使另外傾斜
-                val s = 0.12f + 0.88f * pClamped
+                // 縮放：由 FAB 尺寸起步，直接跟 spring 進度，過衝嗰陣輕微放大過 1 再回落
+                val s = 0.12f + 0.88f * p
                 scaleX = s
                 scaleY = s
+
+                // 輕微透視：底邊貼近原點幾乎唔郁（先到），頂邊行最遠、最後先翻平
+                rotationX = rotX
+                rotationY = rotY
+                rotationZ = rotZ
+                cameraDistance = 10f * density.density
 
                 // 透明度快速升起
                 alpha = (pClamped * 2.4f).coerceIn(0f, 1f)
