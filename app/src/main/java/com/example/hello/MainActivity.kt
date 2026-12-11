@@ -4512,9 +4512,6 @@ private fun AnimatedKeyboardLayer(
     // 圓角：FAB 近似圓形 → 面板 34.dp
     val cornerDp = androidx.compose.ui.util.lerp(28f, 34f, easedP)
 
-    // 減輕中段模糊，保留銳利嘅 3D 透視梯形邊緣
-    val blurRadius = (sinP * 2.2f).coerceAtLeast(0f)
-
     // 內容透明度：稍後於幾何出現，避免同 FAB 重影
     val contentAlpha = ((pClamped - 0.06f) / 0.32f).coerceIn(0f, 1f)
 
@@ -4560,8 +4557,8 @@ private fun AnimatedKeyboardLayer(
                 // 透明度快速升起
                 alpha = (pClamped * 2.4f).coerceIn(0f, 1f)
 
-                // 翻轉途中短暫浮空陰影，到位後自動歸零
-                shadowElevation = sinP * 18.dp.toPx()
+                // 唔用 graphicsLayer 陰影：系統陰影分環境光＋聚光兩層，
+                // 疊埋模糊光暈會變兩層陰影。陰影改由內層單一 shadow 處理。
                 shape = RoundedCornerShape(cornerDp.dp)
                 clip = true
             }
@@ -4569,22 +4566,21 @@ private fun AnimatedKeyboardLayer(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                // 單一柔和陰影：形狀同面板 34.dp 圓角完全一致，
+                // 翻轉途中略浮起（sinP 加深），到位後維持一層靜態陰影
+                .shadow(
+                    elevation = (6f + sinP * 8f).dp,
+                    shape = RoundedCornerShape(34.dp),
+                    clip = false,
+                    ambientColor = Color.Black.copy(alpha = 0.10f),
+                    spotColor = Color.Black.copy(alpha = 0.16f)
+                )
                 .graphicsLayer {
                     alpha = contentAlpha
                     // 輕微內部視差，令按鍵似貼喺立體面板內層
                     translationX = -tiltFactor * 8.dp.toPx()
                     translationY = tiltFactor * 6.dp.toPx()
                 }
-                .then(
-                    if (blurRadius > 0.4f) {
-                        Modifier.blur(
-                            radius = blurRadius.dp,
-                            edgeTreatment = BlurredEdgeTreatment.Unbounded
-                        )
-                    } else {
-                        Modifier
-                    }
-                )
                 .drawWithContent {
                     drawContent()
                     if (sheenAlpha > 0.01f) {
