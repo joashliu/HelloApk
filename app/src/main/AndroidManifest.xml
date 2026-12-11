@@ -13,6 +13,9 @@
         android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- 🟢 GitHub 下拉更新：下載 APK 後安裝未知來源應用 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- 🟢 通知監聽權限 (原有的 NotificationListenerService) -->
     <uses-permission
         android:name="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
@@ -189,6 +192,7 @@
                 android:value="false" />
         </service>
 
+        <!-- 🟢 GitHub 更新用：提供 cacheDir 內 APK 嘅 content:// URI -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
