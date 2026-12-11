@@ -2581,6 +2581,7 @@ private fun RepaymentReminderBanner(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainApp(
     keyboardLaunchToken: Int = 0,
