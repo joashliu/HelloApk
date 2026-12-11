@@ -6140,7 +6140,15 @@ fun LedgerContent(
 
                                     androidx.compose.material3.RangeSlider(
                                         value = sliderValues,
-                                        onValueChange = { sliderValues = it },
+                                        onValueChange = {
+                                            sliderValues = it
+                                            // ★ 拖緊嗰陣即時更新下面啲項目：只喺跨過 15 分鐘一格、數值真係變咗嗰陣先推去 filter，唔好每幀都重算
+                                            val s = it.start.roundToInt()
+                                            val e = it.endInclusive.roundToInt()
+                                            if (s != filterStartTimeMin || e != filterEndTimeMin) {
+                                                onFilterTimeRangeChange(s, e)
+                                            }
+                                        },
                                         onValueChangeFinished = { onFilterTimeRangeChange(sliderValues.start.roundToInt(), sliderValues.endInclusive.roundToInt()) },
                                         valueRange = 0f..1440f,
                                         steps = 95,
