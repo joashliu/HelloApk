@@ -10,6 +10,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write # 🟢 必須加呢句，俾 Actions 有權限去建立 Release
 
     steps:
       - name: Checkout
@@ -67,3 +69,23 @@ jobs:
         with:
           name: app-release
           path: app/build/outputs/apk/release/app-release.apk
+
+      # 🟢 新增：自動抓取 build.gradle 嘅 versionName，並發布 Release
+      - name: Extract Version Name
+        id: get_version
+        run: |
+          VERSION_NAME=$(grep 'versionName = ' app/build.gradle | head -n 1 | awk -F '"' '{print $2}')
+          echo "VERSION_NAME=$VERSION_NAME" >> $GITHUB_OUTPUT
+
+      - name: Create GitHub Release
+        # 只有 push 去 main / master 先會自動發 Release，PR 唔會
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "v${{ steps.get_version.outputs.VERSION_NAME }}"
+          name: "Release v${{ steps.get_version.outputs.VERSION_NAME }}"
+          body: "自動打包發布: v${{ steps.get_version.outputs.VERSION_NAME }}"
+          draft: false
+          prerelease: false
+          # 上傳 release 版 apk（如果你想用 debug 版，改做 app-debug.apk 就得）
+          files: app/build/outputs/apk/release/app-release.apk 
