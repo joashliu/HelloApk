@@ -70,11 +70,28 @@ jobs:
           name: app-release
           path: app/build/outputs/apk/release/app-release.apk
 
-      # 🟢 新增：自動抓取 build.gradle 嘅 versionName，並發布 Release
+      # 🟢 修改：自動抓取 build.gradle(.kts) 的 versionName
       - name: Extract Version Name
         id: get_version
         run: |
-          VERSION_NAME=$(grep 'versionName = ' app/build.gradle | head -n 1 | awk -F '"' '{print $2}')
+          # 自動判斷係 build.gradle 定 build.gradle.kts
+          if [ -f "app/build.gradle.kts" ]; then
+            GRADLE_FILE="app/build.gradle.kts"
+          else
+            GRADLE_FILE="app/build.gradle"
+          fi
+          echo "搵到嘅 Gradle 檔案: $GRADLE_FILE"
+          
+          # 使用正則表達式提取版本號，兼容有無引號、有無空格
+          VERSION_NAME=$(grep -oP 'versionName\s*=\s*"?\K[^"]+' "$GRADLE_FILE" | head -n 1)
+          
+          # 如果抽唔到版本號，直接報錯停止 Workflow，避免發布錯誤的 v
+          if [ -z "$VERSION_NAME" ]; then
+            echo "❌ 錯誤: 無法從 $GRADLE_FILE 提取 versionName"
+            exit 1
+          fi
+          
+          echo "✅ 成功提取版本號: $VERSION_NAME"
           echo "VERSION_NAME=$VERSION_NAME" >> $GITHUB_OUTPUT
 
       - name: Create GitHub Release
@@ -88,4 +105,4 @@ jobs:
           draft: false
           prerelease: false
           # 上傳 release 版 apk（如果你想用 debug 版，改做 app-debug.apk 就得）
-          files: app/build/outputs/apk/release/app-release.apk 
+          files: app/build/outputs/apk/release/app-release.apk
