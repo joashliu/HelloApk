@@ -5059,6 +5059,28 @@ fun LedgerContent(
     var hasManuallyScrolledInFilter by remember { mutableStateOf(false) }
     var manualExpandTime by remember { mutableLongStateOf(0L) }
 
+    // 篩選區跟手逐段收起：滑幾多縮幾多，次序係類別/月份 chips → 時間軸 → pie 圖，
+    // 一段縮完先到下一段。各段距離由實際量度高度決定。
+    var filterCollapseOffsetPx by remember { mutableFloatStateOf(0f) }
+    var deckCollapseSegPx by remember { mutableFloatStateOf(600f) }
+    var timelineCollapseSegPx by remember { mutableFloatStateOf(240f) }
+    var pieCollapseSegPx by remember { mutableFloatStateOf(480f) }
+    val deckCollapseProgressProvider = remember {
+        { (filterCollapseOffsetPx / deckCollapseSegPx.coerceAtLeast(1f)).coerceIn(0f, 1f) }
+    }
+    val timelineCollapseProgressProvider = remember {
+        {
+            ((filterCollapseOffsetPx - deckCollapseSegPx) /
+                timelineCollapseSegPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        }
+    }
+    val pieCollapseProgressProvider = remember {
+        {
+            ((filterCollapseOffsetPx - deckCollapseSegPx - timelineCollapseSegPx) /
+                pieCollapseSegPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        }
+    }
+
     LaunchedEffect(filterMode) {
         val targetH = if (filterMode) 1f else 0f
         if (filterMode == settledFilterMode &&
@@ -5077,6 +5099,7 @@ fun LedgerContent(
                 quickInputCollapseOffset = 0f
             } else {
                 isFilterDeckExpanded = true
+                filterCollapseOffsetPx = 0f
             }
             // 先將視口鎖實喺 index 0（1px 佔位），確保動畫第 1 幀已經睇到 7 日支出區展開
             listState.scrollToItem(0, 0)
@@ -5192,6 +5215,25 @@ fun LedgerContent(
     }
     val displayCount = if (filterMode) statRecords.size else null
 
+    val filterPieVisible = filterMode && filterCategory == "飲食" && statRecords.isNotEmpty()
+    val totalFilterCollapsePx = deckCollapseSegPx + timelineCollapseSegPx +
+        if (filterPieVisible) pieCollapseSegPx else 0f
+    val latestTotalFilterCollapsePx by rememberUpdatedState(totalFilterCollapsePx)
+    // scrollDelta > 0 = 向上滑（收起），< 0 = 向下滑（展開）；回傳實際食咗幾多
+    fun consumeFilterCollapse(scrollDelta: Float): Float {
+        val total = latestTotalFilterCollapsePx
+        return if (scrollDelta > 0f) {
+            val c = minOf(scrollDelta, (total - filterCollapseOffsetPx).coerceAtLeast(0f))
+            filterCollapseOffsetPx += c
+            if (filterCollapseOffsetPx > 0f) hasManuallyScrolledInFilter = true
+            c
+        } else {
+            val c = minOf(-scrollDelta, filterCollapseOffsetPx)
+            filterCollapseOffsetPx -= c
+            -c
+        }
+    }
+
     val isScrolledAway by remember {
         derivedStateOf {
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 20
@@ -5200,9 +5242,10 @@ fun LedgerContent(
 
     val effectiveScrolledAway = isScrolledAway && !isExitingFilter && !isModeSwitching
 
-    LaunchedEffect(effectiveScrolledAway, filterMode, isModeSwitching) {
-        if (!effectiveScrolledAway && filterMode && !isModeSwitching) {
-            isFilterDeckExpanded = true
+    // 篩選區展開改由跟手滾動逐段控制，唔再自動彈返開
+    LaunchedEffect(totalFilterCollapsePx) {
+        if (filterCollapseOffsetPx > totalFilterCollapsePx) {
+            filterCollapseOffsetPx = totalFilterCollapsePx
         }
     }
 
@@ -5218,14 +5261,21 @@ fun LedgerContent(
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (latestIsModeSwitching) return Offset.Zero
                 val isManualDrag = source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.Drag || source.toString() == "UserInput"
-                val now = System.currentTimeMillis()
 
-                if (latestFilterMode && isManualDrag && available.y < -1f) {
-                    hasManuallyScrolledInFilter = true
-                }
-
-                if (isManualDrag && available.y < -2f && latestFilterDeckExpanded && (now - manualExpandTime > 500L)) {
-                    isFilterDeckExpanded = false
+                if (latestFilterMode && isManualDrag) {
+                    // 跟手逐段收起：向上滑先食嚟縮篩選區，縮晒先畀列表滾；
+                    // 向下滑而且列表喺頂，先展開返篩選區
+                    if (available.y < 0f) {
+                        val c = consumeFilterCollapse(-available.y)
+                        if (c > 0f) return Offset(0f, -c)
+                    } else if (available.y > 0f && filterCollapseOffsetPx > 0f &&
+                        listState.firstVisibleItemIndex == 0 &&
+                        listState.firstVisibleItemScrollOffset == 0
+                    ) {
+                        val c = consumeFilterCollapse(-available.y)
+                        if (c < 0f) return Offset(0f, -c)
+                    }
+                    return Offset.Zero
                 }
 
                 if (latestFilterMode || !latestHasTopNotes || latestIsAutoAnimating) return Offset.Zero
@@ -5234,6 +5284,22 @@ fun LedgerContent(
                 val consumed = quickInputCollapseOffset - next
                 quickInputCollapseOffset = next
                 return Offset(0f, consumed)
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                val isManualDrag = source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.Drag || source.toString() == "UserInput"
+                // 列表滾返到頂之後仲有向下滑餘量，拎嚟逐段展開返篩選區
+                if (latestFilterMode && isManualDrag && available.y > 0f &&
+                    filterCollapseOffsetPx > 0f
+                ) {
+                    val c = consumeFilterCollapse(-available.y)
+                    if (c < 0f) return Offset(0f, -c)
+                }
+                return Offset.Zero
             }
         }
     }
@@ -5268,12 +5334,17 @@ fun LedgerContent(
     val effectiveCollapseProgressProvider = remember(filterMode, isModeSwitching) {
         { if (!filterMode && isModeSwitching) 0f else collapseProgressProvider() }
     }
-    val effectiveFilterDeckExpanded = if (filterMode && isFilterModeJustChanged) true else isFilterDeckExpanded
+    val effectiveFilterDeckExpanded by remember(filterMode, isFilterModeJustChanged) {
+        derivedStateOf {
+            if (filterMode && isFilterModeJustChanged) true
+            else deckCollapseProgressProvider() < 0.5f
+        }
+    }
     // ★ 效能：compact 只係布林開關，用 derivedStateOf 令佢翻轉嗰一刻先重組
     val effectiveCompact by remember(filterMode, isExitingFilter, isModeSwitching, hasManuallyScrolledInFilter, effectiveScrolledAway) {
         derivedStateOf {
             !isExitingFilter && !isModeSwitching && if (filterMode) {
-                hasManuallyScrolledInFilter && effectiveScrolledAway
+                filterCollapseOffsetPx >= latestTotalFilterCollapsePx - 2f && effectiveScrolledAway
             } else {
                 collapseProgressProvider() > 0.05f || effectiveScrolledAway
             }
@@ -6141,21 +6212,39 @@ fun LedgerContent(
                                 months = availableMonths,
                                 selectedMonth = filterMonth,
                                 isExpanded = effectiveFilterDeckExpanded,
+                                collapseProgressProvider = deckCollapseProgressProvider,
+                                onCollapseDistanceChanged = { px ->
+                                    if (kotlin.math.abs(px - deckCollapseSegPx) > 1f) {
+                                        deckCollapseSegPx = px
+                                    }
+                                },
                                 onToggleExpand = {
-                                    isFilterDeckExpanded = true
                                     manualExpandTime = System.currentTimeMillis()
+                                    scope.launch {
+                                        Animatable(filterCollapseOffsetPx).animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(
+                                                dampingRatio = 0.9f,
+                                                stiffness = 400f
+                                            )
+                                        ) { filterCollapseOffsetPx = value }
+                                    }
                                 },
                                 onCategorySelect = { onFilterCategoryChange(if (it == filterCategory) null else it) },
                                 onMonthSelect = { onFilterMonthChange(if (it == filterMonth) null else it) }
                             )
 
                             Spacer(Modifier.height(8.dp))
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = effectiveFilterDeckExpanded,
-                                enter = expandVertically(spring(0.85f, 300f)) + fadeIn(),
-                                exit = shrinkVertically(spring(0.85f, 300f)) + fadeOut()
+                            // 第二段：時間軸（chips 縮完先到佢，跟手逐格縮）
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .collapseSection(timelineCollapseProgressProvider) { px ->
+                                        if (kotlin.math.abs(px - timelineCollapseSegPx) > 1f) {
+                                            timelineCollapseSegPx = px
+                                        }
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 4.dp)
                             ) {
-                                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Text("時間範圍", fontSize = 13.sp, color = TEXT_SECONDARY, fontWeight = FontWeight.Medium)
                                         Text("${formatTimeMin(filterStartTimeMin)} - ${formatTimeMin(filterEndTimeMin)}",
@@ -6187,28 +6276,39 @@ fun LedgerContent(
                                             .fillMaxWidth()
                                             .padding(horizontal = 12.dp, vertical = 4.dp)
                                     )
+                            }
 
-                                    // 飲食類別：時間軸下面加項目次數 pie 圖，跟時間軸一齊隨滾動隱藏
-                                    if (filterCategory == "飲食" && statRecords.isNotEmpty()) {
-                                        Spacer(Modifier.height(4.dp))
-                                        FoodCountPieChart(
-                                            records = statRecords,
-                                            modifier = Modifier.fillMaxWidth(),
-                                            onVerticalDrag = { dragAmount ->
-                                                // pie 喺固定 header 入面，手指喺 pie 上面滑要轉發畀下面列表，
-                                                // 同喺列表滑一樣：收起篩選區 + 滾動列表
-                                                if (dragAmount < -2f) {
-                                                    hasManuallyScrolledInFilter = true
-                                                    if (isFilterDeckExpanded &&
-                                                        System.currentTimeMillis() - manualExpandTime > 500L
-                                                    ) {
-                                                        isFilterDeckExpanded = false
-                                                    }
-                                                }
-                                                listState.dispatchRawDelta(-dragAmount)
+                            // 第三段：飲食 pie 圖（時間軸縮完先到佢）
+                            if (filterCategory == "飲食" && statRecords.isNotEmpty()) {
+                                Box(
+                                    Modifier.fillMaxWidth()
+                                        .collapseSection(pieCollapseProgressProvider) { px ->
+                                            if (kotlin.math.abs(px - pieCollapseSegPx) > 1f) {
+                                                pieCollapseSegPx = px
                                             }
-                                        )
-                                    }
+                                        }
+                                        .padding(horizontal = 4.dp)
+                                ) {
+                                    FoodCountPieChart(
+                                        records = statRecords,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onVerticalDrag = { dragAmount ->
+                                            // pie 上面滑：同列表一樣先逐段收起／展開篩選區，
+                                            // 食唔晒嘅餘量先轉發畀列表滾動
+                                            val listAtTop =
+                                                listState.firstVisibleItemIndex == 0 &&
+                                                    listState.firstVisibleItemScrollOffset == 0
+                                            if (dragAmount > 0f && !listAtTop) {
+                                                listState.dispatchRawDelta(-dragAmount)
+                                            } else {
+                                                val consumed = consumeFilterCollapse(-dragAmount)
+                                                val remainder = -dragAmount - consumed
+                                                if (remainder != 0f) {
+                                                    listState.dispatchRawDelta(remainder)
+                                                }
+                                            }
+                                        }
+                                    )
                                 }
                             }
 
@@ -6947,6 +7047,27 @@ private data class DeckChipKey(val isMonth: Boolean, val value: String?)
 // ease-in-out：起步慢、中途加速、收尾減速（CSS ease-in-out 同款貝茲曲線）
 private val DeckEaseInOut = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 
+// 跟手逐段收起：高度 = 自然高度 × (1 - progress)，內容貼頂裁剪，進度喺 layout 階段先讀
+private fun Modifier.collapseSection(
+    progressProvider: () -> Float,
+    onNaturalHeight: (Float) -> Unit
+): Modifier = this
+    .layout { measurable, constraints ->
+        val placeable = measurable.measure(
+            constraints.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
+        )
+        onNaturalHeight(placeable.height.toFloat())
+        val progress = progressProvider().coerceIn(0f, 1f)
+        val h = (placeable.height * (1f - progress)).toInt().coerceAtLeast(0)
+        layout(placeable.width, h) {
+            placeable.placeRelative(0, 0)
+        }
+    }
+    .clipToBounds()
+    .graphicsLayer {
+        alpha = (1f - progressProvider().coerceIn(0f, 1f) * 1.2f).coerceIn(0f, 1f)
+    }
+
 @Composable
 fun FilterDeckArea(
     categories: List<String?>,
@@ -6956,7 +7077,9 @@ fun FilterDeckArea(
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
     onCategorySelect: (String?) -> Unit,
-    onMonthSelect: (String?) -> Unit
+    onMonthSelect: (String?) -> Unit,
+    collapseProgressProvider: () -> Float = { if (isExpanded) 0f else 1f },
+    onCollapseDistanceChanged: (Float) -> Unit = {}
 ) {
     val gap = 6.dp
     val chipH = 34.dp
@@ -7046,6 +7169,12 @@ fun FilterDeckArea(
             (monthRows * (chipH + gap).value).dp +
             if (hasStackedLayers) 2.dp else 0.dp
         val collapsedHeight = chipH + 8.dp
+        val density = LocalDensity.current
+        LaunchedEffect(expandedHeight, collapsedHeight) {
+            onCollapseDistanceChanged(
+                with(density) { (expandedHeight - collapsedHeight).toPx() }
+            )
+        }
 
         // ── Chips 重排動畫：單一共享進度驅動全部 Chip ──
         // 目標位置（dp 浮點座標）：類別 + 月份一齊計，全部同步移動
@@ -7053,20 +7182,16 @@ fun FilterDeckArea(
         val monthDeckX = (totalWidth.value * 3 / 4) - (chipW.value / 2)
         val monthStartY = catRows * (chipH + gap).value + 8f
 
-        val targetPositions = remember(
-            safeCategories, monthList, monthSlotInfos, isExpanded,
+        val expandedPositions = remember(
+            safeCategories, monthList, monthSlotInfos,
             selectedCategory, selectedMonth, chipW, totalWidth, catRows
         ) {
             val map = mutableMapOf<DeckChipKey, Offset>()
             safeCategories.forEachIndexed { idx, cat ->
                 val col = idx % 4
                 val row = idx / 4
-                val expX = col * (chipW + gap).value
-                val expY = row * (chipH + gap).value
-                val staggerX = if (cat == selectedCategory) 0f else (idx % 3) * 2f
-                val staggerY = if (cat == selectedCategory) 0f else (idx % 3) * 3f
                 map[DeckChipKey(false, cat)] =
-                    if (isExpanded) Offset(expX, expY) else Offset(catDeckX + staggerX, staggerY)
+                    Offset(col * (chipW + gap).value, row * (chipH + gap).value)
             }
             monthList.forEachIndexed { idx, m ->
                 val slotInfo = monthSlotInfos[idx]
@@ -7074,15 +7199,31 @@ fun FilterDeckArea(
                 val row = slotInfo.slotIndex / 4
                 val yearStaggerX = if (slotInfo.isStackedInYear) slotInfo.stackLayer * 2f else 0f
                 val yearStaggerY = if (slotInfo.isStackedInYear) slotInfo.stackLayer * 3f else 0f
-                val expX = col * (chipW + gap).value + yearStaggerX
-                val expY = monthStartY + row * (chipH + gap).value + yearStaggerY
-                val staggerX = if (m == selectedMonth) 0f else (idx % 3) * 2f
-                val staggerY = if (m == selectedMonth) 0f else (idx % 3) * 3f
-                map[DeckChipKey(true, m)] =
-                    if (isExpanded) Offset(expX, expY) else Offset(monthDeckX + staggerX, staggerY)
+                map[DeckChipKey(true, m)] = Offset(
+                    col * (chipW + gap).value + yearStaggerX,
+                    monthStartY + row * (chipH + gap).value + yearStaggerY
+                )
             }
             map.toMap()
         }
+        val collapsedPositions = remember(
+            safeCategories, monthList,
+            selectedCategory, selectedMonth, catDeckX, monthDeckX
+        ) {
+            val map = mutableMapOf<DeckChipKey, Offset>()
+            safeCategories.forEachIndexed { idx, cat ->
+                val staggerX = if (cat == selectedCategory) 0f else (idx % 3) * 2f
+                val staggerY = if (cat == selectedCategory) 0f else (idx % 3) * 3f
+                map[DeckChipKey(false, cat)] = Offset(catDeckX + staggerX, staggerY)
+            }
+            monthList.forEachIndexed { idx, m ->
+                val staggerX = if (m == selectedMonth) 0f else (idx % 3) * 2f
+                val staggerY = if (m == selectedMonth) 0f else (idx % 3) * 3f
+                map[DeckChipKey(true, m)] = Offset(monthDeckX + staggerX, staggerY)
+            }
+            map.toMap()
+        }
+        val targetPositions = if (isExpanded) expandedPositions else collapsedPositions
         val targetHeightF = if (isExpanded) expandedHeight.value else collapsedHeight.value
 
         // 畫面實際顯示位置只由動畫迴圈更新：目標改變嗰一幀仍然顯示舊位置（即起始位），唔會跳去中途
@@ -7136,7 +7277,10 @@ fun FilterDeckArea(
             Modifier
                 .fillMaxWidth()
                 .layout { measurable, constraints ->
-                    val hPx = displayedHeightF.dp.roundToPx().coerceAtLeast(0)
+                    // 高度跟手：展開高度同收起高度之間按收起進度插值
+                    val progress = collapseProgressProvider().coerceIn(0f, 1f)
+                    val hDp = lerp(expandedHeight.value, collapsedHeight.value, progress)
+                    val hPx = hDp.dp.roundToPx().coerceAtLeast(0)
                     val placeable = measurable.measure(
                         constraints.copy(minHeight = hPx, maxHeight = hPx)
                     )
@@ -7169,6 +7313,8 @@ fun FilterDeckArea(
                     val alpha = displayedAlphas[chipKey] ?: 1f
                     val isSelected = cat == selectedCategory
                     val idx = safeCategories.indexOf(cat)
+                    val expPos = expandedPositions[chipKey]
+                    val collPos = collapsedPositions[chipKey]
                     // 已選取 Chip 全程最高層級（100），移動全程繪製喺所有 Chip 之上，唔會被遮擋
                     val z = when {
                         isSelected -> 100f
@@ -7179,8 +7325,14 @@ fun FilterDeckArea(
                         Modifier
                             .zIndex(z)
                             .graphicsLayer {
-                                translationX = pos.x.dp.toPx()
-                                translationY = pos.y.dp.toPx()
+                                // 跟手逐段收起：位置按進度喺展開位同牌堆位之間插值
+                                val progress = collapseProgressProvider().coerceIn(0f, 1f)
+                                val px = if (expPos != null && collPos != null)
+                                    lerp(expPos.x, collPos.x, progress) else pos.x
+                                val py = if (expPos != null && collPos != null)
+                                    lerp(expPos.y, collPos.y, progress) else pos.y
+                                translationX = px.dp.toPx()
+                                translationY = py.dp.toPx()
                                 this.alpha = alpha
                             }
                             .width(chipW)
@@ -7214,6 +7366,8 @@ fun FilterDeckArea(
                     val pos = displayedPositions[chipKey] ?: targetPositions[chipKey] ?: Offset(monthDeckX, 0f)
                     val alpha = displayedAlphas[chipKey] ?: 1f
                     val isSelected = m == selectedMonth
+                    val expPos = expandedPositions[chipKey]
+                    val collPos = collapsedPositions[chipKey]
                     val z = when {
                         isSelected -> 90f
                         slotInfo != null && isExpanded && slotInfo.isStackedInYear -> {
@@ -7234,8 +7388,14 @@ fun FilterDeckArea(
                         Modifier
                             .zIndex(z)
                             .graphicsLayer {
-                                translationX = pos.x.dp.toPx()
-                                translationY = pos.y.dp.toPx()
+                                // 跟手逐段收起：位置按進度喺展開位同牌堆位之間插值
+                                val progress = collapseProgressProvider().coerceIn(0f, 1f)
+                                val px = if (expPos != null && collPos != null)
+                                    lerp(expPos.x, collPos.x, progress) else pos.x
+                                val py = if (expPos != null && collPos != null)
+                                    lerp(expPos.y, collPos.y, progress) else pos.y
+                                translationX = px.dp.toPx()
+                                translationY = py.dp.toPx()
                                 this.alpha = alpha
                             }
                             .width(chipW)
