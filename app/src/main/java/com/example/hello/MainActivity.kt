@@ -5493,9 +5493,6 @@ fun LedgerContent(
 
     val currentYear = remember { getTimestampMeta(System.currentTimeMillis()).year }
 
-    // 日期 Header 背景模糊：列表係 haze source，sticky header 套 haze effect
-    val dayHeaderHazeState = remember { dev.chrisbanes.haze.HazeState() }
-
     val listContent: LazyListScope.() -> Unit = {
         var prevVisibleYear: Int? = null
         displayGroups.forEachIndexed { index, (dateKey, dayRecords) ->
@@ -5528,22 +5525,17 @@ fun LedgerContent(
                 if (groupYear != null) prevVisibleYear = groupYear
 
                 stickyHeader(key = "header_$dateKey", contentType = "day_header") {
-                    // 漸變模糊：項目喺 Header 下面穿過，頂部最蒙、向下漸變返清晰，
-                    // 唔再係實心硬遮
+                    // 漸變半透明：項目喺 Header 下面穿過時隱約可見，
+                    // 頂部近實心保文字清晰，底部漸變到全透明，唔再硬遮
                     Box(
                         modifier = Modifier.fillMaxWidth().height(60.dp)
-                            .dev.chrisbanes.haze.hazeEffect(dayHeaderHazeState) {
-                                blurRadius = 18.dp
-                                backgroundColor = SURFACE_BG
-                                tint = dev.chrisbanes.haze.HazeTint(
-                                    SURFACE_BG.copy(alpha = 0.55f)
+                            .background(
+                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                    0f to SURFACE_BG.copy(alpha = 0.97f),
+                                    0.65f to SURFACE_BG.copy(alpha = 0.88f),
+                                    1f to SURFACE_BG.copy(alpha = 0f)
                                 )
-                                progressive = dev.chrisbanes.haze.HazeProgressive
-                                    .verticalGradient(
-                                        startIntensity = 1f,
-                                        endIntensity = 0f
-                                    )
-                            }
+                            )
                     ) {
                         DayHeader(dateKey = dateKey, income = stat.income, expense = stat.expense, listState = listState)
                     }
@@ -6381,8 +6373,7 @@ fun LedgerContent(
                 } else {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxSize()
-                            .dev.chrisbanes.haze.hazeSource(dayHeaderHazeState),
+                        modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 80.dp)
                     ) {
                         // 固定保留 index 0 槽位（隱藏時用 1px 佔位），避免重插入時 LazyColumn 將視口推去 index 1
