@@ -108,6 +108,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -135,6 +137,7 @@ import android.view.MotionEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -5493,6 +5496,10 @@ fun LedgerContent(
 
     val currentYear = remember { getTimestampMeta(System.currentTimeMillis()).year }
 
+    // 日期 Header 真模糊：將列表錄入 GraphicsLayer，Header 背後畫返模糊版
+    val headerBlurLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    var headerBlurListTop by remember { mutableFloatStateOf(0f) }
+
     val listContent: LazyListScope.() -> Unit = {
         var prevVisibleYear: Int? = null
         displayGroups.forEachIndexed { index, (dateKey, dayRecords) ->
@@ -5525,14 +5532,22 @@ fun LedgerContent(
                 if (groupYear != null) prevVisibleYear = groupYear
 
                 stickyHeader(key = "header_$dateKey", contentType = "day_header") {
-                    // 漸變半透明：項目喺 Header 下面穿過時隱約可見，
-                    // 頂部近實心保文字清晰，底部漸變到全透明，唔再硬遮
+                    // 真模糊：背後畫列表嘅模糊副本（項目穿過時蒙查查），
+                    // 再疊漸變底色，頂部文字清晰、底部漸變融入列表
+                    var headerTopInRoot by remember { mutableFloatStateOf(0f) }
                     Box(
                         modifier = Modifier.fillMaxWidth().height(60.dp)
+                            .onGloballyPositioned { headerTopInRoot = it.positionInRoot().y }
+                            .drawBehind {
+                                val dy = headerBlurListTop - headerTopInRoot
+                                withTransform({ translate(0f, dy) }) {
+                                    drawLayer(headerBlurLayer)
+                                }
+                            }
                             .background(
                                 androidx.compose.ui.graphics.Brush.verticalGradient(
-                                    0f to SURFACE_BG.copy(alpha = 0.97f),
-                                    0.65f to SURFACE_BG.copy(alpha = 0.88f),
+                                    0f to SURFACE_BG.copy(alpha = 0.72f),
+                                    0.65f to SURFACE_BG.copy(alpha = 0.55f),
                                     1f to SURFACE_BG.copy(alpha = 0f)
                                 )
                             )
@@ -6373,7 +6388,19 @@ fun LedgerContent(
                 } else {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize()
+                            .onGloballyPositioned { headerBlurListTop = it.positionInRoot().y }
+                            .drawWithContent {
+                                headerBlurLayer.record {
+                                    this@drawWithContent.drawContent()
+                                }
+                                headerBlurLayer.renderEffect =
+                                    androidx.compose.ui.graphics.BlurEffect(
+                                        28f, 28f,
+                                        androidx.compose.ui.graphics.TileMode.Clamp
+                                    )
+                                drawContent()
+                            },
                         contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 80.dp)
                     ) {
                         // 固定保留 index 0 槽位（隱藏時用 1px 佔位），避免重插入時 LazyColumn 將視口推去 index 1
