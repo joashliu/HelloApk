@@ -92,6 +92,15 @@ android {
     }
 }
 
+// 強制 kotlin-stdlib 用 1.9.24，避免 transitive 拉入 2.1 同 Kotlin 1.9 compiler 唔兼容
+configurations.configureEach {
+    resolutionStrategy {
+        force("org.jetbrains.kotlin:kotlin-stdlib:1.9.24")
+        force("org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.24")
+        force("org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.24")
+    }
+}
+
 dependencies {
 
     // ============ Core ============
