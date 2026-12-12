@@ -6295,14 +6295,15 @@ fun TopStats(
 
     val activeBlocks = remember(
         showCategory, income, expense, avgExpense, balance, isFilterMode, filteredCount,
-        avgMorningLabel, avgAfternoonLabel, avgIntervalLabel
+        avgMorningLabel, avgAfternoonLabel, avgIntervalLabel, selectedFilterCategory
     ) {
         val list = mutableListOf<StatBlockType>()
         if (isFilterMode) {
             if ((filteredCount ?: 0) > 0) list.add(StatBlockType.COUNT)
             if (income != 0.0) list.add(StatBlockType.INC)
             if (expense != 0.0) list.add(StatBlockType.EXP)
-            if ((avgExpense ?: 0.0) > 0.0) list.add(StatBlockType.AVG)
+            // 類別「全部」時資訊太多，唔顯示每項平均；揀咗類別先顯示
+            if (selectedFilterCategory != null && (avgExpense ?: 0.0) > 0.0) list.add(StatBlockType.AVG)
             if (avgIntervalLabel != null) list.add(StatBlockType.INTERVAL)
             if (avgMorningLabel != null) list.add(StatBlockType.TIME_AM)
             if (avgAfternoonLabel != null) list.add(StatBlockType.TIME_PM)
