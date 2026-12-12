@@ -138,8 +138,8 @@ dependencies {
     implementation("com.google.firebase:firebase-firestore-ktx")
 
     // ============ Haze (日期 Header 背景模糊) ============
-    // 用 1.3.1：1.6.0 以 Kotlin 2.1 編譯，同項目 Kotlin 1.9 compiler 唔兼容
-    implementation("dev.chrisbanes.haze:haze:1.3.1")
+    // 用 1.0.0：新版以 Kotlin 2.1 編譯，同項目 Kotlin 1.9 compiler 唔兼容
+    implementation("dev.chrisbanes.haze:haze:1.0.0")
 
     // ============ Coil (圖片載入) ============
     implementation("io.coil-kt:coil-compose:2.7.0")
