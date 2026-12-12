@@ -12066,9 +12066,9 @@ fun FilterResultsBarChart(
                 val isIncome = r.category == INCOME_CATEGORY
                 val style = CATEGORY_STYLES[r.category]
                 val fillColor = (style?.fgColor ?: if (isIncome) COLOR_INCOME else COLOR_EXPENSE)
-                // 頂部明顯圓頂（半圓拱），底部直邊貼底
+                // 頂部輕微圓角（唔好太圓），底部直邊貼底
                 val color = fillColor.copy(alpha = 0.9f)
-                val r = minOf(barPx / 2f, h) // 圓頂半徑：棒半寬，最多等於高度
+                val r = minOf(barPx / 2f, h) * 0.45f // 圓角半徑收細，個頂平啲
                 if (r <= 0.5f) {
                     // 太矮／太窄就畫直棒
                     drawRect(
