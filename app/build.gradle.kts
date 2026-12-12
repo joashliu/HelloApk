@@ -16,8 +16,8 @@ android {
         applicationId = "com.example.hello"
         minSdk = 24
         targetSdk = 35
-        versionCode = 194
-        versionName = "66.3"
+        versionCode = 195
+        versionName = "66.4"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -127,6 +127,8 @@ dependencies {
     // ============ Firebase ============
     implementation(platform("com.google.firebase:firebase-bom:33.5.1"))
     implementation("com.google.firebase:firebase-firestore-ktx")
+
+    // ============ Haze (日期 Header 背景模糊) ============
 
     // ============ Coil (圖片載入) ============
     implementation("io.coil-kt:coil-compose:2.7.0")
