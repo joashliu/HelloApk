@@ -6193,7 +6193,20 @@ fun LedgerContent(
                                         Spacer(Modifier.height(4.dp))
                                         FoodCountPieChart(
                                             records = statRecords,
-                                            modifier = Modifier.fillMaxWidth()
+                                            modifier = Modifier.fillMaxWidth(),
+                                            onVerticalDrag = { dragAmount ->
+                                                // pie 喺固定 header 入面，手指喺 pie 上面滑要轉發畀下面列表，
+                                                // 同喺列表滑一樣：收起篩選區 + 滾動列表
+                                                if (dragAmount < -2f) {
+                                                    hasManuallyScrolledInFilter = true
+                                                    if (isFilterDeckExpanded &&
+                                                        System.currentTimeMillis() - manualExpandTime > 500L
+                                                    ) {
+                                                        isFilterDeckExpanded = false
+                                                    }
+                                                }
+                                                listState.dispatchRawDelta(-dragAmount)
+                                            }
                                         )
                                     }
                                 }
@@ -11947,7 +11960,8 @@ fun FadedText(
 @Composable
 fun FoodCountPieChart(
     records: List<Record>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onVerticalDrag: (Float) -> Unit = {}
 ) {
     val slices = remember(records) {
         val counts = records.groupingBy { it.note.ifBlank { "未命名" } }.eachCount()
@@ -11963,8 +11977,16 @@ fun FoodCountPieChart(
         Color(0xFFF59E0B), Color(0xFF22C55E), Color(0xFF06B6D4), Color(0xFF94A3B8)
     )
 
+    val latestOnVerticalDrag by rememberUpdatedState(onVerticalDrag)
     Row(
-        modifier = modifier.padding(vertical = 4.dp),
+        modifier = modifier
+            .padding(vertical = 4.dp)
+            .pointerInput(Unit) {
+                detectVerticalDragGestures { change, dragAmount ->
+                    change.consume()
+                    latestOnVerticalDrag(dragAmount)
+                }
+            },
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
