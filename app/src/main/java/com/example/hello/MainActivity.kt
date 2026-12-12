@@ -2673,8 +2673,8 @@ LaunchedEffect(showKeyboard) {
         keyboardAnimProgress.animateTo(
             targetValue = 1f,
             animationSpec = spring(
-                dampingRatio = 0.85f,
-                stiffness = 1370f,
+                dampingRatio = 0.86f,
+                stiffness = 620f,
                 visibilityThreshold = 0.001f
             )
         )
@@ -2682,8 +2682,8 @@ LaunchedEffect(showKeyboard) {
         keyboardAnimProgress.animateTo(
             targetValue = 0f,
             animationSpec = spring(
-                dampingRatio = 0.85f,
-                stiffness = 710f,
+                dampingRatio = 0.9f,
+                stiffness = 480f,
                 visibilityThreshold = 0.001f
             )
         )
@@ -4167,6 +4167,7 @@ private fun BoxScope.KeyboardAndFabLayer(
                 nameFlashTrigger = nameFlashTrigger,
                 imeOpen = imeOpen,
                 extraBottomPadding = voiceLiftPad,
+                fabBottomPadding = bottomChromePad,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
@@ -4314,9 +4315,10 @@ private fun AnimatedFabLayer(
     val haptic = LocalHapticFeedback.current
     val currentP = progressProvider()
 
-    // 展開初期更快淡出，避免同面板重影；同時輕微縮細模擬「被拉開」
-    val fadeAlpha = (1f - currentP * 3.8f).coerceIn(0f, 1f)
-    val expandScale = (1f - 0.55f * currentP).coerceIn(0.35f, 1f)
+    // Morph：進度一離開 0，鍵盤面板本身就係由 FAB 圓形變出嚟（同位置、同大細、同顏色），
+    // FAB 本體即刻隱藏避免雙重影；收返到 0 嗰陣 morph 圓形同 FAB 完全重合，先至交返畀 FAB
+    val fadeAlpha = if (currentP <= 0.001f) 1f else 0f
+    val expandScale = 1f
 
     // Google 系統語音彈窗
     var statusHint by remember { mutableStateOf("") }
@@ -4412,8 +4414,6 @@ private fun AnimatedFabLayer(
                 alpha = fadeAlpha
                 scaleX = expandScale
                 scaleY = expandScale
-                // 輕微向上「被吸走」，配合面板由 FAB 位置展開
-                translationY = currentP * 12.dp.toPx()
                 transformOrigin = TransformOrigin(1f, 1f)
             },
         verticalAlignment = Alignment.CenterVertically,
@@ -4514,98 +4514,128 @@ private fun AnimatedKeyboardLayer(
     nameFlashTrigger: Int,
     imeOpen: Boolean = false,
     extraBottomPadding: Dp = 0.dp,
+    fabBottomPadding: Dp = 0.dp,
     modifier: Modifier = Modifier
 ) {
     val currentP = progressProvider()
     val isActive = currentP > 0.001f || showKeyboard
     if (!isActive) return
 
-    val density = LocalDensity.current
     val baseBottom = if (imeOpen) 8.dp else 20.dp
 
-    // ===== iOS 27.3 Beta：梯形透視——底邊貼底先到，頂邊最後先翻平
-    // 傾斜由開頭最大、跟進度一路返平到 0；上緣向後仰 → 上短下長嘅梯形
+    // ===== FAB → 鍵盤 Morph =====
+    // 面板本身由 FAB 圓形變出嚟：進度 0 時面板縮到正正 56.dp 圓形，
+    // 圓心同 FAB 圓心完全重合、顏色同 FAB 一樣、上面有加號；
+    // 進度增加，圓形脹大成鍵盤面板，顏色漸變返面板底色，加號淡出旋轉消失，
+    // 鍵盤內容淡入。收起就完全反向：面板縮細、變圓、變返 FAB 顏色、加號漸變返出嚟。
     val p = currentP.coerceIn(0f, 1.05f)
     val pClamped = p.coerceIn(0f, 1f)
-    val tiltFactor = 1f - pClamped
-    val rotX = tiltFactor * 10f       // 上緣向後仰，成塊面板似向前探出
-    val rotY = -tiltFactor * 5f       // 輕微側斜，四角視差
-    val rotZ = -tiltFactor * 1.5f     // 極輕微對角
 
-    // 圓角：FAB 近似圓形 → 面板 34.dp
-    val cornerDp = androidx.compose.ui.util.lerp(28f, 34f, pClamped)
+    // 圓角：起點要夠大令縮細咗嘅面板係正圓形，之後快速收返去面板 34.dp
+    val cornerDp = 34f + 186f * (1f - pClamped) * (1f - pClamped) * (1f - pClamped)
+    // FAB 顏色覆蓋層：開頭全覆蓋，進度一半前完全退走
+    val fabColorAlpha = (1f - pClamped / 0.5f).coerceIn(0f, 1f)
+    // 鍵盤內容：幾何脹到兩成先開始出現，避免細圓形入面塞住內容
+    val contentAlpha = ((pClamped - 0.2f) / 0.45f).coerceIn(0f, 1f)
+    // 加號：開頭完整顯示，跟住淡出＋旋轉＋輕微縮細；收起時反向漸變返出嚟
+    val plusAlpha = (1f - pClamped / 0.4f).coerceIn(0f, 1f)
 
-    // 內容透明度：稍後於幾何出現，避免同 FAB 重影
-    val contentAlpha = ((pClamped - 0.06f) / 0.32f).coerceIn(0f, 1f)
+    // FAB 圓心相對面板底邊／右邊嘅距離（dp）：
+    // FAB 右邊距 20.dp、直徑 56.dp；面板右邊距 16.dp、底邊距 baseBottom+extra
+    val fabCenterFromPanelRightDp = 20f + 28f - 16f
+    val fabCenterFromPanelBottomDp =
+        fabBottomPadding.value + 28f - (baseBottom + extraBottomPadding).value
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(
-                bottom = baseBottom + extraBottomPadding,
-                end = 16.dp,
-                start = 16.dp
-            )
-            .graphicsLayer {
-                // 起點對準右下角 FAB（約 56.dp）
-                val w = size.width
-                val h = size.height
-                if (w > 0f && h > 0f) {
-                    val ox = (1f - (28.dp.toPx() / w)).coerceIn(0.02f, 0.98f)
-                    val oy = (1f - (28.dp.toPx() / h)).coerceIn(0.02f, 0.98f)
-                    transformOrigin = TransformOrigin(ox, oy)
-                } else {
-                    transformOrigin = TransformOrigin(0.92f, 0.95f)
-                }
-
-                // 縮放：由 FAB 尺寸起步，直接跟 spring 進度，過衝嗰陣輕微放大過 1 再回落
-                val s = 0.12f + 0.88f * p
-                scaleX = s
-                scaleY = s
-
-                // 輕微透視：底邊貼近原點幾乎唔郁（先到），頂邊行最遠、最後先翻平
-                rotationX = rotX
-                rotationY = rotY
-                rotationZ = rotZ
-                cameraDistance = 10f * density.density
-
-                // 透明度快速升起
-                alpha = (pClamped * 2.4f).coerceIn(0f, 1f)
-
-                // 唔用 graphicsLayer 陰影：系統陰影分環境光＋聚光兩層，
-                // 疊埋模糊光暈會變兩層陰影。陰影改由內層單一 shadow 處理。
-                shape = RoundedCornerShape(cornerDp.dp)
-                clip = true
-            }
-    ) {
+    Box(modifier = modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                // 單一柔和陰影：形狀同面板 34.dp 圓角完全一致，展開途中隨進度加深，到位後維持一層靜態陰影
-                .shadow(
-                    elevation = (6f + pClamped * 8f).dp,
-                    shape = RoundedCornerShape(34.dp),
-                    clip = false,
-                    ambientColor = Color.Black.copy(alpha = 0.10f),
-                    spotColor = Color.Black.copy(alpha = 0.16f)
+                .padding(
+                    bottom = baseBottom + extraBottomPadding,
+                    end = 16.dp,
+                    start = 16.dp
                 )
                 .graphicsLayer {
-                    alpha = contentAlpha
+                    val w = size.width
+                    val h = size.height
+                    if (w > 0f && h > 0f) {
+                        // 變形原點 = FAB 圓心喺面板座標入面嘅位置，成個動畫圓心唔郁
+                        val ox = ((w - fabCenterFromPanelRightDp.dp.toPx()) / w)
+                            .coerceIn(0.02f, 0.98f)
+                        val oy = ((h - fabCenterFromPanelBottomDp.dp.toPx()) / h)
+                            .coerceIn(0.02f, 0.98f)
+                        transformOrigin = TransformOrigin(ox, oy)
+
+                        // 非等比縮放：起點闊高都正正係 FAB 嘅 56.dp
+                        val fabPx = 56.dp.toPx()
+                        scaleX = androidx.compose.ui.util.lerp(fabPx / w, 1f, p)
+                        scaleY = androidx.compose.ui.util.lerp(fabPx / h, 1f, p)
+                    }
+                    shape = RoundedCornerShape(cornerDp.dp)
+                    clip = true
                 }
         ) {
-            LedgerKeyboardPanel(
-                state = keyboardState,
-                onStateChange = onKeyboardStateChange,
-                onDismiss = onKeyboardDismiss,
-                onConfirm = onKeyboardConfirm,
-                onNext = onKeyboardNext,
-                allNoteNames = allNoteNames,
-                noteCategoryMap = noteCategoryMap,
-                noteIconMap = noteIconMap,
-                nameFlashTrigger = nameFlashTrigger,
-                showKeyboard = showKeyboard,
-                imeOpen = imeOpen,
-                modifier = Modifier.fillMaxWidth()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // 單一柔和陰影，展開途中隨進度加深
+                    .shadow(
+                        elevation = (6f + pClamped * 8f).dp,
+                        shape = RoundedCornerShape(34.dp),
+                        clip = false,
+                        ambientColor = Color.Black.copy(alpha = 0.10f),
+                        spotColor = Color.Black.copy(alpha = 0.16f)
+                    )
+                    .graphicsLayer {
+                        alpha = contentAlpha
+                    }
+            ) {
+                LedgerKeyboardPanel(
+                    state = keyboardState,
+                    onStateChange = onKeyboardStateChange,
+                    onDismiss = onKeyboardDismiss,
+                    onConfirm = onKeyboardConfirm,
+                    onNext = onKeyboardNext,
+                    allNoteNames = allNoteNames,
+                    noteCategoryMap = noteCategoryMap,
+                    noteIconMap = noteIconMap,
+                    nameFlashTrigger = nameFlashTrigger,
+                    showKeyboard = showKeyboard,
+                    imeOpen = imeOpen,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            // FAB 顏色層：令起點同 FAB 本體一模一樣，之後漸變退走露出面板
+            if (fabColorAlpha > 0.001f) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(BRAND_PRIMARY.copy(alpha = fabColorAlpha))
+                )
+            }
+        }
+
+        // 加號：固定喺 FAB 圓心位置，唔跟面板縮放，淡出旋轉消失／收起時漸變返嚟
+        if (plusAlpha > 0.001f) {
+            Icon(
+                Icons.Default.Add,
+                contentDescription = null,
+                tint = Color(0xFFFDFDFD),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(
+                        end = 36.dp,
+                        bottom = fabBottomPadding + 16.dp
+                    )
+                    .size(24.dp)
+                    .graphicsLayer {
+                        alpha = plusAlpha
+                        rotationZ = pClamped * 90f
+                        val s = 1f - 0.25f * pClamped
+                        scaleX = s
+                        scaleY = s
+                    }
             )
         }
     }
