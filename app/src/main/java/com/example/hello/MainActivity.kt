@@ -1188,24 +1188,25 @@ object AboveAnchorPositionProvider : PopupPositionProvider {
 fun formatAmount(amount: Double): String = String.format(Locale.US, "%,.1f", amount)
 fun formatAmountNoDecimal(amount: Double): String = String.format(Locale.US, "%,.0f", amount)
 
+// 語音同音字：衫→三、狗→九、耳→二、試→四、碌→六、出→七、發→八、拾→十
 private val CN_DIGIT_MAP = mapOf(
     '零' to 0, '〇' to 0, '○' to 0,
     '一' to 1, '壹' to 1,
-    '二' to 2, '兩' to 2, '两' to 2, '贰' to 2, '貳' to 2,
+    '二' to 2, '兩' to 2, '两' to 2, '贰' to 2, '貳' to 2, '耳' to 2,
     '三' to 3, '叁' to 3, '衫' to 3,
-    '四' to 4, '肆' to 4,
+    '四' to 4, '肆' to 4, '試' to 4,
     '五' to 5, '伍' to 5,
-    '六' to 6, '陸' to 6, '陆' to 6,
-    '七' to 7, '柒' to 7,
-    '八' to 8, '捌' to 8,
+    '六' to 6, '陸' to 6, '陆' to 6, '碌' to 6,
+    '七' to 7, '柒' to 7, '出' to 7,
+    '八' to 8, '捌' to 8, '發' to 8,
     '九' to 9, '玖' to 9,
     '狗' to 9
 )
 
 // ---------- 正则片段 ----------
 
-private const val CN_INT_CHARS  = "零〇○一二兩两三衫四五六七八九十百千廿卅壹贰貳叁肆伍陸陆柒捌玖"
-private const val CN_FRAC_CHARS = "零〇○一二兩两三衫四五六七八九狗壹贰貳叁肆伍陸陆柒捌玖"
+private const val CN_INT_CHARS  = "零〇○一二耳兩两三衫四五六七八九十拾百千廿卅壹贰貳叁肆伍陸陆柒捌玖"
+private const val CN_FRAC_CHARS = "零〇○一二耳兩两三衫四試五六碌七出八發九狗壹贰貳叁肆伍陸陆柒捌玖"
 
 private const val INT_PART  = "(?:\\d+|[$CN_INT_CHARS]+)"
 // 关键修复：小数部分必须包含阿拉伯数字 \d+，否则 1.37 会匹配不到小数而被截成 1. + 37
@@ -1259,7 +1260,7 @@ fun parseChineseInteger(s: String): Int? {
             c in CN_DIGIT_MAP -> unit = CN_DIGIT_MAP[c]!!
             c == '廿' -> { result += 20; unit = 0 }
             c == '卅' -> { result += 30; unit = 0 }
-            c == '十' -> { result += (if (unit == 0) 1 else unit) * 10; unit = 0 }
+            c == '十' || c == '拾' -> { result += (if (unit == 0) 1 else unit) * 10; unit = 0 }
             c == '百' -> { result += (if (unit == 0) 1 else unit) * 100; unit = 0 }
             c == '千' -> { result += (if (unit == 0) 1 else unit) * 1000; unit = 0 }
             else -> return null
@@ -1354,7 +1355,7 @@ fun parseVoiceLedgerInput(raw: String): Pair<String, Double?> {
     Regex("^($INT_PART)\\s*[個个]?$CURRENCY_OPT\$")
         .find(normalized)?.let { m ->
             val amt = parseAmount(m.groupValues[1], null)
-            if (amt != null && amt > 0 && normalized != "衫") return "" to amt
+            if (amt != null && amt > 0 && normalized != "衫" && normalized != "耳") return "" to amt
         }
 
     // 3) 金额在前（例如「日元 30蚊 拉麵」、「30 yen 咖啡」）
@@ -1391,8 +1392,8 @@ fun parseVoiceLedgerInput(raw: String): Pair<String, Double?> {
     TRAILING_INT.find(normalized)?.let { m ->
         val tail = normalized.substring(m.groupValues[1].length)
         val amt = parseAmount(m.groupValues[2], null)
-        // 避免「買衫」「洗衫」冇金額時被拆成 3，但保留「地鐵 衫」「地鐵衫蚊」「地鐵十衫」等
-        if (amt != null && amt > 0 && !(m.groupValues[1].isNotEmpty() && tail == "衫"))
+        // 避免「買衫」「洗衫」「木耳」冇金額時被拆成 3／2，但保留「地鐵 衫」「地鐵衫蚊」「地鐵十衫」「地鐵耳蚊」等
+        if (amt != null && amt > 0 && !(m.groupValues[1].isNotEmpty() && (tail == "衫" || tail == "耳")))
             return capitalizeNoteFirstLetter(m.groupValues[1]) to amt
     }
 
