@@ -130,6 +130,8 @@ dependencies {
 
     // ============ Haze (日期 Header 背景模糊) ============
     implementation("dev.chrisbanes.haze:haze:1.6.0")
+    // Haze 會拉入 kotlin-stdlib 2.1，同項目 Kotlin 1.9 compiler 唔兼容，鎖返 1.9.24
+    implementation("org.jetbrains.kotlin:kotlin-stdlib:1.9.24")
 
     // ============ Coil (圖片載入) ============
     implementation("io.coil-kt:coil-compose:2.7.0")
