@@ -4908,6 +4908,7 @@ private fun TopModeCardSwapContainer(
         }
 
         val toH = activeP.height
+        var swapHp = 1f
         val containerH = if (!isSwapping) {
             toH
         } else {
@@ -4931,6 +4932,7 @@ private fun TopModeCardSwapContainer(
             } else {
                 ((curP - startP) / span).coerceIn(0f, 1f)
             }
+            swapHp = hp
             (fromH + (toH - fromH) * hp).roundToInt().coerceAtLeast(0)
         }
         currentHeightRef[0] = containerH
@@ -4939,35 +4941,18 @@ private fun TopModeCardSwapContainer(
         val width = constraints.maxWidth
 
         layout(width, containerH) {
-            // 1. 舊卡前半段（0f..0.44f）全實色向上移出視野
+            // 輸送帶式切換：新卡貼住舊卡底部一齊向上行，冇空檔、冇等候，
+            // 進度同 7 日支出區共用同一條 modeHeightProgress 曲線，成組數據一齊郁
+            val travel = ((leavingP?.height ?: toH) + gapPx).toFloat()
             if (leavingP != null && isSwapping) {
                 leavingP.placeRelativeWithLayer(0, 0) {
-                    val rawP = if (isPendingStart) 0f else swapProgress.value.coerceIn(0f, 1f)
-                    val tOut = (rawP / splitPoint).coerceIn(0f, 1f)
-                    val easedOut = androidx.compose.animation.core.FastOutLinearInEasing.transform(tOut)
-                    val exitTravel = (leavingP.height + gapPx).toFloat()
-                    translationY = -easedOut * exitTravel
+                    translationY = -swapHp * travel
                     alpha = 1f
                 }
             }
-
-            // 2. 新卡後半段（0.44f..1f）等舊卡完全移出後，全實色從下方滑入最終位置
             activeP.placeRelativeWithLayer(0, 0) {
-                if (!isSwapping) {
-                    translationY = 0f
-                    alpha = 1f
-                } else {
-                    val rawP = if (isPendingStart) 0f else swapProgress.value.coerceIn(0f, 1f)
-                    if (rawP < splitPoint) {
-                        translationY = (maxOf(toH, containerH) + gapPx + 64).toFloat()
-                        alpha = 1f
-                    } else {
-                        val tIn = ((rawP - splitPoint) / (1f - splitPoint)).coerceIn(0f, 1f)
-                        val easedIn = enterEasing.transform(tIn)
-                        translationY = (1f - easedIn) * (toH + gapPx).toFloat()
-                        alpha = 1f
-                    }
-                }
+                translationY = if (!isSwapping) 0f else (1f - swapHp) * travel
+                alpha = 1f
             }
         }
     }
