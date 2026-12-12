@@ -5166,6 +5166,24 @@ fun LedgerContent(
             Pair(am, pm)
         }
     }
+    // 篩選模式：平均隔幾多日一次（首尾時間差 ÷ (筆數-1)）
+    val avgIntervalLabel = remember(statRecords, filterMode) {
+        if (!filterMode || statRecords.size < 2) null
+        else {
+            var minTs = Long.MAX_VALUE
+            var maxTs = Long.MIN_VALUE
+            for (r in statRecords) {
+                if (r.timestamp < minTs) minTs = r.timestamp
+                if (r.timestamp > maxTs) maxTs = r.timestamp
+            }
+            val avgDays = (maxTs - minTs).toDouble() / (statRecords.size - 1) / 86_400_000.0
+            when {
+                avgDays < 1.0 -> "${(avgDays * 24).let { if (it < 10) String.format("%.1f", it) else it.toInt().toString() }}小時"
+                avgDays < 10.0 -> String.format("%.1f日", avgDays)
+                else -> "${avgDays.toInt()}日"
+            }
+        }
+    }
     val displayCount = if (filterMode) statRecords.size else null
 
     val isScrolledAway by remember {
@@ -5577,6 +5595,7 @@ fun LedgerContent(
                                 avgExpense = avgExpense,
                                 avgMorningLabel = avgMorningLabel,
                                 avgAfternoonLabel = avgAfternoonLabel,
+                                avgIntervalLabel = avgIntervalLabel,
                                 animateValues = animateTopStats,
                                 isCompact = effectiveCompact
                             )
@@ -6248,7 +6267,7 @@ fun LedgerContent(
 // ★ TopStats & Helper Composables (零重組 GPU 優化版)
 // ==========================================
 
-enum class StatBlockType { CAT, INC, EXP, AVG, BAL, COUNT, TIME_AM, TIME_PM }
+enum class StatBlockType { CAT, INC, EXP, AVG, BAL, COUNT, TIME_AM, TIME_PM, INTERVAL }
 private data class BlockGeometry(val x: Dp, val y: Dp, val w: Dp, val h: Dp)
 
 @Composable
@@ -6261,6 +6280,7 @@ fun TopStats(
     avgExpense: Double? = null,
     avgMorningLabel: String? = null,
     avgAfternoonLabel: String? = null,
+    avgIntervalLabel: String? = null,
     animateValues: Boolean = false,
     isCompact: Boolean = false
 ) {
@@ -6269,7 +6289,7 @@ fun TopStats(
 
     val activeBlocks = remember(
         showCategory, income, expense, avgExpense, balance, isFilterMode, filteredCount,
-        avgMorningLabel, avgAfternoonLabel
+        avgMorningLabel, avgAfternoonLabel, avgIntervalLabel
     ) {
         val list = mutableListOf<StatBlockType>()
         if (isFilterMode) {
@@ -6277,6 +6297,7 @@ fun TopStats(
             if (income != 0.0) list.add(StatBlockType.INC)
             if (expense != 0.0) list.add(StatBlockType.EXP)
             if ((avgExpense ?: 0.0) > 0.0) list.add(StatBlockType.AVG)
+            if (avgIntervalLabel != null) list.add(StatBlockType.INTERVAL)
             if (avgMorningLabel != null) list.add(StatBlockType.TIME_AM)
             if (avgAfternoonLabel != null) list.add(StatBlockType.TIME_PM)
         } else {
@@ -6363,7 +6384,8 @@ fun TopStats(
         val allPossibleBlocks = remember {
             listOf(
                 StatBlockType.COUNT, StatBlockType.CAT, StatBlockType.INC, StatBlockType.EXP,
-                StatBlockType.AVG, StatBlockType.BAL, StatBlockType.TIME_AM, StatBlockType.TIME_PM
+                StatBlockType.AVG, StatBlockType.BAL, StatBlockType.TIME_AM, StatBlockType.TIME_PM,
+                StatBlockType.INTERVAL
             )
         }
 
@@ -6550,6 +6572,16 @@ fun TopStats(
                                 labelNormal = "下午均時",
                                 valueNormal = avgAfternoonLabel ?: "--:--",
                                 valueColorNormal = Color(0xFF6366F1),
+                                showDollar = false,
+                                animateValues = animateValues
+                            )
+                            StatBlockType.INTERVAL -> AnimatedStatBlock(
+                                compactProgressProvider = progressProvider,
+                                iconNormal = Icons.Default.Schedule,
+                                iconColorNormal = Color(0xFF14B8A6),
+                                labelNormal = "平均間隔",
+                                valueNormal = avgIntervalLabel ?: "--",
+                                valueColorNormal = Color(0xFF14B8A6),
                                 showDollar = false,
                                 animateValues = animateValues
                             )
