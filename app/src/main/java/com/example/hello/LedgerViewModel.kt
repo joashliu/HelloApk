@@ -56,7 +56,9 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     fun setFilterModeOn(v: Boolean) {
         _filter.update {
             if (v) {
-                it.copy(modeOn = true)
+                // 每次進入篩選頁，月份預設做當前月份
+                if (it.modeOn) it
+                else it.copy(modeOn = true, month = monthKeyFromTimestamp(System.currentTimeMillis()))
             } else {
                 it.copy(
                     modeOn = false,

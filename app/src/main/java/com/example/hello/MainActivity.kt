@@ -6187,6 +6187,15 @@ fun LedgerContent(
                                             .fillMaxWidth()
                                             .padding(horizontal = 12.dp, vertical = 4.dp)
                                     )
+
+                                    // 飲食類別：時間軸下面加項目次數 pie 圖，跟時間軸一齊隨滾動隱藏
+                                    if (filterCategory == "飲食" && statRecords.isNotEmpty()) {
+                                        Spacer(Modifier.height(4.dp))
+                                        FoodCountPieChart(
+                                            records = statRecords,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
                                 }
                             }
 
@@ -6295,14 +6304,15 @@ fun TopStats(
 
     val activeBlocks = remember(
         showCategory, income, expense, avgExpense, balance, isFilterMode, filteredCount,
-        avgMorningLabel, avgAfternoonLabel, avgIntervalLabel
+        avgMorningLabel, avgAfternoonLabel, avgIntervalLabel, selectedFilterCategory
     ) {
         val list = mutableListOf<StatBlockType>()
         if (isFilterMode) {
             if ((filteredCount ?: 0) > 0) list.add(StatBlockType.COUNT)
             if (income != 0.0) list.add(StatBlockType.INC)
             if (expense != 0.0) list.add(StatBlockType.EXP)
-            if ((avgExpense ?: 0.0) > 0.0) list.add(StatBlockType.AVG)
+            // 類別「全部」時資訊太多，唔顯示每項平均；揀咗類別先顯示
+            if (selectedFilterCategory != null && (avgExpense ?: 0.0) > 0.0) list.add(StatBlockType.AVG)
             if (avgIntervalLabel != null) list.add(StatBlockType.INTERVAL)
             if (avgMorningLabel != null) list.add(StatBlockType.TIME_AM)
             if (avgAfternoonLabel != null) list.add(StatBlockType.TIME_PM)
@@ -11933,6 +11943,88 @@ fun FadedText(
  * 篩選模式專用：只顯示棒形圖，唔要標題／金額。
  * 全部結果一頁顯示晒（唔橫向滑動），棒可以好密。
  */
+// 篩選頁飲食類別：每個項目出現次數 pie 圖（次數多至順時針，頭 7 項 + 其他）
+@Composable
+fun FoodCountPieChart(
+    records: List<Record>,
+    modifier: Modifier = Modifier
+) {
+    val slices = remember(records) {
+        val counts = records.groupingBy { it.note.ifBlank { "未命名" } }.eachCount()
+        val sorted = counts.entries.sortedByDescending { it.value }
+        val top = sorted.take(7).map { it.key to it.value }
+        val rest = sorted.drop(7).sumOf { it.value }
+        if (rest > 0) top + ("其他" to rest) else top
+    }
+    if (slices.isEmpty()) return
+    val total = slices.sumOf { it.second }
+    val palette = listOf(
+        Color(0xFFF97316), Color(0xFF14B8A6), Color(0xFF6366F1), Color(0xFFEC4899),
+        Color(0xFFF59E0B), Color(0xFF22C55E), Color(0xFF06B6D4), Color(0xFF94A3B8)
+    )
+
+    Row(
+        modifier = modifier.padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier.size(150.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                var startAngle = -90f
+                slices.forEachIndexed { i, (_, count) ->
+                    val sweep = count.toFloat() / total * 360f
+                    drawArc(
+                        color = palette[i % palette.size],
+                        startAngle = startAngle,
+                        sweepAngle = sweep,
+                        useCenter = true
+                    )
+                    startAngle += sweep
+                }
+                // 中心挖空做 donut，留位顯示總次數
+                drawCircle(color = SURFACE_CARD, radius = size.minDimension * 0.30f)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "$total",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = TEXT_PRIMARY
+                )
+                Text(text = "次", fontSize = 11.sp, color = TEXT_SECONDARY)
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            slices.forEachIndexed { i, (name, count) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(9.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(palette[i % palette.size])
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        text = name,
+                        fontSize = 13.sp,
+                        color = TEXT_PRIMARY,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "${count}次 · ${String.format(Locale.US, "%.0f", count * 100.0 / total)}%",
+                        fontSize = 12.sp,
+                        color = TEXT_SECONDARY
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun FilterResultsBarChart(
     records: List<Record>,
@@ -11974,9 +12066,9 @@ fun FilterResultsBarChart(
                 val isIncome = r.category == INCOME_CATEGORY
                 val style = CATEGORY_STYLES[r.category]
                 val fillColor = (style?.fgColor ?: if (isIncome) COLOR_INCOME else COLOR_EXPENSE)
-                // 頂部明顯圓頂（半圓拱），底部直邊貼底
+                // 頂部輕微圓角（唔好太圓），底部直邊貼底
                 val color = fillColor.copy(alpha = 0.9f)
-                val r = minOf(barPx / 2f, h) // 圓頂半徑：棒半寬，最多等於高度
+                val r = minOf(barPx / 2f, h) * 0.45f // 圓角半徑收細，個頂平啲
                 if (r <= 0.5f) {
                     // 太矮／太窄就畫直棒
                     drawRect(
