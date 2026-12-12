@@ -5499,6 +5499,8 @@ fun LedgerContent(
     // 日期 Header 真模糊：將列表錄入 GraphicsLayer，Header 背後畫返模糊版
     val headerBlurLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
     var headerBlurListTop by remember { mutableFloatStateOf(0f) }
+    // 錄緊 layer 嗰陣 Header 唔可以再畫返個 layer，否則遞迴繪製閃退
+    val headerBlurRecording = remember { booleanArrayOf(false) }
 
     val listContent: LazyListScope.() -> Unit = {
         var prevVisibleYear: Int? = null
@@ -5539,9 +5541,11 @@ fun LedgerContent(
                         modifier = Modifier.fillMaxWidth().height(60.dp)
                             .onGloballyPositioned { headerTopInRoot = it.positionInRoot().y }
                             .drawBehind {
-                                val dy = headerBlurListTop - headerTopInRoot
-                                withTransform({ translate(0f, dy) }) {
-                                    drawLayer(headerBlurLayer)
+                                if (!headerBlurRecording[0]) {
+                                    val dy = headerBlurListTop - headerTopInRoot
+                                    withTransform({ translate(0f, dy) }) {
+                                        drawLayer(headerBlurLayer)
+                                    }
                                 }
                             }
                             .background(
@@ -6391,9 +6395,11 @@ fun LedgerContent(
                         modifier = Modifier.fillMaxSize()
                             .onGloballyPositioned { headerBlurListTop = it.positionInRoot().y }
                             .drawWithContent {
+                                headerBlurRecording[0] = true
                                 headerBlurLayer.record {
                                     this@drawWithContent.drawContent()
                                 }
+                                headerBlurRecording[0] = false
                                 headerBlurLayer.renderEffect =
                                     androidx.compose.ui.graphics.BlurEffect(
                                         28f, 28f,
