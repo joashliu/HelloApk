@@ -1274,7 +1274,7 @@ private fun parseAmount(intStr: String, fracStr: String?): Double? {
     val intPart = intStr.toIntOrNull() ?: parseChineseInteger(intStr) ?: return null
     if (fracStr.isNullOrEmpty()) return intPart.toDouble()
     if (fracStr == "半") return intPart + 0.5
-    val digits = buildString(fracStr.length) {
+    var digits = buildString(fracStr.length) {
         for (c in fracStr) {
             val d = when {
                 c in '0'..'9' -> c - '0'
@@ -1282,6 +1282,11 @@ private fun parseAmount(intStr: String, fracStr: String?): Double? {
             }
             append(d)
         }
+    }
+    // 小數位永遠逐個數字讀（毫、仙兩位），唔會讀出「五百」；
+    // 識別成 X00（例如 11.58 → 11.500）係「八 baat」誤聽做「百 baak」，還原做 X8
+    if (digits.length == 3 && digits[0] != '0' && digits[1] == '0' && digits[2] == '0') {
+        digits = "${digits[0]}8"
     }
     return "$intPart.$digits".toDoubleOrNull()
 }
@@ -4338,7 +4343,8 @@ private fun AnimatedFabLayer(
                             append("$")
                             append(
                                 if (amount % 1.0 == 0.0) amount.toInt().toString()
-                                else String.format(Locale.US, "%.1f", amount)
+                                else String.format(Locale.US, "%.2f", amount)
+                                    .trimEnd('0').trimEnd('.')
                             )
                         }
                     }
