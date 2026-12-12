@@ -60,10 +60,10 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
                 if (it.modeOn) it
                 else it.copy(modeOn = true, month = monthKeyFromTimestamp(System.currentTimeMillis()))
             } else {
+                // 退出篩選返一般模式：保留篩選時揀嗰個月，唔跳返全年
                 it.copy(
                     modeOn = false,
                     category = null,
-                    month = null,
                     search = "",
                     startTimeMin = 0,
                     endTimeMin = 1440
