@@ -128,6 +128,9 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:33.5.1"))
     implementation("com.google.firebase:firebase-firestore-ktx")
 
+    // ============ Haze (日期 Header 背景模糊) ============
+    implementation("dev.chrisbanes.haze:haze:1.6.0")
+
     // ============ Coil (圖片載入) ============
     implementation("io.coil-kt:coil-compose:2.7.0")
 
