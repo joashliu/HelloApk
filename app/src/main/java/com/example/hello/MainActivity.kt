@@ -8216,6 +8216,8 @@ fun CalendarContent(
     var cachedSelectedCol by remember { mutableIntStateOf(initCol ?: 0) }
 
     var collapseP by remember { mutableFloatStateOf(0f) }
+    var monthGridAnimating by remember { mutableStateOf(false) }
+    var prevMonthKeyForPeek by remember { mutableStateOf(currentMonthKey) }
     var chromeOffsetPx by remember { mutableFloatStateOf(0f) }
     var isSettling by remember { mutableStateOf(false) }
     var topSectionHeightPx by remember { mutableFloatStateOf(0f) }
@@ -8499,7 +8501,35 @@ fun CalendarContent(
         }
     }
 
-    LaunchedEffect(currentMonthKey) { handleDismiss() }
+    // 切換月份保留當日詳情嗰截（peek）：唔好成個消失，選中日夾到新月份範圍
+    LaunchedEffect(currentMonthKey) {
+        if (prevMonthKeyForPeek == currentMonthKey) return@LaunchedEffect
+        prevMonthKeyForPeek = currentMonthKey
+        monthGridAnimating = true
+        val sel = selectedDay
+        if (sel != null) {
+            val parts = currentMonthKey.split("-")
+            if (parts.size == 2) {
+                val cal = Calendar.getInstance()
+                cal.set(parts[0].toInt(), parts[1].toInt() - 1, 1)
+                val fdOff = cal.get(Calendar.DAY_OF_WEEK) - 1
+                val dim = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+                val tRows = (fdOff + dim + 6) / 7
+                val newDay = sel.coerceIn(1, dim)
+                val newRow = ((fdOff + newDay - 1) / 7).coerceIn(0, (tRows - 1).coerceAtLeast(0))
+                val newCol = (fdOff + newDay - 1) % 7
+                selectedDay = newDay
+                selectedRowIdx = newRow
+                selectedColIdx = newCol
+                cachedSelectedDay = newDay
+                cachedSelectedRowIdx = newRow
+                cachedSelectedCol = newCol
+                detailExpandedId = null
+            }
+        }
+        delay(450)
+        monthGridAnimating = false
+    }
     BackHandler(
         enabled = isActive && (selectedDay != null || collapseP > 0.01f || chromeOffsetPx > 0.01f)
     ) { handleBackStep() }
@@ -9029,6 +9059,12 @@ fun CalendarContent(
 
                     val splitGridScrollState = rememberScrollState(initial = requiredBaseScroll.roundToInt())
                     val visibleGridH = ((fullGridHeightPx - collapseRange * p).coerceAtLeast(selRowH)).coerceAtMost(maxGridForDetail)
+                    // 切月時格仔行數變（5/6 行），高度用動畫過渡，詳情嗰截跟住動態收縮/展開
+                    val animatedVisibleGridH by animateFloatAsState(
+                        targetValue = visibleGridH,
+                        animationSpec = if (monthGridAnimating) spring(dampingRatio = 0.9f, stiffness = 380f) else snap(),
+                        label = "monthGridH"
+                    )
 
                     val actualScroll = splitGridScrollState.value.toFloat()
                     val targetTranslation = actualScroll * (1f - p) + (rowOffsetsPx.getOrNull(selRow) ?: 0f) * p
@@ -9077,7 +9113,7 @@ fun CalendarContent(
                             Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 10.dp)
-                                .height(with(density) { visibleGridH.toDp().coerceAtLeast(0.dp) })
+                                .height(with(density) { animatedVisibleGridH.toDp().coerceAtLeast(0.dp) })
                                 .clipToBounds()
                                 .onSizeChanged { monthSwipeWidthPx = it.width.toFloat() }
                                 .then(monthSwipeGesture)
