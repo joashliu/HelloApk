@@ -8533,6 +8533,9 @@ fun CalendarContent(
         }
     }
 
+    // 左右滑切換月份手勢（未選日同已選日兩個格仔狀態共用）
+    val monthSwipeGesture = Modifier.then(monthSwipeGesture)
+
     BoxWithConstraints(Modifier.fillMaxSize().background(SURFACE_BG)) {
         val containerHeightPx = constraints.maxHeight.toFloat()
         val bottomLimitPx = containerHeightPx - fabTopPaddingPx
@@ -8971,6 +8974,8 @@ fun CalendarContent(
                                 .padding(horizontal = 10.dp)
                                 .height(with(density) { visibleGridH.toDp().coerceAtLeast(0.dp) })
                                 .clipToBounds()
+                                .onSizeChanged { monthSwipeWidthPx = it.width.toFloat() }
+                                .then(monthSwipeGesture)
                         ) {
                             Column(
                                 Modifier
@@ -8979,7 +8984,7 @@ fun CalendarContent(
                                         splitGridScrollState,
                                         enabled = p < 0.01f && needsSplitGridScroll
                                     )
-                                    .offset { IntOffset(0, correction.roundToInt()) }
+                                    .offset { IntOffset(monthSwipeOffset.value.roundToInt(), correction.roundToInt()) }
                                     .padding(bottom = if (needsSplitGridScroll) 88.dp else 0.dp)
                             ) {
                                 for (rowIdx in 0 until totalRows) {
