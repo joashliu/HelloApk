@@ -3237,8 +3237,12 @@ LaunchedEffect(showKeyboard) {
                         val calendarMonthKey by vm.calendarMonthKey.collectAsStateWithLifecycle()
                         val calendarFilterCategory by vm.calendarFilterCategory.collectAsStateWithLifecycle()
                         val calendarUi by vm.calendarUiState.collectAsStateWithLifecycle()
+                        val calendarPrevUi by vm.calendarPrevUiState.collectAsStateWithLifecycle()
+                        val calendarNextUi by vm.calendarNextUiState.collectAsStateWithLifecycle()
                         CalendarContent(
                             calendarUi = calendarUi,
+                            prevCalendarUi = calendarPrevUi,
+                            nextCalendarUi = calendarNextUi,
                             currentMonthKey = calendarMonthKey,
                             onMonthChange = { vm.setCalendarMonthKey(it) },
                             filterCategory = calendarFilterCategory,
@@ -8061,6 +8065,8 @@ fun CategoryTotalHint(hint: AfterSaveHint, visible: Boolean) {
 @Composable
 fun CalendarContent(
     calendarUi: CalendarUiState,
+    prevCalendarUi: CalendarUiState = CalendarUiState(),
+    nextCalendarUi: CalendarUiState = CalendarUiState(),
     currentMonthKey: String,
     onMonthChange: (String) -> Unit,
     filterCategory: String?,
@@ -8535,10 +8541,12 @@ fun CalendarContent(
 
     // 左右滑切換月份手勢（未選日同已選日兩個格仔狀態共用）
     val monthSwipeGesture = Modifier.pointerInput(currentMonthKey) {
+        val velocityTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
         detectHorizontalDragGestures(
-            onDragStart = { scope.launch { monthSwipeOffset.stop() } },
+            onDragStart = { velocityTracker.resetTracking(); scope.launch { monthSwipeOffset.stop() } },
             onHorizontalDrag = { change, dragAmount ->
                 change.consume()
+                velocityTracker.addPosition(change.uptimeMillis, change.position)
                 val w = monthSwipeWidthPx.coerceAtLeast(1f)
                 scope.launch {
                     monthSwipeOffset.snapTo((monthSwipeOffset.value + dragAmount).coerceIn(-w, w))
@@ -8547,14 +8555,17 @@ fun CalendarContent(
             onDragEnd = {
                 val w = monthSwipeWidthPx.coerceAtLeast(1f)
                 val off = monthSwipeOffset.value
+                // 慣性：快滑（速度過門檻）唔使過一半都切月份
+                val velocityX = velocityTracker.calculateVelocity().x
+                val flingThreshold = 600f
                 scope.launch {
                     when {
-                        off < -w / 2f -> {
+                        off < -w / 2f || velocityX < -flingThreshold -> {
                             monthSwipeOffset.animateTo(-w, spring(dampingRatio = 0.9f, stiffness = 380f))
                             monthDirection = 1
                             onMonthChange(shiftMonthKey(currentMonthKey, 1))
                         }
-                        off > w / 2f -> {
+                        off > w / 2f || velocityX > flingThreshold -> {
                             monthSwipeOffset.animateTo(w, spring(dampingRatio = 0.9f, stiffness = 380f))
                             monthDirection = -1
                             onMonthChange(shiftMonthKey(currentMonthKey, -1))
@@ -8732,9 +8743,9 @@ fun CalendarContent(
                                                 daysInMonth = pDays,
                                                 today = today,
                                                 isCurrentMonth = previewKey == todayKey,
-                                                recordsByDay = emptyMap(),
-                                                displayMode = 0,
-                                                maxAbsNet = 0.0,
+                                                recordsByDay = (if (monthSwipeOffset.value < 0f) nextCalendarUi else prevCalendarUi).recordsByDay,
+                                                displayMode = displayMode,
+                                                maxAbsNet = (if (monthSwipeOffset.value < 0f) nextCalendarUi else prevCalendarUi).maxAbsNet,
                                                 selectedDay = null,
                                                 selectedCol = null,
                                                 animateValues = false,
@@ -8973,6 +8984,49 @@ fun CalendarContent(
                                 .onSizeChanged { monthSwipeWidthPx = it.width.toFloat() }
                                 .then(monthSwipeGesture)
                         ) {
+                            // 相鄰月份預覽（預載數據，滑動時即刻顯示）
+                            if (monthSwipeOffset.value != 0f && monthSwipeWidthPx > 0f) {
+                                val previewKey = shiftMonthKey(currentMonthKey, if (monthSwipeOffset.value < 0f) 1 else -1)
+                                val previewUi = if (monthSwipeOffset.value < 0f) nextCalendarUi else prevCalendarUi
+                                val pParts = previewKey.split("-")
+                                val pCal = Calendar.getInstance().apply {
+                                    set(pParts[0].toInt(), pParts[1].toInt() - 1, 1)
+                                    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                                    set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                                }
+                                val pOffset = pCal.get(Calendar.DAY_OF_WEEK) - 1
+                                val pDays = pCal.getActualMaximum(Calendar.DAY_OF_MONTH)
+                                val pRows = (pOffset + pDays + 6) / 7
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .offset {
+                                            IntOffset(
+                                                (monthSwipeOffset.value + if (monthSwipeOffset.value < 0f) monthSwipeWidthPx else -monthSwipeWidthPx).roundToInt(),
+                                                0
+                                            )
+                                        }
+                                ) {
+                                    for (r in 0 until pRows) {
+                                        CalendarRow(
+                                            rowIdx = r,
+                                            firstDayOffset = pOffset,
+                                            daysInMonth = pDays,
+                                            today = today,
+                                            isCurrentMonth = previewKey == todayKey,
+                                            recordsByDay = previewUi.recordsByDay,
+                                            displayMode = displayMode,
+                                            maxAbsNet = previewUi.maxAbsNet,
+                                            selectedDay = null,
+                                            selectedCol = null,
+                                            animateValues = false,
+                                            heightFraction = 1f,
+                                            onCellClick = { _, _ -> }
+                                        )
+                                        if (r < pRows - 1) Spacer(Modifier.height(6.dp))
+                                    }
+                                }
+                            }
                             Column(
                                 Modifier
                                     .fillMaxWidth()
