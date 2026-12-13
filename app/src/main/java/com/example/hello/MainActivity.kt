@@ -8540,7 +8540,7 @@ fun CalendarContent(
     }
 
     // 左右滑切換月份手勢（未選日同已選日兩個格仔狀態共用）
-    val monthSwipeGesture = Modifier.pointerInput(currentMonthKey) {
+    val monthSwipeGesture = Modifier.pointerInput(currentMonthKey, prevCalendarUi.monthKey, nextCalendarUi.monthKey) {
         val velocityTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
         detectHorizontalDragGestures(
             onDragStart = { velocityTracker.resetTracking(); scope.launch { monthSwipeOffset.stop() } },
@@ -8563,12 +8563,26 @@ fun CalendarContent(
                         off < -w / 2f || velocityX < -flingThreshold -> {
                             monthSwipeOffset.animateTo(-w, spring(dampingRatio = 0.9f, stiffness = 380f))
                             monthDirection = 1
-                            onMonthChange(shiftMonthKey(currentMonthKey, 1))
+                            // 即刻用預載數據切換顯示並歸零 offset，
+                            // 唔等 ViewModel 新數據到先切，避免預覽閃出再下一個月
+                            val targetKey = shiftMonthKey(currentMonthKey, 1)
+                            if (nextCalendarUi.monthKey == targetKey) {
+                                safeUiState = nextCalendarUi
+                                safeMonthKey = targetKey
+                            }
+                            monthSwipeOffset.snapTo(0f)
+                            onMonthChange(targetKey)
                         }
                         off > w / 2f || velocityX > flingThreshold -> {
                             monthSwipeOffset.animateTo(w, spring(dampingRatio = 0.9f, stiffness = 380f))
                             monthDirection = -1
-                            onMonthChange(shiftMonthKey(currentMonthKey, -1))
+                            val targetKey = shiftMonthKey(currentMonthKey, -1)
+                            if (prevCalendarUi.monthKey == targetKey) {
+                                safeUiState = prevCalendarUi
+                                safeMonthKey = targetKey
+                            }
+                            monthSwipeOffset.snapTo(0f)
+                            onMonthChange(targetKey)
                         }
                         else -> monthSwipeOffset.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 380f))
                     }
