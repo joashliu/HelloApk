@@ -4744,14 +4744,14 @@ fun FloatingNavBar(
                     val tint = if (sel) BRAND_PRIMARY_DARK else Color(0xFF636366)
                     Box(Modifier.width(tabWidthDp).fillMaxHeight(),
                         contentAlignment = Alignment.Center) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            // ★ 4 Tab 時 icon / gap / 字號 略收細，確保 80dp 內唔會逼爆
-                            val iconSize = if (items.size >= 4) 18.dp else 20.dp
-                            val gap = if (items.size >= 4) 4.dp else 6.dp
-                            val fontSize = if (items.size >= 4) 13.sp else 14.sp
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            // icon 上、文字下，置中對齊
+                            val iconSize = 20.dp
+                            val gap = 2.dp
+                            val fontSize = 12.sp
                             Icon(item.icon, item.label, tint = tint,
                                 modifier = Modifier.size(iconSize))
-                            Spacer(Modifier.width(gap))
+                            Spacer(Modifier.height(gap))
                             Text(item.label, fontSize = fontSize,
                                 fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
                                 color = tint)
