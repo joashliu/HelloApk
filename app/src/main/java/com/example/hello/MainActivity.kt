@@ -110,6 +110,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -5629,17 +5630,11 @@ fun LedgerContent(
                 }
                 if (groupYear != null) prevVisibleYear = groupYear
 
-                stickyHeader(key = "header_$dateKey", contentType = "day_header") {
-                    // 漸變半透明（真模糊 GraphicsLayer 寫法令 66.5/66.6 閃退，先還原）
+                item(key = "header_$dateKey", contentType = "day_header") {
+                    // 置頂模糊由列表外 overlay 負責（避免遞迴繪製閃退），呢度係跟列表郁嘅普通 Header
                     Box(
                         modifier = Modifier.fillMaxWidth().height(60.dp)
-                            .background(
-                                androidx.compose.ui.graphics.Brush.verticalGradient(
-                                    0f to SURFACE_BG.copy(alpha = 0.97f),
-                                    0.65f to SURFACE_BG.copy(alpha = 0.88f),
-                                    1f to SURFACE_BG.copy(alpha = 0f)
-                                )
-                            )
+                            .background(SURFACE_BG)
                     ) {
                         DayHeader(dateKey = dateKey, income = stat.income, expense = stat.expense, listState = listState, onClick = { dateJumpInitialKey = dateKey })
                     }
@@ -6475,9 +6470,13 @@ fun LedgerContent(
                 if (loading) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = BRAND_PRIMARY) }
                 } else {
+                    val listBlurLayer = rememberGraphicsLayer()
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().drawWithContent {
+                            listBlurLayer.record { this@drawWithContent.drawContent() }
+                            drawContent()
+                        },
                         contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 80.dp)
                     ) {
                         // 固定保留 index 0 槽位（隱藏時用 1px 佔位），避免重插入時 LazyColumn 將視口推去 index 1
@@ -6504,6 +6503,65 @@ fun LedgerContent(
                             }
                         } else {
                             listContent()
+                        }
+                    }
+                    // ===== 置頂日期 Header overlay：漸變 + 真模糊（列表外畫，唔會遞迴）=====
+                    val headerEntries = remember(headerIndexByDate) {
+                        headerIndexByDate.entries.sortedBy { it.value }
+                    }
+                    val pinnedState by remember(headerEntries) {
+                        derivedStateOf {
+                            val info = listState.layoutInfo
+                            val visible = info.visibleItemsInfo
+                            if (visible.isEmpty() || headerEntries.isEmpty()) return@derivedStateOf null
+                            val firstIdx = visible.first().index
+                            val current = headerEntries.lastOrNull { it.value <= firstIdx } ?: return@derivedStateOf null
+                            // 第一條 Header 未到頂就唔顯示 overlay
+                            val currentVisible = visible.firstOrNull { it.index == current.value }
+                            if (currentVisible != null && currentVisible.offset > 0) return@derivedStateOf null
+                            val next = headerEntries.firstOrNull { it.value > current.value }
+                            val nextVisible = if (next != null) visible.firstOrNull { it.index == next.value } else null
+                            val headerH = with(density) { 60.dp.toPx() }
+                            val push = if (nextVisible != null && nextVisible.offset < headerH) {
+                                (nextVisible.offset - headerH).coerceAtMost(0f)
+                            } else 0f
+                            current.key to push
+                        }
+                    }
+                    val pinned = pinnedState
+                    if (pinned != null) {
+                        val (pinnedKey, pushPx) = pinned
+                        val pinnedStat = dayStats[pinnedKey] ?: DayStat(0.0, 0.0, false)
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .fillMaxWidth()
+                                .height(60.dp)
+                                .offset { IntOffset(0, pushPx.roundToInt()) }
+                                .clipToBounds()
+                                .drawBehind {
+                                    // 模糊下面滑過嘅列表內容
+                                    listBlurLayer.renderEffect = getCachedBlurEffect(28)
+                                    withTransform({ translate(0f, -pushPx) }) {
+                                        drawLayer(listBlurLayer)
+                                    }
+                                    // 漸變罩：上實下透
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            0f to SURFACE_BG.copy(alpha = 0.82f),
+                                            0.65f to SURFACE_BG.copy(alpha = 0.62f),
+                                            1f to SURFACE_BG.copy(alpha = 0f)
+                                        )
+                                    )
+                                }
+                        ) {
+                            DayHeader(
+                                dateKey = pinnedKey,
+                                income = pinnedStat.income,
+                                expense = pinnedStat.expense,
+                                listState = listState,
+                                onClick = { dateJumpInitialKey = pinnedKey }
+                            )
                         }
                     }
                 }
