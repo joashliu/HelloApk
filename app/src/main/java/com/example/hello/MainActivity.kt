@@ -8704,64 +8704,6 @@ fun CalendarContent(
                                 Spacer(Modifier.height(10.dp))
                             }
 
-                            // 星期標題 + 格仔：左右滑跟手切換月份
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clipToBounds()
-                                    .onSizeChanged { monthSwipeWidthPx = it.width.toFloat() }
-                                    .then(monthSwipeGesture)
-                            ) {
-                            // 相鄰月份預覽（滑動時由側邊跟住入嚟）
-                            if (monthSwipeOffset.value != 0f && monthSwipeWidthPx > 0f) {
-                                val previewKey = shiftMonthKey(currentMonthKey, if (monthSwipeOffset.value < 0f) 1 else -1)
-                                val pParts = previewKey.split("-")
-                                val pCal = Calendar.getInstance().apply {
-                                    set(pParts[0].toInt(), pParts[1].toInt() - 1, 1)
-                                    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-                                    set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-                                }
-                                val pOffset = pCal.get(Calendar.DAY_OF_WEEK) - 1
-                                val pDays = pCal.getActualMaximum(Calendar.DAY_OF_MONTH)
-                                val pRows = (pOffset + pDays + 6) / 7
-                                Column(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .offset {
-                                            IntOffset(
-                                                (monthSwipeOffset.value + if (monthSwipeOffset.value < 0f) monthSwipeWidthPx else -monthSwipeWidthPx).roundToInt(),
-                                                0
-                                            )
-                                        }
-                                ) {
-                                    Spacer(Modifier.height(headerHeightDp))
-                                    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
-                                        for (r in 0 until pRows) {
-                                            CalendarRow(
-                                                rowIdx = r,
-                                                firstDayOffset = pOffset,
-                                                daysInMonth = pDays,
-                                                today = today,
-                                                isCurrentMonth = previewKey == todayKey,
-                                                recordsByDay = (if (monthSwipeOffset.value < 0f) nextCalendarUi else prevCalendarUi).recordsByDay,
-                                                displayMode = displayMode,
-                                                maxAbsNet = (if (monthSwipeOffset.value < 0f) nextCalendarUi else prevCalendarUi).maxAbsNet,
-                                                selectedDay = null,
-                                                selectedCol = null,
-                                                animateValues = false,
-                                                heightFraction = 1f,
-                                                onCellClick = { _, _ -> }
-                                            )
-                                            if (r < pRows - 1) Spacer(Modifier.height(6.dp))
-                                        }
-                                    }
-                                }
-                            }
-                            Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .offset { IntOffset(monthSwipeOffset.value.roundToInt(), 0) }
-                            ) {
                             // 星期標題
                             Box(
                                 Modifier
@@ -8793,6 +8735,64 @@ fun CalendarContent(
                                 }
                             }
 
+
+                            // 星期標題 + 格仔：左右滑跟手切換月份
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clipToBounds()
+                                    .onSizeChanged { monthSwipeWidthPx = it.width.toFloat() }
+                                    .then(monthSwipeGesture)
+                            ) {
+                            // 相鄰月份預覽（滑動時由側邊跟住入嚟）
+                            if (monthSwipeOffset.value != 0f && monthSwipeWidthPx > 0f) {
+                                val previewKey = shiftMonthKey(currentMonthKey, if (monthSwipeOffset.value < 0f) 1 else -1)
+                                val pParts = previewKey.split("-")
+                                val pCal = Calendar.getInstance().apply {
+                                    set(pParts[0].toInt(), pParts[1].toInt() - 1, 1)
+                                    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                                    set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                                }
+                                val pOffset = pCal.get(Calendar.DAY_OF_WEEK) - 1
+                                val pDays = pCal.getActualMaximum(Calendar.DAY_OF_MONTH)
+                                val pRows = (pOffset + pDays + 6) / 7
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .offset {
+                                            IntOffset(
+                                                (monthSwipeOffset.value + if (monthSwipeOffset.value < 0f) monthSwipeWidthPx else -monthSwipeWidthPx).roundToInt(),
+                                                0
+                                            )
+                                        }
+                                ) {
+                                    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+                                        for (r in 0 until pRows) {
+                                            CalendarRow(
+                                                rowIdx = r,
+                                                firstDayOffset = pOffset,
+                                                daysInMonth = pDays,
+                                                today = today,
+                                                isCurrentMonth = previewKey == todayKey,
+                                                recordsByDay = (if (monthSwipeOffset.value < 0f) nextCalendarUi else prevCalendarUi).recordsByDay,
+                                                displayMode = displayMode,
+                                                maxAbsNet = (if (monthSwipeOffset.value < 0f) nextCalendarUi else prevCalendarUi).maxAbsNet,
+                                                selectedDay = null,
+                                                selectedCol = null,
+                                                animateValues = false,
+                                                heightFraction = 1f,
+                                                onCellClick = { _, _ -> }
+                                            )
+                                            if (r < pRows - 1) Spacer(Modifier.height(6.dp))
+                                        }
+                                    }
+                                }
+                            }
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .offset { IntOffset(monthSwipeOffset.value.roundToInt(), 0) }
+                            ) {
                             // 日曆格仔：自然高度
                             Column(
                                 Modifier
@@ -12075,11 +12075,7 @@ fun CalendarDayCell(
         else -> SURFACE_CARD
     }
 
-    val bgColorState = animateColorAsState(
-        targetValue = targetBgColor,
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
-        label = "cellBg_$day"
-    )
+    val bgColorState = remember(targetBgColor) { mutableStateOf(targetBgColor) }
     val selectionScaleState = animateFloatAsState(
         targetValue = if (isSelected) 1.06f else 1f,
         animationSpec = spring(
@@ -12093,16 +12089,8 @@ fun CalendarDayCell(
         (absNet / maxAbsNet).toFloat().coerceIn(0f, 1f)
     else 0f
 
-    val barRatioState = animateFloatAsState(
-        targetValue = targetBarRatio,
-        animationSpec = tween(350, easing = FastOutSlowInEasing),
-        label = "calendarBarRatio_$day"
-    )
-    val barColorState = animateColorAsState(
-        targetValue = if (net >= 0) CELL_BAR_POS else CELL_BAR_NEG,
-        animationSpec = tween(350, easing = FastOutSlowInEasing),
-        label = "calendarBarColor_$day"
-    )
+    val barRatioState = remember(targetBarRatio) { mutableFloatStateOf(targetBarRatio) }
+    val barColorState = remember(net >= 0) { mutableStateOf(if (net >= 0) CELL_BAR_POS else CELL_BAR_NEG) }
 
     val borderWidth = if (isSelected) 2.dp else 0.5.dp
     val borderColor = if (isSelected) BRAND_PRIMARY else DIVIDER_COLOR
@@ -12173,7 +12161,7 @@ fun CalendarDayCell(
                                 color = if (net >= 0) COLOR_INCOME else COLOR_EXPENSE,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Black,
-                                animateChanges = animateValues
+                                animateChanges = false
                             )
                         }
                     }
