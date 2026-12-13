@@ -8555,6 +8555,8 @@ fun CalendarContent(
     val latestNextUi by rememberUpdatedState(nextCalendarUi)
     val latestOnMonthChange by rememberUpdatedState(onMonthChange)
     var monthSettleJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    // 未完成嘅切月：動畫未播完就再滑，要即刻落實，唔可以俾取消食咗
+    val pendingMonthTarget = remember { arrayOf<String?>(null) }
     val monthSwipeGesture = Modifier.pointerInput(Unit) {
         val velocityTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
         val touchSlop = viewConfiguration.touchSlop
@@ -8564,6 +8566,13 @@ fun CalendarContent(
                     requireUnconsumed = false,
                     pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
                 )
+                val pending = pendingMonthTarget[0]
+                if (pending != null) {
+                    pendingMonthTarget[0] = null
+                    safeMonthKey = pending
+                    monthSwipeOffsetPx = 0f
+                    latestOnMonthChange(pending)
+                }
                 monthSettleJob?.cancel()
                 velocityTracker.resetTracking()
                 velocityTracker.addPosition(down.uptimeMillis, down.position)
@@ -8611,6 +8620,7 @@ fun CalendarContent(
                     monthSettleJob = scope.launch {
                         when {
                             off < -w / 2f || velocityX < -flingThreshold || (off < -shortSwipeDistance && velocityX < -shortSwipeVelocity) -> {
+                                pendingMonthTarget[0] = shiftMonthKey(latestSafeMonthKey, 1)
                                 androidx.compose.animation.core.animate(monthSwipeOffsetPx, -w, animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f)) { v, _ -> monthSwipeOffsetPx = v }
                                 monthDirection = 1
                                 val targetKey = shiftMonthKey(latestSafeMonthKey, 1)
@@ -8620,10 +8630,12 @@ fun CalendarContent(
                                 // 連續滑時預載未必追得切，月份一定要即刻推進，
                                 // 唔好等數據到先跳，否則會不斷停喺同一個月
                                 safeMonthKey = targetKey
+                                pendingMonthTarget[0] = null
                                 monthSwipeOffsetPx = 0f
                                 latestOnMonthChange(targetKey)
                             }
                             off > w / 2f || velocityX > flingThreshold || (off > shortSwipeDistance && velocityX > shortSwipeVelocity) -> {
+                                pendingMonthTarget[0] = shiftMonthKey(latestSafeMonthKey, -1)
                                 androidx.compose.animation.core.animate(monthSwipeOffsetPx, w, animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f)) { v, _ -> monthSwipeOffsetPx = v }
                                 monthDirection = -1
                                 val targetKey = shiftMonthKey(latestSafeMonthKey, -1)
@@ -8631,6 +8643,7 @@ fun CalendarContent(
                                     safeUiState = latestPrevUi
                                 }
                                 safeMonthKey = targetKey
+                                pendingMonthTarget[0] = null
                                 monthSwipeOffsetPx = 0f
                                 latestOnMonthChange(targetKey)
                             }
