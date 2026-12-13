@@ -8004,6 +8004,10 @@ fun CalendarContent(
     val todayKey = remember { monthKeyFromTimestamp(System.currentTimeMillis()) }
 
     var monthDirection by remember { mutableIntStateOf(1) }
+    // 月曆格仔左右滑切換月份：完全跟手，過一半先跳去下一個月，唔過一半退返原位
+    val monthSwipeOffset = remember { Animatable(0f) }
+    var monthSwipeWidthPx by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(safeMonthKey) { monthSwipeOffset.snapTo(0f) }
     var displayMode by remember { mutableIntStateOf(0) }
 
     // 默認選中今日（如果係當月）
@@ -8564,6 +8568,101 @@ fun CalendarContent(
                                 Spacer(Modifier.height(10.dp))
                             }
 
+                            // 星期標題 + 格仔：左右滑跟手切換月份
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clipToBounds()
+                                    .onSizeChanged { monthSwipeWidthPx = it.width.toFloat() }
+                                    .pointerInput(currentMonthKey) {
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { scope.launch { monthSwipeOffset.stop() } },
+                                            onHorizontalDrag = { change, dragAmount ->
+                                                change.consume()
+                                                val w = monthSwipeWidthPx.coerceAtLeast(1f)
+                                                scope.launch {
+                                                    monthSwipeOffset.snapTo(
+                                                        (monthSwipeOffset.value + dragAmount).coerceIn(-w, w)
+                                                    )
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                val w = monthSwipeWidthPx.coerceAtLeast(1f)
+                                                val off = monthSwipeOffset.value
+                                                scope.launch {
+                                                    when {
+                                                        off < -w / 2f -> {
+                                                            monthSwipeOffset.animateTo(-w, spring(dampingRatio = 0.9f, stiffness = 380f))
+                                                            monthDirection = 1
+                                                            onMonthChange(shiftMonthKey(currentMonthKey, 1))
+                                                        }
+                                                        off > w / 2f -> {
+                                                            monthSwipeOffset.animateTo(w, spring(dampingRatio = 0.9f, stiffness = 380f))
+                                                            monthDirection = -1
+                                                            onMonthChange(shiftMonthKey(currentMonthKey, -1))
+                                                        }
+                                                        else -> monthSwipeOffset.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 380f))
+                                                    }
+                                                }
+                                            },
+                                            onDragCancel = {
+                                                scope.launch {
+                                                    monthSwipeOffset.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 380f))
+                                                }
+                                            }
+                                        )
+                                    }
+                            ) {
+                            // 相鄰月份預覽（滑動時由側邊跟住入嚟）
+                            if (monthSwipeOffset.value != 0f && monthSwipeWidthPx > 0f) {
+                                val previewKey = shiftMonthKey(currentMonthKey, if (monthSwipeOffset.value < 0f) 1 else -1)
+                                val pParts = previewKey.split("-")
+                                val pCal = Calendar.getInstance().apply {
+                                    set(pParts[0].toInt(), pParts[1].toInt() - 1, 1)
+                                    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                                    set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                                }
+                                val pOffset = pCal.get(Calendar.DAY_OF_WEEK) - 1
+                                val pDays = pCal.getActualMaximum(Calendar.DAY_OF_MONTH)
+                                val pRows = (pOffset + pDays + 6) / 7
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .offset {
+                                            IntOffset(
+                                                (monthSwipeOffset.value + if (monthSwipeOffset.value < 0f) monthSwipeWidthPx else -monthSwipeWidthPx).roundToInt(),
+                                                0
+                                            )
+                                        }
+                                ) {
+                                    Spacer(Modifier.height(headerHeightDp))
+                                    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+                                        for (r in 0 until pRows) {
+                                            CalendarRow(
+                                                rowIdx = r,
+                                                firstDayOffset = pOffset,
+                                                daysInMonth = pDays,
+                                                today = today,
+                                                isCurrentMonth = previewKey == todayKey,
+                                                recordsByDay = emptyMap(),
+                                                displayMode = 0,
+                                                maxAbsNet = 0.0,
+                                                selectedDay = null,
+                                                selectedCol = null,
+                                                animateValues = false,
+                                                heightFraction = 1f,
+                                                onCellClick = { _, _ -> }
+                                            )
+                                            if (r < pRows - 1) Spacer(Modifier.height(6.dp))
+                                        }
+                                    }
+                                }
+                            }
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .offset { IntOffset(monthSwipeOffset.value.roundToInt(), 0) }
+                            ) {
                             // 星期標題
                             Box(
                                 Modifier
@@ -8637,6 +8736,8 @@ fun CalendarContent(
                                         Spacer(Modifier.height(6.dp))
                                     }
                                 }
+                            }
+                            }
                             }
                         }
 
@@ -12035,71 +12136,141 @@ fun SegmentedModeControl(
     displayMode: Int,
     onModeChange: (Int) -> Unit
 ) {
+    // iOS 玻璃膠囊：全圓角、半透明漸變、高光邊框；滑動絕對跟手 1:1
     val itemWidth = 76.dp
-    val itemHeight = 28.dp
+    val itemHeight = 32.dp
     val density = LocalDensity.current
     val itemWidthPx = remember(density) { with(density) { itemWidth.toPx() } }
+    val scope = rememberCoroutineScope()
 
-    var dragAccum by remember { mutableFloatStateOf(0f) }
+    val indicatorPx = remember { Animatable(displayMode * itemWidthPx) }
+    var dragging by remember { mutableStateOf(false) }
     val latestMode by rememberUpdatedState(displayMode)
     val latestOnChange by rememberUpdatedState(onModeChange)
 
-    Surface(shape = RoundedCornerShape(12.dp), color = SURFACE_ELEVATED) {
-        Box(
-            Modifier.padding(3.dp).pointerInput(Unit) {
-                detectDragGestures(
-                    onDragStart = { dragAccum = 0f },
-                    onDragEnd = { dragAccum = 0f },
-                    onDragCancel = { dragAccum = 0f },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        dragAccum += dragAmount.x
-                        val steps = (dragAccum / itemWidthPx).toInt()
-                        if (steps != 0) {
-                            val newMode = (latestMode + steps).coerceIn(0, 2)
-                            if (newMode != latestMode) latestOnChange(newMode)
-                            dragAccum -= steps * itemWidthPx
+    // 非拖動時（點按切換）彈簧滑去目標位
+    LaunchedEffect(displayMode, dragging) {
+        if (!dragging) {
+            indicatorPx.animateTo(
+                displayMode * itemWidthPx,
+                spring(dampingRatio = 0.82f, stiffness = 520f)
+            )
+        }
+    }
+
+    val capsule = RoundedCornerShape(percent = 50)
+    Box(
+        Modifier
+            .clip(capsule)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.62f),
+                        Color.White.copy(alpha = 0.38f)
+                    )
+                )
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.85f), capsule)
+            .padding(3.dp)
+            .pointerInput(itemWidthPx) {
+                var startPx = 0f
+                var accum = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        dragging = true
+                        startPx = indicatorPx.value
+                        accum = 0f
+                    },
+                    onDragEnd = {
+                        dragging = false
+                        val target = (indicatorPx.value / itemWidthPx)
+                            .roundToInt().coerceIn(0, 2)
+                        if (target != latestMode) latestOnChange(target)
+                        scope.launch {
+                            indicatorPx.animateTo(
+                                target * itemWidthPx,
+                                spring(dampingRatio = 0.82f, stiffness = 520f)
+                            )
                         }
+                    },
+                    onDragCancel = {
+                        dragging = false
+                        scope.launch {
+                            indicatorPx.animateTo(
+                                latestMode * itemWidthPx,
+                                spring(dampingRatio = 0.82f, stiffness = 520f)
+                            )
+                        }
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        accum += dragAmount
+                        // 絕對跟手：指示器位移 = 手指位移 1:1，只夾喺兩端
+                        val target = (startPx + accum)
+                            .coerceIn(0f, itemWidthPx * 2f)
+                        scope.launch { indicatorPx.snapTo(target) }
                     }
                 )
             }
-        ) {
-            val indicatorOffset by animateDpAsState(
-                targetValue = itemWidth * displayMode,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow),
-                label = "segIndicator"
-            )
+    ) {
+        // 玻璃指示器膠囊
+        val indicatorScale by animateFloatAsState(
+            targetValue = if (dragging) 1.06f else 1f,
+            animationSpec = spring(dampingRatio = 0.7f, stiffness = 600f),
+            label = "segIndicatorScale"
+        )
+        Box(
+            Modifier
+                .offset { IntOffset(indicatorPx.value.roundToInt(), 0) }
+                .width(itemWidth).height(itemHeight)
+                .graphicsLayer {
+                    scaleX = indicatorScale
+                    scaleY = indicatorScale
+                }
+                .shadow(6.dp, capsule, clip = false)
+                .clip(capsule)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.98f),
+                            Color.White.copy(alpha = 0.82f)
+                        )
+                    )
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.95f), capsule)
+        )
 
-            Box(
-                Modifier.offset(x = indicatorOffset)
-                    .width(itemWidth).height(itemHeight)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(SURFACE_CARD)
-            )
-
-            Row {
-                SEGMENTED_MODES.forEach { (label, icon, mode) ->
-                    val selected = displayMode == mode
-                    Row(
-                        modifier = Modifier.width(itemWidth).height(itemHeight)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) { onModeChange(mode) }
-                            .padding(horizontal = 8.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(icon, label,
-                            tint = if (selected) BRAND_PRIMARY else TEXT_PRIMARY,
-                            modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(label, fontSize = 12.sp,
-                            color = TEXT_PRIMARY,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1)
-                    }
+        Row {
+            SEGMENTED_MODES.forEach { (label, icon, mode) ->
+                // 選中程度跟指示器位置連續變化，唔係跳變
+                val closeness = (1f - kotlin.math.abs(
+                    indicatorPx.value / itemWidthPx - mode
+                )).coerceIn(0f, 1f)
+                Row(
+                    modifier = Modifier.width(itemWidth).height(itemHeight)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onModeChange(mode) }
+                        .padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        icon, label,
+                        tint = androidx.compose.ui.graphics.lerp(
+                            TEXT_PRIMARY, BRAND_PRIMARY, closeness
+                        ),
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        label, fontSize = 12.sp,
+                        color = TEXT_PRIMARY,
+                        fontWeight = if (closeness > 0.5f) FontWeight.SemiBold
+                            else FontWeight.Medium,
+                        maxLines = 1
+                    )
                 }
             }
         }
