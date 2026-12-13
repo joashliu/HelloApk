@@ -8092,6 +8092,17 @@ fun CalendarContent(
     // 狀態鎖 (State Lock) 攔截唔匹配嘅過期數據
     var safeUiState by remember { mutableStateOf(calendarUi) }
     var safeMonthKey by remember { mutableStateOf(currentMonthKey) }
+    // 本地月份數據快取：滑動預覽見過嘅月份，切換嗰下即刻有數據，唔會空白零點幾秒
+    val calendarUiLocalCache = remember { mutableMapOf<String, CalendarUiState>() }
+    LaunchedEffect(calendarUi, prevCalendarUi, nextCalendarUi) {
+        listOf(calendarUi, prevCalendarUi, nextCalendarUi).forEach { ui ->
+            if (ui.monthKey.isNotEmpty()) calendarUiLocalCache[ui.monthKey] = ui
+        }
+        if (calendarUiLocalCache.size > 24) {
+            calendarUiLocalCache.keys.take(calendarUiLocalCache.size - 24)
+                .forEach { calendarUiLocalCache.remove(it) }
+        }
+    }
 
     LaunchedEffect(currentMonthKey, calendarUi) {
         if (calendarUi.monthKey == currentMonthKey || calendarUi.monthKey.isEmpty()) {
@@ -8569,6 +8580,7 @@ fun CalendarContent(
                 val pending = pendingMonthTarget[0]
                 if (pending != null) {
                     pendingMonthTarget[0] = null
+                    calendarUiLocalCache[pending]?.let { safeUiState = it }
                     safeMonthKey = pending
                     monthSwipeOffsetPx = 0f
                     latestOnMonthChange(pending)
@@ -8626,6 +8638,8 @@ fun CalendarContent(
                                 val targetKey = shiftMonthKey(latestSafeMonthKey, 1)
                                 if (latestNextUi.monthKey == targetKey) {
                                     safeUiState = latestNextUi
+                                } else {
+                                    calendarUiLocalCache[targetKey]?.let { safeUiState = it }
                                 }
                                 // 連續滑時預載未必追得切，月份一定要即刻推進，
                                 // 唔好等數據到先跳，否則會不斷停喺同一個月
@@ -8641,6 +8655,8 @@ fun CalendarContent(
                                 val targetKey = shiftMonthKey(latestSafeMonthKey, -1)
                                 if (latestPrevUi.monthKey == targetKey) {
                                     safeUiState = latestPrevUi
+                                } else {
+                                    calendarUiLocalCache[targetKey]?.let { safeUiState = it }
                                 }
                                 safeMonthKey = targetKey
                                 pendingMonthTarget[0] = null
