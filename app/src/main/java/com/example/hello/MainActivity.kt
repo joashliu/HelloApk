@@ -15370,6 +15370,14 @@ fun AnimatedAmount(
     animateChanges: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
+    // 唔要動畫就直接畫純文字，連尺寸過渡都唔好有，唔會有重畫感覺
+    if (!animateChanges) {
+        Text(
+            text = text, color = color, fontSize = fontSize, fontWeight = fontWeight,
+            maxLines = 1, softWrap = false, modifier = modifier
+        )
+        return
+    }
     // ★ 預先保留足夠 slot，確保新數字永遠走 null→char 過渡（有入場動畫）
     val maxSlots = remember { mutableIntStateOf(maxOf(text.length + 4, 12)) }
     LaunchedEffect(text.length) {
