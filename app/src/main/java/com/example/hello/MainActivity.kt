@@ -8534,7 +8534,40 @@ fun CalendarContent(
     }
 
     // 左右滑切換月份手勢（未選日同已選日兩個格仔狀態共用）
-    val monthSwipeGesture = Modifier.then(monthSwipeGesture)
+    val monthSwipeGesture = Modifier.pointerInput(currentMonthKey) {
+        detectHorizontalDragGestures(
+            onDragStart = { scope.launch { monthSwipeOffset.stop() } },
+            onHorizontalDrag = { change, dragAmount ->
+                change.consume()
+                val w = monthSwipeWidthPx.coerceAtLeast(1f)
+                scope.launch {
+                    monthSwipeOffset.snapTo((monthSwipeOffset.value + dragAmount).coerceIn(-w, w))
+                }
+            },
+            onDragEnd = {
+                val w = monthSwipeWidthPx.coerceAtLeast(1f)
+                val off = monthSwipeOffset.value
+                scope.launch {
+                    when {
+                        off < -w / 2f -> {
+                            monthSwipeOffset.animateTo(-w, spring(dampingRatio = 0.9f, stiffness = 380f))
+                            monthDirection = 1
+                            onMonthChange(shiftMonthKey(currentMonthKey, 1))
+                        }
+                        off > w / 2f -> {
+                            monthSwipeOffset.animateTo(w, spring(dampingRatio = 0.9f, stiffness = 380f))
+                            monthDirection = -1
+                            onMonthChange(shiftMonthKey(currentMonthKey, -1))
+                        }
+                        else -> monthSwipeOffset.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 380f))
+                    }
+                }
+            },
+            onDragCancel = {
+                scope.launch { monthSwipeOffset.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 380f)) }
+            }
+        )
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(SURFACE_BG)) {
         val containerHeightPx = constraints.maxHeight.toFloat()
@@ -8666,44 +8699,7 @@ fun CalendarContent(
                                     .fillMaxWidth()
                                     .clipToBounds()
                                     .onSizeChanged { monthSwipeWidthPx = it.width.toFloat() }
-                                    .pointerInput(currentMonthKey) {
-                                        detectHorizontalDragGestures(
-                                            onDragStart = { scope.launch { monthSwipeOffset.stop() } },
-                                            onHorizontalDrag = { change, dragAmount ->
-                                                change.consume()
-                                                val w = monthSwipeWidthPx.coerceAtLeast(1f)
-                                                scope.launch {
-                                                    monthSwipeOffset.snapTo(
-                                                        (monthSwipeOffset.value + dragAmount).coerceIn(-w, w)
-                                                    )
-                                                }
-                                            },
-                                            onDragEnd = {
-                                                val w = monthSwipeWidthPx.coerceAtLeast(1f)
-                                                val off = monthSwipeOffset.value
-                                                scope.launch {
-                                                    when {
-                                                        off < -w / 2f -> {
-                                                            monthSwipeOffset.animateTo(-w, spring(dampingRatio = 0.9f, stiffness = 380f))
-                                                            monthDirection = 1
-                                                            onMonthChange(shiftMonthKey(currentMonthKey, 1))
-                                                        }
-                                                        off > w / 2f -> {
-                                                            monthSwipeOffset.animateTo(w, spring(dampingRatio = 0.9f, stiffness = 380f))
-                                                            monthDirection = -1
-                                                            onMonthChange(shiftMonthKey(currentMonthKey, -1))
-                                                        }
-                                                        else -> monthSwipeOffset.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 380f))
-                                                    }
-                                                }
-                                            },
-                                            onDragCancel = {
-                                                scope.launch {
-                                                    monthSwipeOffset.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 380f))
-                                                }
-                                            }
-                                        )
-                                    }
+                                    .then(monthSwipeGesture)
                             ) {
                             // 相鄰月份預覽（滑動時由側邊跟住入嚟）
                             if (monthSwipeOffset.value != 0f && monthSwipeWidthPx > 0f) {
