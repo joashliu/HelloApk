@@ -5497,6 +5497,95 @@ fun LedgerContent(
     val currentYear = remember { getTimestampMeta(System.currentTimeMillis()).year }
 
 
+    // 日期 Header 撳落去彈現代日期選擇器，跳去嗰日（冇記錄就跳最近嗰日）
+    var dateJumpInitialKey by remember { mutableStateOf<String?>(null) }
+    val headerIndexByDate: Map<String, Int> = remember(displayGroups, dayStats) {
+        val map = HashMap<String, Int>()
+        var idx = 2 // weekly_chart + magic_top_anchor
+        var prevYear: Int? = null
+        for ((dateKey, _) in displayGroups) {
+            val stat = dayStats[dateKey]
+            if (stat != null && stat.isGroupDeleting) continue
+            val y = dateKey.substringBefore("-").toIntOrNull()
+            val showDivider = y != null && ((prevYear == null && y != currentYear) || (prevYear != null && y != prevYear))
+            if (showDivider) idx++
+            if (y != null) prevYear = y
+            map[dateKey] = idx
+            idx += 3 // header + group + spacer
+        }
+        map
+    }
+    if (dateJumpInitialKey != null) {
+        val initialKey = dateJumpInitialKey!!
+        val parsedInit = parseDateHeader(initialKey)
+        val initialMillis = remember(initialKey) {
+            if (parsedInit == null) System.currentTimeMillis() else {
+                val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                cal.clear()
+                cal.set(parsedInit.year, parsedInit.month - 1, parsedInit.day)
+                cal.timeInMillis
+            }
+        }
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+        DatePickerDialog(
+            onDismissRequest = { dateJumpInitialKey = null },
+            confirmButton = {
+                TextButton(onClick = {
+                    val sel = datePickerState.selectedDateMillis
+                    dateJumpInitialKey = null
+                    if (sel != null) {
+                        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                        cal.timeInMillis = sel
+                        val targetKey = "%04d-%02d-%02d".format(
+                            cal.get(java.util.Calendar.YEAR),
+                            cal.get(java.util.Calendar.MONTH) + 1,
+                            cal.get(java.util.Calendar.DAY_OF_MONTH)
+                        )
+                        val keys = headerIndexByDate.keys.sortedDescending()
+                        val jumpKey = keys.firstOrNull { it <= targetKey } ?: keys.lastOrNull()
+                        val jumpIndex = jumpKey?.let { headerIndexByDate[it] }
+                        if (jumpIndex != null) {
+                            scope.launch {
+                                try { listState.scrollToItem(jumpIndex) } catch (_: Exception) {}
+                            }
+                        }
+                    }
+                }) { Text("跳去", color = BRAND_PRIMARY, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { dateJumpInitialKey = null }) { Text("取消", color = TEXT_SECONDARY) }
+            },
+            shape = RoundedCornerShape(28.dp),
+            colors = DatePickerDefaults.colors(containerColor = SURFACE_CARD)
+        ) {
+            DatePicker(
+                state = datePickerState,
+                title = {
+                    Text("跳去日期", modifier = Modifier.padding(start = 24.dp, top = 20.dp),
+                        fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TEXT_SECONDARY)
+                },
+                headline = {
+                    val sel = datePickerState.selectedDateMillis
+                    val label = if (sel == null) "揀一日" else {
+                        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                        cal.timeInMillis = sel
+                        "${cal.get(java.util.Calendar.YEAR)}年${cal.get(java.util.Calendar.MONTH) + 1}月${cal.get(java.util.Calendar.DAY_OF_MONTH)}日"
+                    }
+                    Text(label, modifier = Modifier.padding(start = 24.dp, bottom = 8.dp),
+                        fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = TEXT_PRIMARY)
+                },
+                showModeToggle = false,
+                colors = DatePickerDefaults.colors(
+                    containerColor = SURFACE_CARD,
+                    selectedDayContainerColor = BRAND_PRIMARY,
+                    selectedDayContentColor = Color.White,
+                    todayDateBorderColor = BRAND_PRIMARY,
+                    todayContentColor = BRAND_PRIMARY
+                )
+            )
+        }
+    }
+
     val listContent: LazyListScope.() -> Unit = {
         var prevVisibleYear: Int? = null
         displayGroups.forEachIndexed { index, (dateKey, dayRecords) ->
@@ -5540,7 +5629,7 @@ fun LedgerContent(
                                 )
                             )
                     ) {
-                        DayHeader(dateKey = dateKey, income = stat.income, expense = stat.expense, listState = listState)
+                        DayHeader(dateKey = dateKey, income = stat.income, expense = stat.expense, listState = listState, onClick = { dateJumpInitialKey = dateKey })
                     }
                 }
                 item(key = "group_$dateKey", contentType = "day_group") {
@@ -10961,7 +11050,8 @@ private val DIGIT_SIZE_SPRING = spring<IntSize>(dampingRatio = 0.75f, stiffness 
 @Composable
 fun DayHeader(
     dateKey: String, income: Double, expense: Double,
-    listState: LazyListState? = null
+    listState: LazyListState? = null,
+    onClick: (() -> Unit)? = null
     // ★ 精簡：移除 prevDateKey/prevIncome/prevExpense/nextDateKey/nextIncome/nextExpense 六個死參數
 ) {
     val parsed = parseDateHeader(dateKey)
@@ -10976,7 +11066,9 @@ fun DayHeader(
     val isFutureYear = parsed != null && parsed.year > currentYear
 
     Row(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxSize()
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -11009,6 +11101,10 @@ fun DayHeader(
             if (showYearBadge && parsed != null) {
                 Spacer(modifier = Modifier.width(8.dp))
                 YearBadge(year = parsed.year, isFutureYear = isFutureYear)
+            }
+            if (onClick != null) {
+                Spacer(modifier = Modifier.width(2.dp))
+                Icon(Icons.Default.KeyboardArrowDown, "跳去日期", tint = TEXT_SECONDARY, modifier = Modifier.size(18.dp))
             }
         }
 
