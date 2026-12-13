@@ -8616,8 +8616,10 @@ fun CalendarContent(
                                 val targetKey = shiftMonthKey(latestSafeMonthKey, 1)
                                 if (latestNextUi.monthKey == targetKey) {
                                     safeUiState = latestNextUi
-                                    safeMonthKey = targetKey
                                 }
+                                // 連續滑時預載未必追得切，月份一定要即刻推進，
+                                // 唔好等數據到先跳，否則會不斷停喺同一個月
+                                safeMonthKey = targetKey
                                 monthSwipeOffsetPx = 0f
                                 latestOnMonthChange(targetKey)
                             }
@@ -8627,8 +8629,8 @@ fun CalendarContent(
                                 val targetKey = shiftMonthKey(latestSafeMonthKey, -1)
                                 if (latestPrevUi.monthKey == targetKey) {
                                     safeUiState = latestPrevUi
-                                    safeMonthKey = targetKey
                                 }
+                                safeMonthKey = targetKey
                                 monthSwipeOffsetPx = 0f
                                 latestOnMonthChange(targetKey)
                             }
