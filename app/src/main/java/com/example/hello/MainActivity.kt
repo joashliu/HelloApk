@@ -8548,59 +8548,90 @@ fun CalendarContent(
     }
 
     // 左右滑切換月份手勢（未選日同已選日兩個格仔狀態共用）
+    // 用 Initial pass 自訂偵測：入頁動畫／上下捲動／格仔點擊都搶唔走橫滑，
+    // 橫向一過細門檻就即刻 claim，唔使等系統 drag 判定
     val monthSwipeGesture = Modifier.pointerInput(currentMonthKey, prevCalendarUi.monthKey, nextCalendarUi.monthKey) {
         val velocityTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
-        detectHorizontalDragGestures(
-            onDragStart = { velocityTracker.resetTracking() },
-            onHorizontalDrag = { change, dragAmount ->
-                change.consume()
-                velocityTracker.addPosition(change.uptimeMillis, change.position)
-                val w = monthSwipeWidthPx.coerceAtLeast(1f)
-                monthSwipeOffsetPx = (monthSwipeOffsetPx + dragAmount).coerceIn(-w, w)
-            },
-            onDragEnd = {
-                val w = monthSwipeWidthPx.coerceAtLeast(1f)
-                val off = monthSwipeOffsetPx
-                // 慣性：快滑（速度過門檻）唔使過一半都切月份
-                val velocityX = velocityTracker.calculateVelocity().x
-                // 單手細範圍快滑容錯：速度門檻降低，短距離加少少速度都切月
-                val flingThreshold = 320f
-                val shortSwipeDistance = w * 0.16f
-                val shortSwipeVelocity = 160f
-                scope.launch {
-                    when {
-                        off < -w / 2f || velocityX < -flingThreshold || (off < -shortSwipeDistance && velocityX < -shortSwipeVelocity) -> {
-                            androidx.compose.animation.core.animate(monthSwipeOffsetPx, -w, animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f)) { v, _ -> monthSwipeOffsetPx = v }
-                            monthDirection = 1
-                            // 即刻用預載數據切換顯示並歸零 offset，
-                            // 唔等 ViewModel 新數據到先切，避免預覽閃出再下一個月
-                            val targetKey = shiftMonthKey(currentMonthKey, 1)
-                            if (nextCalendarUi.monthKey == targetKey) {
-                                safeUiState = nextCalendarUi
-                                safeMonthKey = targetKey
-                            }
-                            monthSwipeOffsetPx = 0f
-                            onMonthChange(targetKey)
+        val touchSlop = viewConfiguration.touchSlop
+        awaitPointerEventScope {
+            while (true) {
+                val down = awaitFirstDown(
+                    requireUnconsumed = false,
+                    pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                )
+                velocityTracker.resetTracking()
+                velocityTracker.addPosition(down.uptimeMillis, down.position)
+                var totalDx = 0f
+                var totalDy = 0f
+                var claimed = false
+                var cancelled = false
+                while (true) {
+                    val event = awaitPointerEvent(
+                        pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                    )
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) break
+                    val delta = change.position - change.previousPosition
+                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                    if (!claimed) {
+                        totalDx += delta.x
+                        totalDy += delta.y
+                        if (kotlin.math.abs(totalDx) > touchSlop * 0.6f &&
+                            kotlin.math.abs(totalDx) > kotlin.math.abs(totalDy)
+                        ) {
+                            claimed = true
+                            val w = monthSwipeWidthPx.coerceAtLeast(1f)
+                            monthSwipeOffsetPx = totalDx.coerceIn(-w, w)
+                            change.consume()
+                        } else if (kotlin.math.abs(totalDy) > touchSlop * 1.5f &&
+                            kotlin.math.abs(totalDy) > kotlin.math.abs(totalDx) * 1.5f
+                        ) {
+                            cancelled = true
+                            break
                         }
-                        off > w / 2f || velocityX > flingThreshold || (off > shortSwipeDistance && velocityX > shortSwipeVelocity) -> {
-                            androidx.compose.animation.core.animate(monthSwipeOffsetPx, w, animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f)) { v, _ -> monthSwipeOffsetPx = v }
-                            monthDirection = -1
-                            val targetKey = shiftMonthKey(currentMonthKey, -1)
-                            if (prevCalendarUi.monthKey == targetKey) {
-                                safeUiState = prevCalendarUi
-                                safeMonthKey = targetKey
-                            }
-                            monthSwipeOffsetPx = 0f
-                            onMonthChange(targetKey)
-                        }
-                        else -> androidx.compose.animation.core.animate(monthSwipeOffsetPx, 0f, animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f)) { v, _ -> monthSwipeOffsetPx = v }
+                    } else {
+                        change.consume()
+                        val w = monthSwipeWidthPx.coerceAtLeast(1f)
+                        monthSwipeOffsetPx = (monthSwipeOffsetPx + delta.x).coerceIn(-w, w)
                     }
                 }
-            },
-            onDragCancel = {
-                scope.launch { androidx.compose.animation.core.animate(monthSwipeOffsetPx, 0f, animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f)) { v, _ -> monthSwipeOffsetPx = v } }
+                if (claimed && !cancelled) {
+                    val w = monthSwipeWidthPx.coerceAtLeast(1f)
+                    val off = monthSwipeOffsetPx
+                    val velocityX = velocityTracker.calculateVelocity().x
+                    val flingThreshold = 320f
+                    val shortSwipeDistance = w * 0.16f
+                    val shortSwipeVelocity = 160f
+                    scope.launch {
+                        when {
+                            off < -w / 2f || velocityX < -flingThreshold || (off < -shortSwipeDistance && velocityX < -shortSwipeVelocity) -> {
+                                androidx.compose.animation.core.animate(monthSwipeOffsetPx, -w, animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f)) { v, _ -> monthSwipeOffsetPx = v }
+                                monthDirection = 1
+                                val targetKey = shiftMonthKey(currentMonthKey, 1)
+                                if (nextCalendarUi.monthKey == targetKey) {
+                                    safeUiState = nextCalendarUi
+                                    safeMonthKey = targetKey
+                                }
+                                monthSwipeOffsetPx = 0f
+                                onMonthChange(targetKey)
+                            }
+                            off > w / 2f || velocityX > flingThreshold || (off > shortSwipeDistance && velocityX > shortSwipeVelocity) -> {
+                                androidx.compose.animation.core.animate(monthSwipeOffsetPx, w, animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f)) { v, _ -> monthSwipeOffsetPx = v }
+                                monthDirection = -1
+                                val targetKey = shiftMonthKey(currentMonthKey, -1)
+                                if (prevCalendarUi.monthKey == targetKey) {
+                                    safeUiState = prevCalendarUi
+                                    safeMonthKey = targetKey
+                                }
+                                monthSwipeOffsetPx = 0f
+                                onMonthChange(targetKey)
+                            }
+                            else -> androidx.compose.animation.core.animate(monthSwipeOffsetPx, 0f, animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f)) { v, _ -> monthSwipeOffsetPx = v }
+                        }
+                    }
+                }
             }
-        )
+        }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(SURFACE_BG)) {
