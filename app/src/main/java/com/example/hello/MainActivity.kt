@@ -8216,7 +8216,7 @@ fun CalendarContent(
     var cachedSelectedCol by remember { mutableIntStateOf(initCol ?: 0) }
 
     var collapseP by remember { mutableFloatStateOf(0f) }
-    var monthGridAnimating by remember { mutableStateOf(false) }
+    var detailDragActive by remember { mutableStateOf(false) }
     var prevMonthKeyForPeek by remember { mutableStateOf(currentMonthKey) }
     var chromeOffsetPx by remember { mutableFloatStateOf(0f) }
     var isSettling by remember { mutableStateOf(false) }
@@ -8340,6 +8340,7 @@ fun CalendarContent(
     fun chromeRangePx(): Float = topSectionHeightPx.coerceAtLeast(1f)
 
     fun applyDragUp(px: Float): Float {
+        detailDragActive = true
         if (px <= 0f || selectedDay == null) return 0f
         var left = px
         var consumed = 0f
@@ -8363,6 +8364,7 @@ fun CalendarContent(
     }
 
     fun applyDragDown(px: Float): Float {
+        detailDragActive = true
         if (px <= 0f || selectedDay == null) return 0f
         var consumed = 0f
         // 先還原階段2：上方類別 chips 同 top stats 滑返落嚟
@@ -8390,6 +8392,7 @@ fun CalendarContent(
     }
 
     fun animateCollapseTo(target: Float) {
+        detailDragActive = false
         isSettling = true
         val start = collapseP
         scope.launch {
@@ -8422,6 +8425,7 @@ fun CalendarContent(
     }
 
     fun snapAfterDrag() {
+        detailDragActive = false
         val chromeMax = chromeRangePx()
         if (chromeOffsetPx > 0.01f && chromeOffsetPx < chromeMax - 1f) {
             if (currentChromeP() >= 0.45f) animateChromeTo(1f) else animateChromeTo(0f)
@@ -8505,7 +8509,6 @@ fun CalendarContent(
     LaunchedEffect(currentMonthKey) {
         if (prevMonthKeyForPeek == currentMonthKey) return@LaunchedEffect
         prevMonthKeyForPeek = currentMonthKey
-        monthGridAnimating = true
         val sel = selectedDay
         if (sel != null) {
             val parts = currentMonthKey.split("-")
@@ -8527,8 +8530,6 @@ fun CalendarContent(
                 detailExpandedId = null
             }
         }
-        delay(450)
-        monthGridAnimating = false
     }
     BackHandler(
         enabled = isActive && (selectedDay != null || collapseP > 0.01f || chromeOffsetPx > 0.01f)
@@ -9062,7 +9063,7 @@ fun CalendarContent(
                     // 切月時格仔行數變（5/6 行），高度用動畫過渡，詳情嗰截跟住動態收縮/展開
                     val animatedVisibleGridH by animateFloatAsState(
                         targetValue = visibleGridH,
-                        animationSpec = if (monthGridAnimating) spring(dampingRatio = 0.9f, stiffness = 380f) else snap(),
+                        animationSpec = if (detailDragActive) snap() else spring(dampingRatio = 0.9f, stiffness = 380f),
                         label = "monthGridH"
                     )
 
