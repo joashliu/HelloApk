@@ -8663,22 +8663,29 @@ fun CalendarContent(
                         }
                     ) {
                         Text("${year}年", fontSize = 11.sp, lineHeight = 12.sp, color = TEXT_PRIMARY, fontWeight = FontWeight.Medium)
-                        AnimatedContent(
-                            targetState = currentMonthKey,
-                            transitionSpec = {
-                                val forward = monthDirection > 0
-                                if (forward) {
-                                    (slideInHorizontally(tween(280)) { it } + fadeIn(tween(200)))
-                                        .togetherWith(slideOutHorizontally(tween(280)) { -it } + fadeOut(tween(180)))
-                                } else {
-                                    (slideInHorizontally(tween(280)) { -it } + fadeIn(tween(200)))
-                                        .togetherWith(slideOutHorizontally(tween(280)) { it } + fadeOut(tween(180)))
-                                }
-                            },
-                            label = "monthAnim"
-                        ) { key ->
-                            val m = key.split("-").getOrNull(1)?.toIntOrNull() ?: month
-                            Text("${m}月", fontSize = 28.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, color = TEXT_PRIMARY)
+                        // 月份標題跟住格仔滑動實時同步：上／今／下個月一齊移
+                        Box(
+                            Modifier
+                                .width(84.dp)
+                                .height(32.dp)
+                                .clipToBounds(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val titleStepPx = with(density) { 84.dp.toPx() }
+                            val titleShiftPx = if (monthSwipeWidthPx > 0f)
+                                monthSwipeOffsetPx / monthSwipeWidthPx * titleStepPx else 0f
+                            for (delta in -1..1) {
+                                val key = shiftMonthKey(safeMonthKey, delta)
+                                val m = key.split("-").getOrNull(1)?.toIntOrNull() ?: month
+                                Text(
+                                    "${m}月",
+                                    fontSize = 28.sp, lineHeight = 30.sp,
+                                    fontWeight = FontWeight.Bold, color = TEXT_PRIMARY,
+                                    modifier = Modifier.offset {
+                                        IntOffset((titleShiftPx + delta * titleStepPx).roundToInt(), 0)
+                                    }
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.width(10.dp))
