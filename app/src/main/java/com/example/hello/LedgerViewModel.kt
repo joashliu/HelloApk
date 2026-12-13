@@ -214,6 +214,19 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalendarUiState())
 
+    // 預先計定上／下個月，左右滑嗰陣預覽即刻有數據，唔使等切換先載入
+    val calendarPrevUiState: StateFlow<CalendarUiState> = combine(
+        _records, _calendarMonthKey, _calendarFilterCategory
+    ) { records, mk, cat -> computeCalendarUiState(records, shiftMonthKeyVm(mk, -1), cat) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalendarUiState())
+
+    val calendarNextUiState: StateFlow<CalendarUiState> = combine(
+        _records, _calendarMonthKey, _calendarFilterCategory
+    ) { records, mk, cat -> computeCalendarUiState(records, shiftMonthKeyVm(mk, 1), cat) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalendarUiState())
+
     private val _pivotYear = MutableStateFlow(
         getTimestampMeta(System.currentTimeMillis()).year
     )
@@ -1094,4 +1107,15 @@ internal fun computeRepaymentReminder(records: List<Record>): RepaymentReminderI
         compareBy<RepaymentReminderInfo> { it.daysRemaining }.thenBy { it.dueDay }
     )
     return sorted.first().copy(allPending = sorted)
+}
+
+
+internal fun shiftMonthKeyVm(key: String, delta: Int): String {
+    val parts = key.split("-")
+    if (parts.size != 2) return key
+    var y = parts[0].toIntOrNull() ?: return key
+    var m = (parts[1].toIntOrNull() ?: return key) + delta
+    while (m < 1) { m += 12; y-- }
+    while (m > 12) { m -= 12; y++ }
+    return "%04d-%02d".format(y, m)
 }
