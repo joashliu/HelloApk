@@ -8557,10 +8557,13 @@ fun CalendarContent(
                 val off = monthSwipeOffset.value
                 // 慣性：快滑（速度過門檻）唔使過一半都切月份
                 val velocityX = velocityTracker.calculateVelocity().x
-                val flingThreshold = 600f
+                // 單手細範圍快滑容錯：速度門檻降低，短距離加少少速度都切月
+                val flingThreshold = 320f
+                val shortSwipeDistance = w * 0.16f
+                val shortSwipeVelocity = 160f
                 scope.launch {
                     when {
-                        off < -w / 2f || velocityX < -flingThreshold -> {
+                        off < -w / 2f || velocityX < -flingThreshold || (off < -shortSwipeDistance && velocityX < -shortSwipeVelocity) -> {
                             monthSwipeOffset.animateTo(-w, spring(dampingRatio = 0.9f, stiffness = 380f))
                             monthDirection = 1
                             // 即刻用預載數據切換顯示並歸零 offset，
@@ -8573,7 +8576,7 @@ fun CalendarContent(
                             monthSwipeOffset.snapTo(0f)
                             onMonthChange(targetKey)
                         }
-                        off > w / 2f || velocityX > flingThreshold -> {
+                        off > w / 2f || velocityX > flingThreshold || (off > shortSwipeDistance && velocityX > shortSwipeVelocity) -> {
                             monthSwipeOffset.animateTo(w, spring(dampingRatio = 0.9f, stiffness = 380f))
                             monthDirection = -1
                             val targetKey = shiftMonthKey(currentMonthKey, -1)
