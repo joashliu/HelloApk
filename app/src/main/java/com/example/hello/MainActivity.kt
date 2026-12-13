@@ -118,6 +118,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -6536,25 +6537,41 @@ fun LedgerContent(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .fillMaxWidth()
-                                .height(60.dp)
+                                .height(88.dp)
                                 .offset { IntOffset(0, pushPx.roundToInt()) }
                                 .clipToBounds()
                                 .drawBehind {
-                                    // 模糊下面滑過嘅列表內容
+                                    // 模糊層用漸變遮罩淡出，底邊唔生硬，同下面清晰內容過渡
                                     listBlurLayer.renderEffect = getCachedBlurEffect(28)
-                                    withTransform({ translate(0f, -pushPx) }) {
-                                        drawLayer(listBlurLayer)
+                                    with(drawContext.canvas) {
+                                        saveLayer(
+                                            androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
+                                            androidx.compose.ui.graphics.Paint()
+                                        )
+                                        withTransform({ translate(0f, -pushPx) }) {
+                                            drawLayer(listBlurLayer)
+                                        }
+                                        drawRect(
+                                            brush = Brush.verticalGradient(
+                                                0f to Color.Black,
+                                                0.62f to Color.Black,
+                                                1f to Color.Transparent
+                                            ),
+                                            blendMode = BlendMode.DstIn
+                                        )
+                                        restore()
                                     }
-                                    // 漸變罩：上實下透
+                                    // 漸變罩：上實下透，跟模糊一齊淡出
                                     drawRect(
                                         brush = Brush.verticalGradient(
                                             0f to SURFACE_BG.copy(alpha = 0.82f),
-                                            0.65f to SURFACE_BG.copy(alpha = 0.62f),
+                                            0.55f to SURFACE_BG.copy(alpha = 0.55f),
                                             1f to SURFACE_BG.copy(alpha = 0f)
                                         )
                                     )
                                 }
                         ) {
+                          Box(Modifier.fillMaxWidth().height(60.dp)) {
                             DayHeader(
                                 dateKey = pinnedKey,
                                 income = pinnedStat.income,
@@ -6562,6 +6579,7 @@ fun LedgerContent(
                                 listState = listState,
                                 onClick = { dateJumpInitialKey = pinnedKey }
                             )
+                          }
                         }
                     }
                 }
