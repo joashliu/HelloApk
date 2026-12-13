@@ -8550,7 +8550,12 @@ fun CalendarContent(
     // 左右滑切換月份手勢（未選日同已選日兩個格仔狀態共用）
     // 用 Initial pass 自訂偵測：入頁動畫／上下捲動／格仔點擊都搶唔走橫滑，
     // 橫向一過細門檻就即刻 claim，唔使等系統 drag 判定
-    val monthSwipeGesture = Modifier.pointerInput(currentMonthKey, prevCalendarUi.monthKey, nextCalendarUi.monthKey) {
+    val latestSafeMonthKey by rememberUpdatedState(safeMonthKey)
+    val latestPrevUi by rememberUpdatedState(prevCalendarUi)
+    val latestNextUi by rememberUpdatedState(nextCalendarUi)
+    val latestOnMonthChange by rememberUpdatedState(onMonthChange)
+    var monthSettleJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val monthSwipeGesture = Modifier.pointerInput(Unit) {
         val velocityTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
         val touchSlop = viewConfiguration.touchSlop
         awaitPointerEventScope {
@@ -8559,6 +8564,7 @@ fun CalendarContent(
                     requireUnconsumed = false,
                     pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
                 )
+                monthSettleJob?.cancel()
                 velocityTracker.resetTracking()
                 velocityTracker.addPosition(down.uptimeMillis, down.position)
                 var totalDx = 0f
@@ -8602,29 +8608,29 @@ fun CalendarContent(
                     val flingThreshold = 320f
                     val shortSwipeDistance = w * 0.16f
                     val shortSwipeVelocity = 160f
-                    scope.launch {
+                    monthSettleJob = scope.launch {
                         when {
                             off < -w / 2f || velocityX < -flingThreshold || (off < -shortSwipeDistance && velocityX < -shortSwipeVelocity) -> {
                                 androidx.compose.animation.core.animate(monthSwipeOffsetPx, -w, animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f)) { v, _ -> monthSwipeOffsetPx = v }
                                 monthDirection = 1
-                                val targetKey = shiftMonthKey(currentMonthKey, 1)
-                                if (nextCalendarUi.monthKey == targetKey) {
-                                    safeUiState = nextCalendarUi
+                                val targetKey = shiftMonthKey(latestSafeMonthKey, 1)
+                                if (latestNextUi.monthKey == targetKey) {
+                                    safeUiState = latestNextUi
                                     safeMonthKey = targetKey
                                 }
                                 monthSwipeOffsetPx = 0f
-                                onMonthChange(targetKey)
+                                latestOnMonthChange(targetKey)
                             }
                             off > w / 2f || velocityX > flingThreshold || (off > shortSwipeDistance && velocityX > shortSwipeVelocity) -> {
                                 androidx.compose.animation.core.animate(monthSwipeOffsetPx, w, animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f)) { v, _ -> monthSwipeOffsetPx = v }
                                 monthDirection = -1
-                                val targetKey = shiftMonthKey(currentMonthKey, -1)
-                                if (prevCalendarUi.monthKey == targetKey) {
-                                    safeUiState = prevCalendarUi
+                                val targetKey = shiftMonthKey(latestSafeMonthKey, -1)
+                                if (latestPrevUi.monthKey == targetKey) {
+                                    safeUiState = latestPrevUi
                                     safeMonthKey = targetKey
                                 }
                                 monthSwipeOffsetPx = 0f
-                                onMonthChange(targetKey)
+                                latestOnMonthChange(targetKey)
                             }
                             else -> androidx.compose.animation.core.animate(monthSwipeOffsetPx, 0f, animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f)) { v, _ -> monthSwipeOffsetPx = v }
                         }
@@ -8657,22 +8663,29 @@ fun CalendarContent(
                         }
                     ) {
                         Text("${year}年", fontSize = 11.sp, lineHeight = 12.sp, color = TEXT_PRIMARY, fontWeight = FontWeight.Medium)
-                        AnimatedContent(
-                            targetState = currentMonthKey,
-                            transitionSpec = {
-                                val forward = monthDirection > 0
-                                if (forward) {
-                                    (slideInHorizontally(tween(280)) { it } + fadeIn(tween(200)))
-                                        .togetherWith(slideOutHorizontally(tween(280)) { -it } + fadeOut(tween(180)))
-                                } else {
-                                    (slideInHorizontally(tween(280)) { -it } + fadeIn(tween(200)))
-                                        .togetherWith(slideOutHorizontally(tween(280)) { it } + fadeOut(tween(180)))
-                                }
-                            },
-                            label = "monthAnim"
-                        ) { key ->
-                            val m = key.split("-").getOrNull(1)?.toIntOrNull() ?: month
-                            Text("${m}月", fontSize = 28.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, color = TEXT_PRIMARY)
+                        // 月份標題跟住格仔滑動實時同步：上／今／下個月一齊移
+                        Box(
+                            Modifier
+                                .width(84.dp)
+                                .height(32.dp)
+                                .clipToBounds(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val titleStepPx = with(density) { 84.dp.toPx() }
+                            val titleShiftPx = if (monthSwipeWidthPx > 0f)
+                                monthSwipeOffsetPx / monthSwipeWidthPx * titleStepPx else 0f
+                            for (delta in -1..1) {
+                                val key = shiftMonthKey(safeMonthKey, delta)
+                                val m = key.split("-").getOrNull(1)?.toIntOrNull() ?: month
+                                Text(
+                                    "${m}月",
+                                    fontSize = 28.sp, lineHeight = 30.sp,
+                                    fontWeight = FontWeight.Bold, color = TEXT_PRIMARY,
+                                    modifier = Modifier.offset {
+                                        IntOffset((titleShiftPx + delta * titleStepPx).roundToInt(), 0)
+                                    }
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.width(10.dp))
@@ -8800,7 +8813,7 @@ fun CalendarContent(
                             ) {
                             // 相鄰月份預覽（滑動時由側邊跟住入嚟）
                             if (monthSwipeOffsetPx != 0f && monthSwipeWidthPx > 0f) {
-                                val previewKey = shiftMonthKey(currentMonthKey, if (monthSwipeOffsetPx < 0f) 1 else -1)
+                                val previewKey = shiftMonthKey(safeMonthKey, if (monthSwipeOffsetPx < 0f) 1 else -1)
                                 val pParts = previewKey.split("-")
                                 val pCal = Calendar.getInstance().apply {
                                     set(pParts[0].toInt(), pParts[1].toInt() - 1, 1)
@@ -9040,7 +9053,7 @@ fun CalendarContent(
                         ) {
                             // 相鄰月份預覽（預載數據，滑動時即刻顯示）
                             if (monthSwipeOffsetPx != 0f && monthSwipeWidthPx > 0f) {
-                                val previewKey = shiftMonthKey(currentMonthKey, if (monthSwipeOffsetPx < 0f) 1 else -1)
+                                val previewKey = shiftMonthKey(safeMonthKey, if (monthSwipeOffsetPx < 0f) 1 else -1)
                                 val previewUi = if (monthSwipeOffsetPx < 0f) nextCalendarUi else prevCalendarUi
                                 val pParts = previewKey.split("-")
                                 val pCal = Calendar.getInstance().apply {
