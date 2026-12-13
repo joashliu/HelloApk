@@ -210,20 +210,20 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
 
     val calendarUiState: StateFlow<CalendarUiState> = combine(
         _records, _calendarMonthKey, _calendarFilterCategory
-    ) { records, mk, cat -> computeCalendarUiState(records, mk, cat) }
+    ) { records, mk, cat -> computeCalendarUiStateCached(records, mk, cat) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalendarUiState())
 
     // 預先計定上／下個月，左右滑嗰陣預覽即刻有數據，唔使等切換先載入
     val calendarPrevUiState: StateFlow<CalendarUiState> = combine(
         _records, _calendarMonthKey, _calendarFilterCategory
-    ) { records, mk, cat -> computeCalendarUiState(records, shiftMonthKeyVm(mk, -1), cat) }
+    ) { records, mk, cat -> computeCalendarUiStateCached(records, shiftMonthKeyVm(mk, -1), cat) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalendarUiState())
 
     val calendarNextUiState: StateFlow<CalendarUiState> = combine(
         _records, _calendarMonthKey, _calendarFilterCategory
-    ) { records, mk, cat -> computeCalendarUiState(records, shiftMonthKeyVm(mk, 1), cat) }
+    ) { records, mk, cat -> computeCalendarUiStateCached(records, shiftMonthKeyVm(mk, 1), cat) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalendarUiState())
 
@@ -1118,4 +1118,19 @@ internal fun shiftMonthKeyVm(key: String, delta: Int): String {
     while (m < 1) { m += 12; y-- }
     while (m > 12) { m -= 12; y++ }
     return "%04d-%02d".format(y, m)
+}
+
+
+private val calendarUiCache = object : LinkedHashMap<String, CalendarUiState>(32, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CalendarUiState>?): Boolean = size > 24
+}
+
+internal fun computeCalendarUiStateCached(records: List<Record>, monthKey: String, filterCategory: String?): CalendarUiState {
+    val key = System.identityHashCode(records).toString() + "|" + records.size + "|" + monthKey + "|" + (filterCategory ?: "")
+    synchronized(calendarUiCache) {
+        calendarUiCache[key]?.let { return it }
+    }
+    val result = computeCalendarUiState(records, monthKey, filterCategory)
+    synchronized(calendarUiCache) { calendarUiCache[key] = result }
+    return result
 }
