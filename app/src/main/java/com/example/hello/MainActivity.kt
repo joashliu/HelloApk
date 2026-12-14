@@ -3394,8 +3394,8 @@ LaunchedEffect(showKeyboard) {
                         drawRect(
                             brush = Brush.verticalGradient(
                                 0f to SURFACE_BG.copy(alpha = 0f),
-                                0.35f to SURFACE_BG.copy(alpha = 0.45f),
-                                0.85f to SURFACE_BG.copy(alpha = 0.65f),
+                                0.35f to SURFACE_BG.copy(alpha = 0.55f),
+                                0.85f to SURFACE_BG.copy(alpha = 0.82f),
                                 1f to SURFACE_BG.copy(alpha = 0f)
                             )
                         )
@@ -4807,7 +4807,7 @@ fun FloatingNavBar(
             Box(
                 Modifier
                     .offset { IntOffset(animatedOffset.roundToInt(), 0) }
-                    .width(tabWidthDp).fillMaxHeight().padding(6.dp)
+                    .width(tabWidthDp).fillMaxHeight().padding(horizontal = 4.dp, vertical = 4.dp)
                     .graphicsLayer {
                         scaleX = navIndicatorScale
                         scaleY = navIndicatorScale
@@ -4829,9 +4829,9 @@ fun FloatingNavBar(
                         contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             // icon 上、文字下，置中對齊
-                            val iconSize = 20.dp
-                            val gap = 2.dp
-                            val fontSize = 12.sp
+                            val iconSize = 18.dp
+                            val gap = 1.dp
+                            val fontSize = 11.sp
                             Icon(item.icon, item.label, tint = tint,
                                 modifier = Modifier.size(iconSize))
                             Spacer(Modifier.height(gap))
@@ -5769,8 +5769,9 @@ fun LedgerContent(
         }
     }
 
+    val listBlurLayer = rememberGraphicsLayer()
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().background(SURFACE_BG)) {
+        Column(Modifier.fillMaxSize()) {
             NotificationAccessGuide(context = LocalContext.current)
 
             val context = LocalContext.current
@@ -5803,13 +5804,40 @@ fun LedgerContent(
             }
 
             val topBarBgColor by animateColorAsState(
-                targetValue = if (effectiveCompact) SURFACE_BG else SURFACE_CARD,
+                targetValue = Color.Transparent, // TopStats 唔再有實色底，內容穿過去統一模糊
                 animationSpec = tween(350, easing = FastOutSlowInEasing)
             )
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .drawBehind {
+                        // 統一模糊：同日期 Header／導航欄同一半徑、同一漸變遮罩
+                        listBlurLayer.renderEffect = getCachedBlurEffect(28)
+                        with(drawContext.canvas) {
+                            saveLayer(
+                                androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
+                                androidx.compose.ui.graphics.Paint()
+                            )
+                            drawLayer(listBlurLayer)
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0f to Color.Black,
+                                    0.82f to Color.Black,
+                                    1f to Color.Transparent
+                                ),
+                                blendMode = BlendMode.DstIn
+                            )
+                            restore()
+                        }
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0f to SURFACE_BG.copy(alpha = 0.35f),
+                                0.75f to SURFACE_BG.copy(alpha = 0.18f),
+                                1f to SURFACE_BG.copy(alpha = 0f)
+                            )
+                        )
+                    }
                     .clipToBounds()
                     .graphicsLayer {
                         val p = headerPProvider().coerceIn(0f, 1f)
@@ -6582,7 +6610,6 @@ fun LedgerContent(
                 if (loading) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = BRAND_PRIMARY) }
                 } else {
-                    val listBlurLayer = rememberGraphicsLayer()
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize().drawWithContent {
@@ -6630,7 +6657,7 @@ fun LedgerContent(
                             val current = headerEntries.lastOrNull { it.value <= firstIdx } ?: return@derivedStateOf null
                             // 第一條 Header 未到頂就唔顯示 overlay
                             val currentVisible = visible.firstOrNull { it.index == current.value }
-                            if (currentVisible != null && currentVisible.offset > 0) return@derivedStateOf null
+                            if (currentVisible != null && currentVisible.offset > with(density) { 60.dp.toPx() }) return@derivedStateOf null // 提早出現模糊，成個 Header 都係模糊狀態
                             val next = headerEntries.firstOrNull { it.value > current.value }
                             val nextVisible = if (next != null) visible.firstOrNull { it.index == next.value } else null
                             val headerH = with(density) { 60.dp.toPx() }
@@ -6648,10 +6675,8 @@ fun LedgerContent(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .fillMaxWidth()
-                                // 模糊區向上延伸晒成個 TopStats／快速輸入／七日支出區，
-                                // 收起晒嗰陣內容一路穿上去狀態欄下面都係統一模糊
-                                .height(300.dp)
-                                .offset { IntOffset(0, pushPx.roundToInt() - 212.dp.roundToPx()) }
+                                .height(88.dp)
+                                .offset { IntOffset(0, pushPx.roundToInt()) }
                                 .clipToBounds()
                                 .drawBehind {
                                     // 模糊層用漸變遮罩淡出，底邊唔生硬，同下面清晰內容過渡
@@ -6661,13 +6686,13 @@ fun LedgerContent(
                                             androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
                                             androidx.compose.ui.graphics.Paint()
                                         )
-                                        withTransform({ translate(0f, -pushPx + with(density) { 212.dp.toPx() }) }) {
+                                        withTransform({ translate(0f, -pushPx) }) {
                                             drawLayer(listBlurLayer)
                                         }
                                         drawRect(
                                             brush = Brush.verticalGradient(
                                                 0f to Color.Black,
-                                                0.82f to Color.Black,
+                                                0.92f to Color.Black,
                                                 1f to Color.Transparent
                                             ),
                                             blendMode = BlendMode.DstIn
@@ -6684,7 +6709,7 @@ fun LedgerContent(
                                     )
                                 }
                         ) {
-                          Box(Modifier.fillMaxWidth().height(60.dp).align(Alignment.BottomStart).padding(bottom = 28.dp)) {
+                          Box(Modifier.fillMaxWidth().height(60.dp)) {
                             DayHeader(
                                 dateKey = pinnedKey,
                                 income = pinnedStat.income,
