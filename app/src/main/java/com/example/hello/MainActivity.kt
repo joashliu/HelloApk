@@ -12548,7 +12548,7 @@ fun SegmentedModeControl(
         if (!dragging) {
             indicatorPx.animateTo(
                 displayMode * itemWidthPx,
-                spring(dampingRatio = 0.82f, stiffness = 520f)
+                spring(dampingRatio = 1f, stiffness = 520f)
             )
         }
     }
@@ -12556,14 +12556,13 @@ fun SegmentedModeControl(
     val capsule = RoundedCornerShape(percent = 50)
     Box(
         Modifier
-            .clip(capsule)
             .background(
                 Brush.verticalGradient(
                     listOf(
                         Color.White.copy(alpha = 0.62f),
                         Color.White.copy(alpha = 0.38f)
                     )
-                )
+                ), capsule
             )
             .border(1.dp, Color.White.copy(alpha = 0.85f), capsule)
             .padding(3.dp)
@@ -12584,7 +12583,7 @@ fun SegmentedModeControl(
                         scope.launch {
                             indicatorPx.animateTo(
                                 target * itemWidthPx,
-                                spring(dampingRatio = 0.82f, stiffness = 520f)
+                                spring(dampingRatio = 1f, stiffness = 520f)
                             )
                         }
                     },
@@ -12593,7 +12592,7 @@ fun SegmentedModeControl(
                         scope.launch {
                             indicatorPx.animateTo(
                                 latestMode * itemWidthPx,
-                                spring(dampingRatio = 0.82f, stiffness = 520f)
+                                spring(dampingRatio = 1f, stiffness = 520f)
                             )
                         }
                     },
