@@ -4709,9 +4709,13 @@ fun FloatingNavBar(
         modifier = modifier
             .width(tabWidthDp * items.size)
             .height(NAV_HEIGHT)
-            .clip(RoundedCornerShape(NAV_HEIGHT / 2))
-            .background(SURFACE_CARD)
-            .border(0.5.dp, DIVIDER_COLOR, RoundedCornerShape(NAV_HEIGHT / 2))
+            // 玻璃膠囊（同月曆右上 Toggle 一樣）：半透明漸變 + 高光邊框，唔 clip 藥丸
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.62f), Color.White.copy(alpha = 0.38f))
+                ), RoundedCornerShape(NAV_HEIGHT / 2)
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(NAV_HEIGHT / 2))
     ) {
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             awaitPointerEventScope {
@@ -4748,12 +4752,28 @@ fun FloatingNavBar(
                 }
             }
         }) {
+            // 玻璃指示器藥丸：拖動時放大少少，完整顯示唔俾切邊
+            val navIndicatorScale by animateFloatAsState(
+                targetValue = if (isDragging) 1.06f else 1f,
+                animationSpec = spring(dampingRatio = 0.7f, stiffness = 600f),
+                label = "navIndicatorScale"
+            )
             Box(
                 Modifier
                     .offset { IntOffset(animatedOffset.roundToInt(), 0) }
                     .width(tabWidthDp).fillMaxHeight().padding(6.dp)
+                    .graphicsLayer {
+                        scaleX = navIndicatorScale
+                        scaleY = navIndicatorScale
+                    }
+                    .shadow(6.dp, RoundedCornerShape((NAV_HEIGHT - 12.dp) / 2), clip = false)
                     .clip(RoundedCornerShape((NAV_HEIGHT - 12.dp) / 2))
-                    .background(BRAND_PRIMARY_LIGHT.copy(alpha = 0.9f))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.White.copy(alpha = 0.98f), Color.White.copy(alpha = 0.82f))
+                        )
+                    )
+                    .border(1.dp, Color.White.copy(alpha = 0.95f), RoundedCornerShape((NAV_HEIGHT - 12.dp) / 2))
             )
             Row(Modifier.fillMaxSize()) {
                 items.forEachIndexed { idx, item ->
