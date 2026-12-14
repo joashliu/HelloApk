@@ -4807,7 +4807,7 @@ fun FloatingNavBar(
             Box(
                 Modifier
                     .offset { IntOffset(animatedOffset.roundToInt(), 0) }
-                    .width(tabWidthDp).fillMaxHeight().padding(6.dp)
+                    .width(tabWidthDp).fillMaxHeight().padding(horizontal = 4.dp, vertical = 4.dp)
                     .graphicsLayer {
                         scaleX = navIndicatorScale
                         scaleY = navIndicatorScale
@@ -4829,9 +4829,9 @@ fun FloatingNavBar(
                         contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             // icon 上、文字下，置中對齊
-                            val iconSize = 20.dp
-                            val gap = 2.dp
-                            val fontSize = 12.sp
+                            val iconSize = 18.dp
+                            val gap = 1.dp
+                            val fontSize = 11.sp
                             Icon(item.icon, item.label, tint = tint,
                                 modifier = Modifier.size(iconSize))
                             Spacer(Modifier.height(gap))
