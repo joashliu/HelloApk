@@ -6349,6 +6349,44 @@ fun LedgerContent(
                             )
                         }
                     },
+
+    // 篩選頁元素（pie 圖、棒形圖）上下滑：跟手逐段收起／展開 + 放手慣性 fling
+    val filterElementDrag: (Float) -> Unit = { dragAmount ->
+        val listAtTop = listState.firstVisibleItemIndex == 0 &&
+            listState.firstVisibleItemScrollOffset == 0
+        if (dragAmount > 0f && !listAtTop) {
+            listState.dispatchRawDelta(-dragAmount)
+        } else {
+            val consumed = consumeFilterCollapse(-dragAmount)
+            val remainder = -dragAmount - consumed
+            if (remainder != 0f) listState.dispatchRawDelta(remainder)
+        }
+    }
+    val filterElementFling: (Float) -> Unit = { velocityY ->
+        scope.launch {
+            val decay = androidx.compose.animation.core.exponentialDecay<Float>(
+                frictionMultiplier = 1.2f
+            )
+            var last = 0f
+            androidx.compose.animation.core.animate(
+                initialValue = 0f,
+                initialVelocity = -velocityY,
+                animationSpec = decay
+            ) { value, _ ->
+                val delta = value - last
+                last = value
+                val listAtTop = listState.firstVisibleItemIndex == 0 &&
+                    listState.firstVisibleItemScrollOffset == 0
+                if (delta < 0f && !listAtTop) {
+                    listState.dispatchRawDelta(delta)
+                } else {
+                    val consumed = consumeFilterCollapse(delta)
+                    val remainder = delta - consumed
+                    if (remainder != 0f) listState.dispatchRawDelta(remainder)
+                }
+            }
+        }
+    }
                     filterDeckCard = {
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 0.dp)) {
                             FilterDeckArea(
@@ -6437,22 +6475,8 @@ fun LedgerContent(
                                     FoodCountPieChart(
                                         records = statRecords,
                                         modifier = Modifier.fillMaxWidth(),
-                                        onVerticalDrag = { dragAmount ->
-                                            // pie 上面滑：同列表一樣先逐段收起／展開篩選區，
-                                            // 食唔晒嘅餘量先轉發畀列表滾動
-                                            val listAtTop =
-                                                listState.firstVisibleItemIndex == 0 &&
-                                                    listState.firstVisibleItemScrollOffset == 0
-                                            if (dragAmount > 0f && !listAtTop) {
-                                                listState.dispatchRawDelta(-dragAmount)
-                                            } else {
-                                                val consumed = consumeFilterCollapse(-dragAmount)
-                                                val remainder = -dragAmount - consumed
-                                                if (remainder != 0f) {
-                                                    listState.dispatchRawDelta(remainder)
-                                                }
-                                            }
-                                        }
+                                        onVerticalDrag = filterElementDrag,
+                                        onVerticalFling = filterElementFling
                                     )
                                 }
                             }
@@ -6461,7 +6485,9 @@ fun LedgerContent(
                                 Spacer(Modifier.height(6.dp))
                                 FilterResultsBarChart(
                                     records = filtered,
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onVerticalDrag = filterElementDrag,
+                                    onVerticalFling = filterElementFling
                                 )
                             }
                         }
@@ -12690,7 +12716,8 @@ fun FadedText(
 fun FoodCountPieChart(
     records: List<Record>,
     modifier: Modifier = Modifier,
-    onVerticalDrag: (Float) -> Unit = {}
+    onVerticalDrag: (Float) -> Unit = {},
+    onVerticalFling: (Float) -> Unit = {}
 ) {
     val slices = remember(records) {
         val counts = records.groupingBy { it.note.ifBlank { "未命名" } }.eachCount()
@@ -12707,12 +12734,23 @@ fun FoodCountPieChart(
     )
 
     val latestOnVerticalDrag by rememberUpdatedState(onVerticalDrag)
+    val latestOnVerticalFling by rememberUpdatedState(onVerticalFling)
     Row(
         modifier = modifier
             .padding(vertical = 4.dp)
             .pointerInput(Unit) {
-                detectVerticalDragGestures { change, dragAmount ->
+                // 快速滑動要有慣性：記低速度，放手交畀列表 fling，唔好滑幾多滾幾多
+                val velocityTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                detectVerticalDragGestures(
+                    onDragStart = { velocityTracker.resetTracking() },
+                    onDragEnd = {
+                        val velocityY = velocityTracker.calculateVelocity().y
+                        if (kotlin.math.abs(velocityY) > 300f) latestOnVerticalFling(velocityY)
+                    },
+                    onDragCancel = { }
+                ) { change, dragAmount ->
                     change.consume()
+                    velocityTracker.addPosition(change.uptimeMillis, change.position)
                     latestOnVerticalDrag(dragAmount)
                 }
             },
@@ -12780,6 +12818,8 @@ fun FoodCountPieChart(
 fun FilterResultsBarChart(
     records: List<Record>,
     modifier: Modifier = Modifier,
+    onVerticalDrag: (Float) -> Unit = {},
+    onVerticalFling: (Float) -> Unit = {}
 ) {
     if (records.isEmpty()) return
 
@@ -12794,10 +12834,27 @@ fun FilterResultsBarChart(
     // 篩選頁棒形圖略矮
     val chartBarAreaHeight = 36.dp
 
+    val latestOnVerticalDrag by rememberUpdatedState(onVerticalDrag)
+    val latestOnVerticalFling by rememberUpdatedState(onVerticalFling)
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(chartBarAreaHeight)
+            .pointerInput(Unit) {
+                val velocityTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                detectVerticalDragGestures(
+                    onDragStart = { velocityTracker.resetTracking() },
+                    onDragEnd = {
+                        val velocityY = velocityTracker.calculateVelocity().y
+                        if (kotlin.math.abs(velocityY) > 300f) latestOnVerticalFling(velocityY)
+                    },
+                    onDragCancel = { }
+                ) { change, dragAmount ->
+                    change.consume()
+                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                    latestOnVerticalDrag(dragAmount)
+                }
+            }
     ) {
         val availablePx = constraints.maxWidth.toFloat()
         // 棒之間留極少空隙；再密都要一頁顯示晒
