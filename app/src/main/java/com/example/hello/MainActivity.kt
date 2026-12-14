@@ -3040,7 +3040,8 @@ LaunchedEffect(showKeyboard) {
         }
 
         clearKeyboardAfterSave()
-        scrollToTopTrigger++
+        // ★ 編輯儲存後保持原位；新增先碌返最頂睇新紀錄
+        if (editId == null) scrollToTopTrigger++
 
         keyboardPrefillNotifId.value?.let { notifId ->
             if (notifId != -1) {
@@ -3197,6 +3198,7 @@ LaunchedEffect(showKeyboard) {
                                 vm.filterByName(trimmed)
                             },
                             showKeyboard = showKeyboard,
+                            keyboardEditingRecord = keyboardState.editingRecordId != null,
                             showFuture = filter.showFuture,
                             onShowFutureChange = { vm.setShowFuture(it) },
                             scrollToTopTrigger = scrollToTopTrigger,
@@ -5023,6 +5025,7 @@ fun LedgerContent(
     onChangeIconClick: (Record) -> Unit,
     onFilterByName: (String) -> Unit,
     showKeyboard: Boolean,
+    keyboardEditingRecord: Boolean = false,
     showFuture: Boolean,
     onShowFutureChange: (Boolean) -> Unit,
     scrollToTopTrigger: Int,
@@ -5488,10 +5491,13 @@ fun LedgerContent(
                     }
                 }
             }
-            try {
-                if (listState.firstVisibleItemIndex > 5) listState.scrollToItem(3)
-                listState.animateScrollToItem(0)
-            } catch (_: Exception) {}
+            // ★ 編輯現有項目開鍵盤：保持原位，唔碌返最頂（FAB／新增先碌頂）
+            if (!keyboardEditingRecord) {
+                try {
+                    if (listState.firstVisibleItemIndex > 5) listState.scrollToItem(3)
+                    listState.animateScrollToItem(0)
+                } catch (_: Exception) {}
+            }
         }
     }
 
