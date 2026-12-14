@@ -4993,17 +4993,18 @@ private fun TopModeCardSwapContainer(
         val width = constraints.maxWidth
 
         layout(width, containerH) {
-            // 輸送帶式切換：新卡貼住舊卡底部一齊向上行，冇空檔、冇等候，
-            // 進度同 7 日支出區共用同一條 modeHeightProgress 曲線，成組數據一齊郁
+            // 輸送帶式切換，方向跟切換方向：記賬→篩選向上行，篩選→記賬向下行，
+            // 唔好永遠向上。進度同 7 日支出區共用同一條 modeHeightProgress 曲線
+            val dir = if (filterMode) -1f else 1f
             val travel = ((leavingP?.height ?: toH) + gapPx).toFloat()
             if (leavingP != null && isSwapping) {
                 leavingP.placeRelativeWithLayer(0, 0) {
-                    translationY = -swapHp * travel
+                    translationY = dir * swapHp * travel
                     alpha = 1f
                 }
             }
             activeP.placeRelativeWithLayer(0, 0) {
-                translationY = if (!isSwapping) 0f else (1f - swapHp) * travel
+                translationY = if (!isSwapping) 0f else -dir * (1f - swapHp) * travel
                 alpha = 1f
             }
         }
