@@ -8807,9 +8807,9 @@ fun CalendarContent(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         onClick = { monthDirection = -1; onMonthChange(shiftMonthKey(currentMonthKey, -1)) },
-                        modifier = Modifier.size(36.dp), shape = CircleShape, color = SURFACE_CARD, border = BorderStroke(0.5.dp, DIVIDER_COLOR)
-                    ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronLeft, "上個月", tint = TEXT_PRIMARY, modifier = Modifier.size(22.dp)) } }
-                    Spacer(Modifier.width(10.dp))
+                        modifier = Modifier.size(32.dp), shape = CircleShape, color = SURFACE_CARD, border = BorderStroke(0.5.dp, DIVIDER_COLOR)
+                    ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronLeft, "上個月", tint = TEXT_PRIMARY, modifier = Modifier.size(20.dp)) } }
+                    Spacer(Modifier.width(4.dp))
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
@@ -8823,12 +8823,12 @@ fun CalendarContent(
                         // 月份標題跟住格仔滑動實時同步：上／今／下個月一齊移
                         Box(
                             Modifier
-                                .width(84.dp)
+                                .width(56.dp)
                                 .height(32.dp)
                                 .clipToBounds(),
                             contentAlignment = Alignment.Center
                         ) {
-                            val titleStepPx = with(density) { 84.dp.toPx() }
+                            val titleStepPx = with(density) { 56.dp.toPx() }
                             val titleShiftPx = if (monthSwipeWidthPx > 0f)
                                 monthSwipeOffsetPx / monthSwipeWidthPx * titleStepPx else 0f
                             for (delta in -1..1) {
@@ -8845,11 +8845,11 @@ fun CalendarContent(
                             }
                         }
                     }
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(4.dp))
                     Surface(
                         onClick = { monthDirection = 1; onMonthChange(shiftMonthKey(currentMonthKey, 1)) },
-                        modifier = Modifier.size(36.dp), shape = CircleShape, color = SURFACE_CARD, border = BorderStroke(0.5.dp, DIVIDER_COLOR)
-                    ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronRight, "下個月", tint = TEXT_PRIMARY, modifier = Modifier.size(22.dp)) } }
+                        modifier = Modifier.size(32.dp), shape = CircleShape, color = SURFACE_CARD, border = BorderStroke(0.5.dp, DIVIDER_COLOR)
+                    ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronRight, "下個月", tint = TEXT_PRIMARY, modifier = Modifier.size(20.dp)) } }
                     Spacer(Modifier.weight(1f))
                     SegmentedModeControl(displayMode = displayMode, onModeChange = { displayMode = it })
                 }
