@@ -3059,14 +3059,14 @@ LaunchedEffect(showKeyboard) {
     LaunchedEffect(keyboardLaunchToken) {
         if (keyboardLaunchToken > 0) {
             // ★ 超過 10 秒視為過期：舊 token 唔可以喺手動入返 App 時重播彈鍵盤
-            val reqTime = keyboardLaunchRequestTimeMs.value
+            val reqTime = com.example.hello.keyboardLaunchRequestTimeMs.value
             if (reqTime > 0L && (System.currentTimeMillis() - reqTime) > 10_000L) {
-                keyboardLaunchToken.value = 0
+                com.example.hello.keyboardLaunchToken.value = 0
                 return@LaunchedEffect
             }
             delay(400)
             // ★ 用完即歸零，MainApp 重組／重入都唔會再觸發
-            keyboardLaunchToken.value = 0
+            com.example.hello.keyboardLaunchToken.value = 0
             if (filter.modeOn) exitFilterMode()
             if (currentPage != 0) switchToPage(0, fabVertical = true)
 
