@@ -4709,9 +4709,13 @@ fun FloatingNavBar(
         modifier = modifier
             .width(tabWidthDp * items.size)
             .height(NAV_HEIGHT)
-            .clip(RoundedCornerShape(NAV_HEIGHT / 2))
-            .background(SURFACE_CARD)
-            .border(0.5.dp, DIVIDER_COLOR, RoundedCornerShape(NAV_HEIGHT / 2))
+            // 玻璃膠囊（同月曆右上 Toggle 一樣）：半透明漸變 + 高光邊框，唔 clip 藥丸
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.62f), Color.White.copy(alpha = 0.38f))
+                ), RoundedCornerShape(NAV_HEIGHT / 2)
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(NAV_HEIGHT / 2))
     ) {
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             awaitPointerEventScope {
@@ -4748,12 +4752,28 @@ fun FloatingNavBar(
                 }
             }
         }) {
+            // 玻璃指示器藥丸：拖動時放大少少，完整顯示唔俾切邊
+            val navIndicatorScale by animateFloatAsState(
+                targetValue = if (isDragging) 1.06f else 1f,
+                animationSpec = spring(dampingRatio = 0.7f, stiffness = 600f),
+                label = "navIndicatorScale"
+            )
             Box(
                 Modifier
                     .offset { IntOffset(animatedOffset.roundToInt(), 0) }
                     .width(tabWidthDp).fillMaxHeight().padding(6.dp)
+                    .graphicsLayer {
+                        scaleX = navIndicatorScale
+                        scaleY = navIndicatorScale
+                    }
+                    .shadow(6.dp, RoundedCornerShape((NAV_HEIGHT - 12.dp) / 2), clip = false)
                     .clip(RoundedCornerShape((NAV_HEIGHT - 12.dp) / 2))
-                    .background(BRAND_PRIMARY_LIGHT.copy(alpha = 0.9f))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.White.copy(alpha = 0.98f), Color.White.copy(alpha = 0.82f))
+                        )
+                    )
+                    .border(1.dp, Color.White.copy(alpha = 0.95f), RoundedCornerShape((NAV_HEIGHT - 12.dp) / 2))
             )
             Row(Modifier.fillMaxSize()) {
                 items.forEachIndexed { idx, item ->
@@ -4973,17 +4993,18 @@ private fun TopModeCardSwapContainer(
         val width = constraints.maxWidth
 
         layout(width, containerH) {
-            // 輸送帶式切換：新卡貼住舊卡底部一齊向上行，冇空檔、冇等候，
-            // 進度同 7 日支出區共用同一條 modeHeightProgress 曲線，成組數據一齊郁
+            // 輸送帶式切換，方向跟切換方向：記賬→篩選向上行，篩選→記賬向下行，
+            // 唔好永遠向上。進度同 7 日支出區共用同一條 modeHeightProgress 曲線
+            val dir = if (filterMode) -1f else 1f
             val travel = ((leavingP?.height ?: toH) + gapPx).toFloat()
             if (leavingP != null && isSwapping) {
                 leavingP.placeRelativeWithLayer(0, 0) {
-                    translationY = -swapHp * travel
+                    translationY = dir * swapHp * travel
                     alpha = 1f
                 }
             }
             activeP.placeRelativeWithLayer(0, 0) {
-                translationY = if (!isSwapping) 0f else (1f - swapHp) * travel
+                translationY = if (!isSwapping) 0f else -dir * (1f - swapHp) * travel
                 alpha = 1f
             }
         }
@@ -6314,6 +6335,43 @@ fun LedgerContent(
                 })
 
                 // [2] 內容區塊（快速輸入／篩選區）— 獨立雙卡串行上下交叉切換，同 7 日 Bar 同頻對沖高度
+// 篩選頁元素（pie 圖、棒形圖）上下滑：跟手逐段收起／展開 + 放手慣性 fling
+    val filterElementDrag: (Float) -> Unit = { dragAmount ->
+        val listAtTop = listState.firstVisibleItemIndex == 0 &&
+            listState.firstVisibleItemScrollOffset == 0
+        if (dragAmount > 0f && !listAtTop) {
+            listState.dispatchRawDelta(-dragAmount)
+        } else {
+            val consumed = consumeFilterCollapse(-dragAmount)
+            val remainder = -dragAmount - consumed
+            if (remainder != 0f) listState.dispatchRawDelta(remainder)
+        }
+    }
+    val filterElementFling: (Float) -> Unit = { velocityY ->
+        scope.launch {
+            val decay = androidx.compose.animation.core.exponentialDecay<Float>(
+                frictionMultiplier = 1.2f
+            )
+            var last = 0f
+            Animatable(0f).animateDecay(
+                initialVelocity = -velocityY,
+                animationSpec = decay
+            ) {
+                val value = this.value
+                val delta = value - last
+                last = value
+                val listAtTop = listState.firstVisibleItemIndex == 0 &&
+                    listState.firstVisibleItemScrollOffset == 0
+                if (delta < 0f && !listAtTop) {
+                    listState.dispatchRawDelta(delta)
+                } else {
+                    val consumed = consumeFilterCollapse(delta)
+                    val remainder = delta - consumed
+                    if (remainder != 0f) listState.dispatchRawDelta(remainder)
+                }
+            }
+        }
+    }
                 TopModeCardSwapContainer(
                     filterMode = filterMode,
                     modeHeightProgressProvider = { modeHeightProgress.value },
@@ -6437,22 +6495,8 @@ fun LedgerContent(
                                     FoodCountPieChart(
                                         records = statRecords,
                                         modifier = Modifier.fillMaxWidth(),
-                                        onVerticalDrag = { dragAmount ->
-                                            // pie 上面滑：同列表一樣先逐段收起／展開篩選區，
-                                            // 食唔晒嘅餘量先轉發畀列表滾動
-                                            val listAtTop =
-                                                listState.firstVisibleItemIndex == 0 &&
-                                                    listState.firstVisibleItemScrollOffset == 0
-                                            if (dragAmount > 0f && !listAtTop) {
-                                                listState.dispatchRawDelta(-dragAmount)
-                                            } else {
-                                                val consumed = consumeFilterCollapse(-dragAmount)
-                                                val remainder = -dragAmount - consumed
-                                                if (remainder != 0f) {
-                                                    listState.dispatchRawDelta(remainder)
-                                                }
-                                            }
-                                        }
+                                        onVerticalDrag = filterElementDrag,
+                                        onVerticalFling = filterElementFling
                                     )
                                 }
                             }
@@ -6461,7 +6505,9 @@ fun LedgerContent(
                                 Spacer(Modifier.height(6.dp))
                                 FilterResultsBarChart(
                                     records = filtered,
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onVerticalDrag = filterElementDrag,
+                                    onVerticalFling = filterElementFling
                                 )
                             }
                         }
@@ -8807,9 +8853,9 @@ fun CalendarContent(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         onClick = { monthDirection = -1; onMonthChange(shiftMonthKey(currentMonthKey, -1)) },
-                        modifier = Modifier.size(36.dp), shape = CircleShape, color = SURFACE_CARD, border = BorderStroke(0.5.dp, DIVIDER_COLOR)
-                    ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronLeft, "上個月", tint = TEXT_PRIMARY, modifier = Modifier.size(22.dp)) } }
-                    Spacer(Modifier.width(10.dp))
+                        modifier = Modifier.size(32.dp), shape = CircleShape, color = SURFACE_CARD, border = BorderStroke(0.5.dp, DIVIDER_COLOR)
+                    ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronLeft, "上個月", tint = TEXT_PRIMARY, modifier = Modifier.size(20.dp)) } }
+                    Spacer(Modifier.width(4.dp))
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
@@ -8823,12 +8869,12 @@ fun CalendarContent(
                         // 月份標題跟住格仔滑動實時同步：上／今／下個月一齊移
                         Box(
                             Modifier
-                                .width(84.dp)
+                                .width(56.dp)
                                 .height(32.dp)
                                 .clipToBounds(),
                             contentAlignment = Alignment.Center
                         ) {
-                            val titleStepPx = with(density) { 84.dp.toPx() }
+                            val titleStepPx = with(density) { 56.dp.toPx() }
                             val titleShiftPx = if (monthSwipeWidthPx > 0f)
                                 monthSwipeOffsetPx / monthSwipeWidthPx * titleStepPx else 0f
                             for (delta in -1..1) {
@@ -8845,11 +8891,11 @@ fun CalendarContent(
                             }
                         }
                     }
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(4.dp))
                     Surface(
                         onClick = { monthDirection = 1; onMonthChange(shiftMonthKey(currentMonthKey, 1)) },
-                        modifier = Modifier.size(36.dp), shape = CircleShape, color = SURFACE_CARD, border = BorderStroke(0.5.dp, DIVIDER_COLOR)
-                    ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronRight, "下個月", tint = TEXT_PRIMARY, modifier = Modifier.size(22.dp)) } }
+                        modifier = Modifier.size(32.dp), shape = CircleShape, color = SURFACE_CARD, border = BorderStroke(0.5.dp, DIVIDER_COLOR)
+                    ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronRight, "下個月", tint = TEXT_PRIMARY, modifier = Modifier.size(20.dp)) } }
                     Spacer(Modifier.weight(1f))
                     SegmentedModeControl(displayMode = displayMode, onModeChange = { displayMode = it })
                 }
@@ -9158,7 +9204,7 @@ fun CalendarContent(
                     // 切月時格仔行數變（5/6 行），高度用動畫過渡，詳情嗰截跟住動態收縮/展開
                     val animatedVisibleGridH by animateFloatAsState(
                         targetValue = visibleGridH,
-                        animationSpec = if (detailDragActive) snap() else spring(dampingRatio = 1f, stiffness = 1600f), // 切月即時跟行數收縮/展開，唔等半秒
+                        animationSpec = if (detailDragActive) snap() else tween(durationMillis = 120, easing = FastOutSlowInEasing), // 有動畫但要快，唔好有明顯 delay
                         label = "monthGridH"
                     )
 
@@ -12522,7 +12568,7 @@ fun SegmentedModeControl(
         if (!dragging) {
             indicatorPx.animateTo(
                 displayMode * itemWidthPx,
-                spring(dampingRatio = 0.82f, stiffness = 520f)
+                spring(dampingRatio = 1f, stiffness = 520f)
             )
         }
     }
@@ -12530,14 +12576,13 @@ fun SegmentedModeControl(
     val capsule = RoundedCornerShape(percent = 50)
     Box(
         Modifier
-            .clip(capsule)
             .background(
                 Brush.verticalGradient(
                     listOf(
                         Color.White.copy(alpha = 0.62f),
                         Color.White.copy(alpha = 0.38f)
                     )
-                )
+                ), capsule
             )
             .border(1.dp, Color.White.copy(alpha = 0.85f), capsule)
             .padding(3.dp)
@@ -12558,7 +12603,7 @@ fun SegmentedModeControl(
                         scope.launch {
                             indicatorPx.animateTo(
                                 target * itemWidthPx,
-                                spring(dampingRatio = 0.82f, stiffness = 520f)
+                                spring(dampingRatio = 1f, stiffness = 520f)
                             )
                         }
                     },
@@ -12567,7 +12612,7 @@ fun SegmentedModeControl(
                         scope.launch {
                             indicatorPx.animateTo(
                                 latestMode * itemWidthPx,
-                                spring(dampingRatio = 0.82f, stiffness = 520f)
+                                spring(dampingRatio = 1f, stiffness = 520f)
                             )
                         }
                     },
@@ -12690,7 +12735,8 @@ fun FadedText(
 fun FoodCountPieChart(
     records: List<Record>,
     modifier: Modifier = Modifier,
-    onVerticalDrag: (Float) -> Unit = {}
+    onVerticalDrag: (Float) -> Unit = {},
+    onVerticalFling: (Float) -> Unit = {}
 ) {
     val slices = remember(records) {
         val counts = records.groupingBy { it.note.ifBlank { "未命名" } }.eachCount()
@@ -12707,12 +12753,23 @@ fun FoodCountPieChart(
     )
 
     val latestOnVerticalDrag by rememberUpdatedState(onVerticalDrag)
+    val latestOnVerticalFling by rememberUpdatedState(onVerticalFling)
     Row(
         modifier = modifier
             .padding(vertical = 4.dp)
             .pointerInput(Unit) {
-                detectVerticalDragGestures { change, dragAmount ->
+                // 快速滑動要有慣性：記低速度，放手交畀列表 fling，唔好滑幾多滾幾多
+                val velocityTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                detectVerticalDragGestures(
+                    onDragStart = { velocityTracker.resetTracking() },
+                    onDragEnd = {
+                        val velocityY = velocityTracker.calculateVelocity().y
+                        if (kotlin.math.abs(velocityY) > 300f) latestOnVerticalFling(velocityY)
+                    },
+                    onDragCancel = { }
+                ) { change, dragAmount ->
                     change.consume()
+                    velocityTracker.addPosition(change.uptimeMillis, change.position)
                     latestOnVerticalDrag(dragAmount)
                 }
             },
@@ -12780,6 +12837,8 @@ fun FoodCountPieChart(
 fun FilterResultsBarChart(
     records: List<Record>,
     modifier: Modifier = Modifier,
+    onVerticalDrag: (Float) -> Unit = {},
+    onVerticalFling: (Float) -> Unit = {}
 ) {
     if (records.isEmpty()) return
 
@@ -12794,10 +12853,27 @@ fun FilterResultsBarChart(
     // 篩選頁棒形圖略矮
     val chartBarAreaHeight = 36.dp
 
+    val latestOnVerticalDrag by rememberUpdatedState(onVerticalDrag)
+    val latestOnVerticalFling by rememberUpdatedState(onVerticalFling)
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(chartBarAreaHeight)
+            .pointerInput(Unit) {
+                val velocityTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                detectVerticalDragGestures(
+                    onDragStart = { velocityTracker.resetTracking() },
+                    onDragEnd = {
+                        val velocityY = velocityTracker.calculateVelocity().y
+                        if (kotlin.math.abs(velocityY) > 300f) latestOnVerticalFling(velocityY)
+                    },
+                    onDragCancel = { }
+                ) { change, dragAmount ->
+                    change.consume()
+                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                    latestOnVerticalDrag(dragAmount)
+                }
+            }
     ) {
         val availablePx = constraints.maxWidth.toFloat()
         // 棒之間留極少空隙；再密都要一頁顯示晒
