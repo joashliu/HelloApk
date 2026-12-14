@@ -6334,43 +6334,7 @@ fun LedgerContent(
                 })
 
                 // [2] 內容區塊（快速輸入／篩選區）— 獨立雙卡串行上下交叉切換，同 7 日 Bar 同頻對沖高度
-                TopModeCardSwapContainer(
-                    filterMode = filterMode,
-                    modeHeightProgressProvider = { modeHeightProgress.value },
-                    modifier = Modifier.fillMaxWidth(),
-                    quickInputCard = {
-                        if (topNotes.isNotEmpty() || hiddenQuickNotes.isNotEmpty()) {
-                            QuickInputSection(
-                                topNotes = topNotes,
-                                noteIconMap = noteIconMap,
-                                noteCategoryMap = noteCategoryMap,
-                                noteUsageCount = noteUsageCount,
-                                maxRowsPerPage = 4,
-                                skipAppearAnimation = !isFirstShow || isModeSwitching,
-                                collapseProgressProvider = effectiveCollapseProgressProvider,
-                                onFullHeightPxChanged = { px -> quickInputFullHeightPx = px },
-                                onExpandClick = {
-                                    scope.launch {
-                                        try {
-                                            isAutoAnimating = true
-                                            Animatable(quickInputCollapseOffset).animateTo(0f, spring(0.85f, 400f)) {
-                                                quickInputCollapseOffset = this.value
-                                            }
-                                        } finally {
-                                            isAutoAnimating = false
-                                        }
-                                    }
-                                },
-                                onClick = onQuickInputClick,
-                                hiddenQuickNotes = hiddenQuickNotes,
-                                onHideNote = onHideNote,
-                                onUnhideNote = onUnhideNote,
-                                scrollToFirstTrigger = quickInputScrollToFirstTrigger
-                            )
-                        }
-                    },
-
-    // 篩選頁元素（pie 圖、棒形圖）上下滑：跟手逐段收起／展開 + 放手慣性 fling
+// 篩選頁元素（pie 圖、棒形圖）上下滑：跟手逐段收起／展開 + 放手慣性 fling
     val filterElementDrag: (Float) -> Unit = { dragAmount ->
         val listAtTop = listState.firstVisibleItemIndex == 0 &&
             listState.firstVisibleItemScrollOffset == 0
@@ -6407,6 +6371,41 @@ fun LedgerContent(
             }
         }
     }
+                TopModeCardSwapContainer(
+                    filterMode = filterMode,
+                    modeHeightProgressProvider = { modeHeightProgress.value },
+                    modifier = Modifier.fillMaxWidth(),
+                    quickInputCard = {
+                        if (topNotes.isNotEmpty() || hiddenQuickNotes.isNotEmpty()) {
+                            QuickInputSection(
+                                topNotes = topNotes,
+                                noteIconMap = noteIconMap,
+                                noteCategoryMap = noteCategoryMap,
+                                noteUsageCount = noteUsageCount,
+                                maxRowsPerPage = 4,
+                                skipAppearAnimation = !isFirstShow || isModeSwitching,
+                                collapseProgressProvider = effectiveCollapseProgressProvider,
+                                onFullHeightPxChanged = { px -> quickInputFullHeightPx = px },
+                                onExpandClick = {
+                                    scope.launch {
+                                        try {
+                                            isAutoAnimating = true
+                                            Animatable(quickInputCollapseOffset).animateTo(0f, spring(0.85f, 400f)) {
+                                                quickInputCollapseOffset = this.value
+                                            }
+                                        } finally {
+                                            isAutoAnimating = false
+                                        }
+                                    }
+                                },
+                                onClick = onQuickInputClick,
+                                hiddenQuickNotes = hiddenQuickNotes,
+                                onHideNote = onHideNote,
+                                onUnhideNote = onUnhideNote,
+                                scrollToFirstTrigger = quickInputScrollToFirstTrigger
+                            )
+                        }
+                    },
                     filterDeckCard = {
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 0.dp)) {
                             FilterDeckArea(
