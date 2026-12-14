@@ -6648,8 +6648,10 @@ fun LedgerContent(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .fillMaxWidth()
-                                .height(88.dp)
-                                .offset { IntOffset(0, pushPx.roundToInt()) }
+                                // 模糊區向上延伸晒成個 TopStats／快速輸入／七日支出區，
+                                // 收起晒嗰陣內容一路穿上去狀態欄下面都係統一模糊
+                                .height(300.dp)
+                                .offset { IntOffset(0, pushPx.roundToInt() - 212.dp.roundToPx()) }
                                 .clipToBounds()
                                 .drawBehind {
                                     // 模糊層用漸變遮罩淡出，底邊唔生硬，同下面清晰內容過渡
@@ -6659,13 +6661,13 @@ fun LedgerContent(
                                             androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
                                             androidx.compose.ui.graphics.Paint()
                                         )
-                                        withTransform({ translate(0f, -pushPx) }) {
+                                        withTransform({ translate(0f, -pushPx + 212.dp.toPx()) }) {
                                             drawLayer(listBlurLayer)
                                         }
                                         drawRect(
                                             brush = Brush.verticalGradient(
                                                 0f to Color.Black,
-                                                0.62f to Color.Black,
+                                                0.82f to Color.Black,
                                                 1f to Color.Transparent
                                             ),
                                             blendMode = BlendMode.DstIn
@@ -6676,13 +6678,13 @@ fun LedgerContent(
                                     drawRect(
                                         brush = Brush.verticalGradient(
                                             0f to SURFACE_BG.copy(alpha = 0.82f),
-                                            0.55f to SURFACE_BG.copy(alpha = 0.55f),
+                                            0.75f to SURFACE_BG.copy(alpha = 0.55f),
                                             1f to SURFACE_BG.copy(alpha = 0f)
                                         )
                                     )
                                 }
                         ) {
-                          Box(Modifier.fillMaxWidth().height(60.dp)) {
+                          Box(Modifier.fillMaxWidth().height(60.dp).align(Alignment.BottomStart).padding(bottom = 28.dp)) {
                             DayHeader(
                                 dateKey = pinnedKey,
                                 income = pinnedStat.income,
