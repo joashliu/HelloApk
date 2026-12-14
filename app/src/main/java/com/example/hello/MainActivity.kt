@@ -6657,7 +6657,7 @@ fun LedgerContent(
                             val current = headerEntries.lastOrNull { it.value <= firstIdx } ?: return@derivedStateOf null
                             // 第一條 Header 未到頂就唔顯示 overlay
                             val currentVisible = visible.firstOrNull { it.index == current.value }
-                            if (currentVisible != null && currentVisible.offset > 0) return@derivedStateOf null
+                            if (currentVisible != null && currentVisible.offset > with(density) { 60.dp.toPx() }) return@derivedStateOf null // 提早出現模糊，成個 Header 都係模糊狀態
                             val next = headerEntries.firstOrNull { it.value > current.value }
                             val nextVisible = if (next != null) visible.firstOrNull { it.index == next.value } else null
                             val headerH = with(density) { 60.dp.toPx() }
@@ -6692,7 +6692,7 @@ fun LedgerContent(
                                         drawRect(
                                             brush = Brush.verticalGradient(
                                                 0f to Color.Black,
-                                                0.82f to Color.Black,
+                                                0.92f to Color.Black,
                                                 1f to Color.Transparent
                                             ),
                                             blendMode = BlendMode.DstIn
