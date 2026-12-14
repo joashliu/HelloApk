@@ -9184,7 +9184,7 @@ fun CalendarContent(
                     // 切月時格仔行數變（5/6 行），高度用動畫過渡，詳情嗰截跟住動態收縮/展開
                     val animatedVisibleGridH by animateFloatAsState(
                         targetValue = visibleGridH,
-                        animationSpec = snap(), // 切月即刻跟行數定高度，零延遲，唔好等動畫慢慢收縮/展開
+                        animationSpec = if (detailDragActive) snap() else tween(durationMillis = 120, easing = FastOutSlowInEasing), // 有動畫但要快，唔好有明顯 delay
                         label = "monthGridH"
                     )
 
