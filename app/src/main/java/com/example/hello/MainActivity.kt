@@ -3109,7 +3109,11 @@ LaunchedEffect(showKeyboard) {
 
     val keyboardProgressProvider = remember { { keyboardAnimProgress.value } }
 
-    Box(Modifier.fillMaxSize().background(SURFACE_BG)) {
+    // 導航欄漸變模糊：錄低頁面內容，導航欄上下畫返模糊版（同日期 Header 一樣做法）
+    val navBlurLayer = rememberGraphicsLayer()
+    var rootHeightPx by remember { mutableFloatStateOf(0f) }
+    Box(Modifier.fillMaxSize().background(SURFACE_BG)
+        .onSizeChanged { rootHeightPx = it.height.toFloat() }) {
 
         Column(Modifier.fillMaxSize()) {
             // ===== 全局最頂到期還錢提示條 =====
@@ -3139,7 +3143,10 @@ LaunchedEffect(showKeyboard) {
                 },
                 modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()
             ) {
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().drawWithContent {
+                    navBlurLayer.record { this@drawWithContent.drawContent() }
+                    drawContent()
+                }) {
 
                 // ===== Page 0: 記帳 =====
                 if (0 in visitedPages) {
@@ -3356,6 +3363,45 @@ LaunchedEffect(showKeyboard) {
             }
         }
 
+        // 導航欄上下漸變模糊帶：內容去到導航欄後面會矇，上下邊淡出唔生硬
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(NAV_HEIGHT + NAV_BOTTOM_PADDING + 56.dp)
+                .drawBehind {
+                    if (rootHeightPx > 0f) {
+                        navBlurLayer.renderEffect = getCachedBlurEffect(28)
+                        with(drawContext.canvas) {
+                            saveLayer(
+                                androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
+                                androidx.compose.ui.graphics.Paint()
+                            )
+                            withTransform({ translate(0f, -(rootHeightPx - size.height)) }) {
+                                drawLayer(navBlurLayer)
+                            }
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    0.35f to Color.Black,
+                                    0.85f to Color.Black,
+                                    1f to Color.Transparent
+                                ),
+                                blendMode = BlendMode.DstIn
+                            )
+                            restore()
+                        }
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0f to SURFACE_BG.copy(alpha = 0f),
+                                0.35f to SURFACE_BG.copy(alpha = 0.45f),
+                                0.85f to SURFACE_BG.copy(alpha = 0.65f),
+                                1f to SURFACE_BG.copy(alpha = 0f)
+                            )
+                        )
+                    }
+                }
+        )
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -6523,7 +6569,7 @@ fun LedgerContent(
             })
 
             Box(
-                Modifier.weight(1f).fillMaxWidth().clipToBounds()
+                Modifier.weight(1f).fillMaxWidth()
                     .nestedScroll(topScrollConnection)
                     .graphicsLayer {
                         val p = keyboardProgressProvider()
@@ -6602,8 +6648,10 @@ fun LedgerContent(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .fillMaxWidth()
-                                .height(88.dp)
-                                .offset { IntOffset(0, pushPx.roundToInt()) }
+                                // 模糊區向上延伸晒成個 TopStats／快速輸入／七日支出區，
+                                // 收起晒嗰陣內容一路穿上去狀態欄下面都係統一模糊
+                                .height(300.dp)
+                                .offset { IntOffset(0, pushPx.roundToInt() - 212.dp.roundToPx()) }
                                 .clipToBounds()
                                 .drawBehind {
                                     // 模糊層用漸變遮罩淡出，底邊唔生硬，同下面清晰內容過渡
@@ -6613,13 +6661,13 @@ fun LedgerContent(
                                             androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
                                             androidx.compose.ui.graphics.Paint()
                                         )
-                                        withTransform({ translate(0f, -pushPx) }) {
+                                        withTransform({ translate(0f, -pushPx + with(density) { 212.dp.toPx() }) }) {
                                             drawLayer(listBlurLayer)
                                         }
                                         drawRect(
                                             brush = Brush.verticalGradient(
                                                 0f to Color.Black,
-                                                0.62f to Color.Black,
+                                                0.82f to Color.Black,
                                                 1f to Color.Transparent
                                             ),
                                             blendMode = BlendMode.DstIn
@@ -6630,13 +6678,13 @@ fun LedgerContent(
                                     drawRect(
                                         brush = Brush.verticalGradient(
                                             0f to SURFACE_BG.copy(alpha = 0.82f),
-                                            0.55f to SURFACE_BG.copy(alpha = 0.55f),
+                                            0.75f to SURFACE_BG.copy(alpha = 0.55f),
                                             1f to SURFACE_BG.copy(alpha = 0f)
                                         )
                                     )
                                 }
                         ) {
-                          Box(Modifier.fillMaxWidth().height(60.dp)) {
+                          Box(Modifier.fillMaxWidth().height(60.dp).align(Alignment.BottomStart).padding(bottom = 28.dp)) {
                             DayHeader(
                                 dateKey = pinnedKey,
                                 income = pinnedStat.income,
@@ -9204,7 +9252,7 @@ fun CalendarContent(
                     // 切月時格仔行數變（5/6 行），高度用動畫過渡，詳情嗰截跟住動態收縮/展開
                     val animatedVisibleGridH by animateFloatAsState(
                         targetValue = visibleGridH,
-                        animationSpec = if (detailDragActive) snap() else tween(durationMillis = 120, easing = FastOutSlowInEasing), // 有動畫但要快，唔好有明顯 delay
+                        animationSpec = if (detailDragActive) snap() else tween(durationMillis = 250, easing = FastOutSlowInEasing), // 同格仔行高動畫同速同步，唔好容器同格仔唔同歩閃位
                         label = "monthGridH"
                     )
 
