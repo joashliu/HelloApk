@@ -6661,7 +6661,7 @@ fun LedgerContent(
                                             androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
                                             androidx.compose.ui.graphics.Paint()
                                         )
-                                        withTransform({ translate(0f, -pushPx + 212.dp.toPx()) }) {
+                                        withTransform({ translate(0f, -pushPx + with(density) { 212.dp.toPx() }) }) {
                                             drawLayer(listBlurLayer)
                                         }
                                         drawRect(
