@@ -6352,11 +6352,11 @@ fun LedgerContent(
                 frictionMultiplier = 1.2f
             )
             var last = 0f
-            androidx.compose.animation.core.animate(
-                initialValue = 0f,
+            Animatable(0f).animateDecay(
                 initialVelocity = -velocityY,
                 animationSpec = decay
-            ) { value, _ ->
+            ) {
+                val value = this.value
                 val delta = value - last
                 last = value
                 val listAtTop = listState.firstVisibleItemIndex == 0 &&
