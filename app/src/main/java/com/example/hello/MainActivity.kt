@@ -235,6 +235,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 
 // ===== 由通知／快捷入口啟動時嘅標記（top-level state） =====
 internal val keyboardLaunchToken = mutableStateOf(0)
+// ★ 記錄快捷入口觸發鍵盤嘅時間戳，過期就唔會喺手動入返 App 時誤彈
+internal val keyboardLaunchRequestTimeMs = mutableStateOf(0L)
 internal val keyboardPrefillNote = mutableStateOf<String?>(null)
 internal val keyboardPrefillAmount = mutableStateOf<Double?>(null)
 internal val keyboardPrefillCategory = mutableStateOf<String?>(null)
@@ -1885,6 +1887,7 @@ class MainActivity : ComponentActivity() {
                                         keyboardPrefillAmount.value = stateToTransfer.amountText.toDoubleOrNull()
                                         keyboardPrefillNote.value = stateToTransfer.noteText
                                         keyboardPrefillCategory.value = stateToTransfer.category
+                                        keyboardLaunchRequestTimeMs.value = System.currentTimeMillis()
                                         keyboardLaunchToken.value += 1
                                     } else {
                                         keyboardLaunchToken.value = 0
@@ -1958,6 +1961,7 @@ class MainActivity : ComponentActivity() {
         }
         // 🟢 處理來自 UPK 流体云嘅 DeepLink 指令
         if (uri != null && uri.scheme == "ledgerapp" && uri.host == "quickadd") {
+            keyboardLaunchRequestTimeMs.value = System.currentTimeMillis()
             keyboardLaunchToken.value += 1
             keyboardPrefillNote.value = uri.getQueryParameter("note")
             keyboardPrefillCategory.value = uri.getQueryParameter("category")
@@ -1967,6 +1971,7 @@ class MainActivity : ComponentActivity() {
         }
         // 處理原生通知 / 磁貼啟動
         else if (intent.getBooleanExtra(EXTRA_OPEN_KEYBOARD, false)) {
+            keyboardLaunchRequestTimeMs.value = System.currentTimeMillis()
             keyboardLaunchToken.value += 1
             keyboardPrefillNote.value = intent.getStringExtra(EXTRA_PREFILL_NOTE)
             keyboardPrefillCategory.value = intent.getStringExtra(EXTRA_PREFILL_CATEGORY)
@@ -3053,7 +3058,15 @@ LaunchedEffect(showKeyboard) {
 
     LaunchedEffect(keyboardLaunchToken) {
         if (keyboardLaunchToken > 0) {
+            // ★ 超過 10 秒視為過期：舊 token 唔可以喺手動入返 App 時重播彈鍵盤
+            val reqTime = keyboardLaunchRequestTimeMs.value
+            if (reqTime > 0L && (System.currentTimeMillis() - reqTime) > 10_000L) {
+                keyboardLaunchToken.value = 0
+                return@LaunchedEffect
+            }
             delay(400)
+            // ★ 用完即歸零，MainApp 重組／重入都唔會再觸發
+            keyboardLaunchToken.value = 0
             if (filter.modeOn) exitFilterMode()
             if (currentPage != 0) switchToPage(0, fabVertical = true)
 
