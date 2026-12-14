@@ -5770,7 +5770,30 @@ fun LedgerContent(
     }
 
     val listBlurLayer = rememberGraphicsLayer()
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().drawBehind {
+        // 狀態欄都要有模糊：頂部 48dp 畫列表內容模糊版
+        val bandH = 48.dp.toPx()
+        listBlurLayer.renderEffect = getCachedBlurEffect(28)
+        with(drawContext.canvas) {
+            saveLayer(
+                androidx.compose.ui.geometry.Rect(0f, 0f, size.width, bandH),
+                androidx.compose.ui.graphics.Paint()
+            )
+            drawLayer(listBlurLayer)
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to Color.Black,
+                    0.7f to Color.Black,
+                    1f to Color.Transparent,
+                    startY = 0f,
+                    endY = bandH
+                ),
+                size = androidx.compose.ui.geometry.Size(size.width, bandH),
+                blendMode = BlendMode.DstIn
+            )
+            restore()
+        }
+    }) {
         Column(Modifier.fillMaxSize()) {
             NotificationAccessGuide(context = LocalContext.current)
 
@@ -5812,31 +5835,33 @@ fun LedgerContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .drawBehind {
-                        // 統一模糊：同日期 Header／導航欄同一半徑、同一漸變遮罩
+                        // 只喺頂部區最底一截畫列表模糊（項目碌上嚟嗰截），
+                        // 唔好成版畫，唔會拎咗七日支出嚟蒙
+                        val bandH = 88.dp.toPx()
+                        val top = (size.height - bandH).coerceAtLeast(0f)
                         listBlurLayer.renderEffect = getCachedBlurEffect(28)
                         with(drawContext.canvas) {
                             saveLayer(
-                                androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
+                                androidx.compose.ui.geometry.Rect(0f, top, size.width, size.height),
                                 androidx.compose.ui.graphics.Paint()
                             )
+                            translate(0f, top)
                             drawLayer(listBlurLayer)
+                            translate(0f, -top)
                             drawRect(
                                 brush = Brush.verticalGradient(
-                                    0f to Color.Black,
-                                    0.82f to Color.Black,
-                                    1f to Color.Transparent
+                                    0f to Color.Transparent,
+                                    0.25f to Color.Black,
+                                    1f to Color.Black,
+                                    startY = top,
+                                    endY = size.height
                                 ),
+                                topLeft = androidx.compose.ui.geometry.Offset(0f, top),
+                                size = androidx.compose.ui.geometry.Size(size.width, size.height - top),
                                 blendMode = BlendMode.DstIn
                             )
                             restore()
                         }
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0f to SURFACE_BG.copy(alpha = 0.35f),
-                                0.75f to SURFACE_BG.copy(alpha = 0.18f),
-                                1f to SURFACE_BG.copy(alpha = 0f)
-                            )
-                        )
                     }
                     .clipToBounds()
                     .graphicsLayer {
