@@ -6569,7 +6569,7 @@ fun LedgerContent(
             })
 
             Box(
-                Modifier.weight(1f).fillMaxWidth().clipToBounds()
+                Modifier.weight(1f).fillMaxWidth()
                     .nestedScroll(topScrollConnection)
                     .graphicsLayer {
                         val p = keyboardProgressProvider()
