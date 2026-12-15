@@ -6790,7 +6790,7 @@ fun LedgerContent(
                                         drawRect(
                                             brush = Brush.verticalGradient(
                                                 0f to Color.Black,
-                                                0.96f to Color.Black,
+                                                0.85f to Color.Black,
                                                 1f to Color.Transparent
                                             ),
                                             blendMode = BlendMode.DstIn
