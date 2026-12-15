@@ -5442,9 +5442,9 @@ fun LedgerContent(
     val resumeLifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(resumeLifecycleOwner, filterMode) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && filterMode) {
+            if (event == Lifecycle.Event.ON_RESUME) {
                 flingScope.launch {
-                    modeHeightProgress.snapTo(1f)
+                    modeHeightProgress.snapTo(if (filterMode) 1f else 0f)
                     headerExpandProgress.snapTo(1f)
                     if (!hasManuallyScrolledInFilter) filterCollapseOffsetPx = 0f
                 }
