@@ -5419,6 +5419,12 @@ fun LedgerContent(
                     val c = consumeFilterCollapse(-available.y)
                     if (c < 0f) return Offset(0f, -c)
                 }
+                if (!latestFilterMode && isManualDrag && available.y > 0f && quickInputCollapseOffset > 0f) {
+                    val next = (quickInputCollapseOffset - available.y).coerceAtLeast(0f)
+                    val used = quickInputCollapseOffset - next
+                    quickInputCollapseOffset = next
+                    return Offset(0f, used)
+                }
                 return Offset.Zero
             }
 
@@ -5872,7 +5878,7 @@ fun LedgerContent(
             }
 
             val topBarBgColor by animateColorAsState(
-                targetValue = Color.Transparent, // TopStats 唔再有實色底，內容穿過去統一模糊
+                targetValue = Color.White.copy(alpha = 0.82f), // TopStats 唔再有實色底，內容穿過去統一模糊
                 animationSpec = tween(350, easing = FastOutSlowInEasing)
             )
 
@@ -5885,8 +5891,8 @@ fun LedgerContent(
                     .drawBehind {
                         // 只喺頂部區最底一截畫列表模糊（項目碌上嚟嗰截），
                         // 唔好成版畫，唔會拎咗七日支出嚟蒙
-                        val top = -120.dp.toPx()
-                        topBlurLayer.renderEffect = getCachedBlurEffect(40)
+                        val top = -200.dp.toPx()
+                        topBlurLayer.renderEffect = getCachedBlurEffect(20)
                         with(drawContext.canvas) {
                             saveLayer(
                                 androidx.compose.ui.geometry.Rect(0f, top, size.width, size.height),
@@ -5913,7 +5919,7 @@ fun LedgerContent(
                             brush = Brush.verticalGradient(
                                 0f to SURFACE_BG.copy(alpha = 0.82f),
                                 0.75f to SURFACE_BG.copy(alpha = 0.55f),
-                                1f to SURFACE_BG.copy(alpha = 0f),
+                                1f to SURFACE_BG.copy(alpha = 0.55f),
                                 startY = top,
                                 endY = size.height
                             ),
@@ -6566,7 +6572,7 @@ fun LedgerContent(
                         }
                     },
                     filterDeckCard = {
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 0.dp).background(SURFACE_BG.copy(alpha = 0.55f), RoundedCornerShape(16.dp))) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 0.dp).background(SURFACE_BG.copy(alpha = 0.82f), RoundedCornerShape(16.dp))) {
                             FilterDeckArea(
                                 categories = listOf(null) + visibleCategories,
                                 selectedCategory = filterCategory,
@@ -6784,7 +6790,7 @@ fun LedgerContent(
                                         drawRect(
                                             brush = Brush.verticalGradient(
                                                 0f to Color.Black,
-                                                0.96f to Color.Black,
+                                                0.85f to Color.Black,
                                                 1f to Color.Transparent
                                             ),
                                             blendMode = BlendMode.DstIn
@@ -7861,8 +7867,8 @@ fun FilterDeckArea(
 }
 
 // 🟢 核心：全局統一嘅物理彈簧，保證高度、位置、大小、內部排版「完美同步」
-private val MASTER_SPRING_DP = spring<Dp>(dampingRatio = 0.9f, stiffness = 400f)
-private val MASTER_SPRING_FLOAT = spring<Float>(dampingRatio = 0.9f, stiffness = 400f)
+private val MASTER_SPRING_DP = spring<Dp>(dampingRatio = 0.85f, stiffness = 300f)
+private val MASTER_SPRING_FLOAT = spring<Float>(dampingRatio = 0.85f, stiffness = 300f)
 
 @Composable
 fun WeeklyExpenseChart(
@@ -7932,7 +7938,7 @@ fun WeeklyExpenseChart(
             Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(12.dp))
-                .background(SURFACE_CARD.copy(alpha = 0.15f))
+                .background(SURFACE_CARD.copy(alpha = 0.82f))
         ) {
             Column(
                 Modifier
@@ -8705,7 +8711,7 @@ fun CalendarContent(
             try {
                 Animatable(start).animateTo(
                     target.coerceIn(0f, 1f),
-                    spring(dampingRatio = 0.9f, stiffness = 380f)
+                    spring(dampingRatio = 0.9f, stiffness = 900f)
                 ) { collapseP = value }
             } finally {
                 isSettling = false
@@ -9379,7 +9385,7 @@ fun CalendarContent(
                     // 切月時格仔行數變（5/6 行），高度用動畫過渡，詳情嗰截跟住動態收縮/展開
                     val animatedVisibleGridH by animateFloatAsState(
                         targetValue = visibleGridH,
-                        animationSpec = if (detailDragActive) snap() else tween(durationMillis = 250, easing = FastOutSlowInEasing), // 同格仔行高動畫同速同步，唔好容器同格仔唔同歩閃位
+                        animationSpec = if (detailDragActive) snap() else tween(durationMillis = 120, easing = FastOutSlowInEasing), // 同格仔行高動畫同速同步，唔好容器同格仔唔同歩閃位
                         label = "monthGridH"
                     )
 
@@ -12042,7 +12048,7 @@ fun QuickInputSection(
                         scaleY = 1f
                     }
                     .clip(RoundedCornerShape(12.dp))
-                    .background(SURFACE_CARD.copy(alpha = 0.15f))
+                    .background(SURFACE_CARD.copy(alpha = 0.82f))
                     .nestedScroll(nestedScrollConnection)
             ) {
                 // 內容保持清晰；高度由 finalHeight 統一壓縮
