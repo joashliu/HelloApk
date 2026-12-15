@@ -5429,6 +5429,9 @@ fun LedgerContent(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
+                if (!latestFilterMode && available.y > 800f && quickInputCollapseOffset > 0f) {
+                    flingScope.launch { Animatable(quickInputCollapseOffset).animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 500f)) { quickInputCollapseOffset = value } }
+                }
                 if (latestFilterMode && kotlin.math.abs(available.y) > 800f) {
                     val total = latestTotalFilterCollapsePx
                     val target = if (available.y < 0f) total else 0f
