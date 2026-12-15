@@ -5454,6 +5454,8 @@ fun LedgerContent(
                     headerExpandProgress.snapTo(1f)
                     if (!hasManuallyScrolledInFilter) filterCollapseOffsetPx = 0f
                     quickInputCollapseOffset = 0f
+                    topBlurLayer.renderEffect = null
+                    listBlurLayer.renderEffect = null
                 }
             }
         }
