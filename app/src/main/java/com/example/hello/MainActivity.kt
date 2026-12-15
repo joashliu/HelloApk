@@ -5917,7 +5917,7 @@ fun LedgerContent(
                         }
                         drawRect(
                             brush = Brush.verticalGradient(
-                                0f to SURFACE_BG.copy(alpha = 0.82f),
+                                0f to SURFACE_BG.copy(alpha = 0.95f),
                                 0.75f to SURFACE_BG.copy(alpha = 0.55f),
                                 1f to SURFACE_BG.copy(alpha = 0.82f),
                                 startY = top,
