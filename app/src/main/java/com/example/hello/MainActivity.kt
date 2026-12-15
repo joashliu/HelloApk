@@ -3364,6 +3364,7 @@ LaunchedEffect(showKeyboard) {
         }
 
         // 導航欄上下漸變模糊帶：內容去到導航欄後面會矇，上下邊淡出唔生硬
+        val navBlurOffsetPx = with(density) { 20.dp.toPx() }
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -3377,7 +3378,7 @@ LaunchedEffect(showKeyboard) {
                                 androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
                                 androidx.compose.ui.graphics.Paint()
                             )
-                            withTransform({ translate(0f, -(rootHeightPx - size.height) + 20f * this.density) }) {
+                            withTransform({ translate(0f, -(rootHeightPx - size.height) + navBlurOffsetPx) }) {
                                 drawLayer(navBlurLayer)
                             }
                             drawRect(
