@@ -5776,6 +5776,7 @@ fun LedgerContent(
     var listTopInRoot by remember { mutableFloatStateOf(0f) }
     var headerTopInRoot by remember { mutableFloatStateOf(0f) }
     var rootTopInRoot by remember { mutableFloatStateOf(0f) }
+    var headerHeightPx by remember { mutableFloatStateOf(0f) }
     Box(Modifier.fillMaxSize().onGloballyPositioned { rootTopInRoot = it.positionInRoot().y }.drawBehind {
         // 狀態欄都要有模糊：頂部 48dp 畫列表內容模糊版
         val bandH = 48.dp.toPx()
@@ -5852,7 +5853,7 @@ fun LedgerContent(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onGloballyPositioned { headerTopInRoot = it.positionInRoot().y }
+                    .onGloballyPositioned { headerTopInRoot = it.positionInRoot().y; headerHeightPx = it.size.height.toFloat() }
                     .drawBehind {
                         // 只喺頂部區最底一截畫列表模糊（項目碌上嚟嗰截），
                         // 唔好成版畫，唔會拎咗七日支出嚟蒙
@@ -6733,7 +6734,7 @@ fun LedgerContent(
                                 .align(Alignment.TopStart)
                                 .fillMaxWidth()
                                 .height(88.dp)
-                                .offset { IntOffset(0, pushPx.roundToInt()) }
+                                .offset { IntOffset(0, (pushPx + (headerTopInRoot + headerHeightPx - listTopInRoot).coerceAtLeast(0f)).roundToInt()) }
                                 .clipToBounds()
                                 .drawBehind {
                                     // 模糊層用漸變遮罩淡出，底邊唔生硬，同下面清晰內容過渡
@@ -6743,7 +6744,7 @@ fun LedgerContent(
                                             androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
                                             androidx.compose.ui.graphics.Paint()
                                         )
-                                        withTransform({ translate(0f, -pushPx) }) {
+                                        withTransform({ translate(0f, -(pushPx + (headerTopInRoot + headerHeightPx - listTopInRoot).coerceAtLeast(0f))) }) {
                                             drawLayer(listBlurLayer)
                                         }
                                         drawRect(
