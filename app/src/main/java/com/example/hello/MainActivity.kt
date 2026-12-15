@@ -5884,8 +5884,8 @@ fun LedgerContent(
                     .drawBehind {
                         // 只喺頂部區最底一截畫列表模糊（項目碌上嚟嗰截），
                         // 唔好成版畫，唔會拎咗七日支出嚟蒙
-                        val top = 0f
-                        topBlurLayer.renderEffect = getCachedBlurEffect(40)
+                        val top = -64.dp.toPx()
+                        topBlurLayer.renderEffect = getCachedBlurEffect(24)
                         with(drawContext.canvas) {
                             saveLayer(
                                 androidx.compose.ui.geometry.Rect(0f, top, size.width, size.height),
@@ -5897,8 +5897,8 @@ fun LedgerContent(
                             drawRect(
                                 brush = Brush.verticalGradient(
                                     0f to Color.Black,
-                                    0.82f to Color.Black,
-                                    1f to Color.Transparent,
+                                    0.98f to Color.Black,
+                                    1f to Color.Black,
                                     startY = top,
                                     endY = size.height
                                 ),
@@ -6565,7 +6565,7 @@ fun LedgerContent(
                         }
                     },
                     filterDeckCard = {
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 0.dp)) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 0.dp).background(SURFACE_BG.copy(alpha = 0.88f), RoundedCornerShape(16.dp))) {
                             FilterDeckArea(
                                 categories = listOf(null) + visibleCategories,
                                 selectedCategory = filterCategory,
@@ -6682,7 +6682,7 @@ fun LedgerContent(
             Box(
                 Modifier.weight(1f).fillMaxWidth()
                     .layout { measurable, constraints ->
-                        val extra = (headerFullHeightPx * headerPProvider().coerceIn(0f, 1f)).roundToInt()
+                        val extra = maxOf(headerFullHeightPx * headerPProvider().coerceIn(0f, 1f), 96.dp.toPx()).roundToInt()
                         val placeable = measurable.measure(constraints.copy(maxHeight = constraints.maxHeight + extra))
                         layout(placeable.width, constraints.maxHeight) { placeable.placeRelative(0, -extra) }
                     }
@@ -6783,7 +6783,7 @@ fun LedgerContent(
                                         drawRect(
                                             brush = Brush.verticalGradient(
                                                 0f to Color.Black,
-                                                0.82f to Color.Black,
+                                                0.96f to Color.Black,
                                                 1f to Color.Transparent
                                             ),
                                             blendMode = BlendMode.DstIn
