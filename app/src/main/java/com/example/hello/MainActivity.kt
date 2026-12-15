@@ -3372,7 +3372,7 @@ LaunchedEffect(showKeyboard) {
                 .height(NAV_HEIGHT + NAV_BOTTOM_PADDING + 56.dp)
                 .drawBehind {
                     if (rootHeightPx > 0f) {
-                        navBlurLayer.renderEffect = getCachedBlurEffect(28)
+                        navBlurLayer.renderEffect = getCachedBlurEffect(40)
                         with(drawContext.canvas) {
                             saveLayer(
                                 androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
@@ -5779,7 +5779,7 @@ fun LedgerContent(
     Box(Modifier.fillMaxSize().onGloballyPositioned { rootTopInRoot = it.positionInRoot().y }.drawBehind {
         // 狀態欄都要有模糊：頂部 48dp 畫列表內容模糊版
         val bandH = 48.dp.toPx()
-        statusBlurLayer.renderEffect = getCachedBlurEffect(28)
+        statusBlurLayer.renderEffect = getCachedBlurEffect(40)
         with(drawContext.canvas) {
             saveLayer(
                 androidx.compose.ui.geometry.Rect(0f, 0f, size.width, bandH),
@@ -5858,7 +5858,7 @@ fun LedgerContent(
                         // 唔好成版畫，唔會拎咗七日支出嚟蒙
                         val bandH = 88.dp.toPx()
                         val top = (size.height - bandH).coerceAtLeast(0f)
-                        topBlurLayer.renderEffect = getCachedBlurEffect(28)
+                        topBlurLayer.renderEffect = getCachedBlurEffect(40)
                         with(drawContext.canvas) {
                             saveLayer(
                                 androidx.compose.ui.geometry.Rect(0f, top, size.width, size.height),
@@ -6737,7 +6737,7 @@ fun LedgerContent(
                                 .clipToBounds()
                                 .drawBehind {
                                     // 模糊層用漸變遮罩淡出，底邊唔生硬，同下面清晰內容過渡
-                                    listBlurLayer.renderEffect = getCachedBlurEffect(28)
+                                    listBlurLayer.renderEffect = getCachedBlurEffect(40)
                                     with(drawContext.canvas) {
                                         saveLayer(
                                             androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
