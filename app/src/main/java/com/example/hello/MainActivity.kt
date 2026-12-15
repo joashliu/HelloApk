@@ -5771,16 +5771,23 @@ fun LedgerContent(
     }
 
     val listBlurLayer = rememberGraphicsLayer()
-    Box(Modifier.fillMaxSize().drawBehind {
+    val topBlurLayer = rememberGraphicsLayer()
+    val statusBlurLayer = rememberGraphicsLayer()
+    var listTopInRoot by remember { mutableFloatStateOf(0f) }
+    var headerTopInRoot by remember { mutableFloatStateOf(0f) }
+    var rootTopInRoot by remember { mutableFloatStateOf(0f) }
+    Box(Modifier.fillMaxSize().onGloballyPositioned { rootTopInRoot = it.positionInRoot().y }.drawBehind {
         // 狀態欄都要有模糊：頂部 48dp 畫列表內容模糊版
         val bandH = 48.dp.toPx()
-        listBlurLayer.renderEffect = getCachedBlurEffect(28)
+        statusBlurLayer.renderEffect = getCachedBlurEffect(28)
         with(drawContext.canvas) {
             saveLayer(
                 androidx.compose.ui.geometry.Rect(0f, 0f, size.width, bandH),
                 androidx.compose.ui.graphics.Paint()
             )
-            drawLayer(listBlurLayer)
+            translate(0f, listTopInRoot - rootTopInRoot)
+            drawLayer(statusBlurLayer)
+            translate(0f, -(listTopInRoot - rootTopInRoot))
             drawRect(
                 brush = Brush.verticalGradient(
                     0f to Color.Black,
@@ -5845,20 +5852,21 @@ fun LedgerContent(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onGloballyPositioned { headerTopInRoot = it.positionInRoot().y }
                     .drawBehind {
                         // 只喺頂部區最底一截畫列表模糊（項目碌上嚟嗰截），
                         // 唔好成版畫，唔會拎咗七日支出嚟蒙
                         val bandH = 88.dp.toPx()
                         val top = (size.height - bandH).coerceAtLeast(0f)
-                        listBlurLayer.renderEffect = getCachedBlurEffect(28)
+                        topBlurLayer.renderEffect = getCachedBlurEffect(28)
                         with(drawContext.canvas) {
                             saveLayer(
                                 androidx.compose.ui.geometry.Rect(0f, top, size.width, size.height),
                                 androidx.compose.ui.graphics.Paint()
                             )
-                            translate(0f, top)
-                            drawLayer(listBlurLayer)
-                            translate(0f, -top)
+                            translate(0f, listTopInRoot - headerTopInRoot)
+                            drawLayer(topBlurLayer)
+                            translate(0f, -(listTopInRoot - headerTopInRoot))
                             drawRect(
                                 brush = Brush.verticalGradient(
                                     0f to Color.Transparent,
@@ -6644,6 +6652,7 @@ fun LedgerContent(
 
             Box(
                 Modifier.weight(1f).fillMaxWidth()
+                    .onGloballyPositioned { listTopInRoot = it.positionInRoot().y }
                     .nestedScroll(topScrollConnection)
                     .graphicsLayer {
                         val p = keyboardProgressProvider()
@@ -6660,6 +6669,8 @@ fun LedgerContent(
                         state = listState,
                         modifier = Modifier.fillMaxSize().drawWithContent {
                             listBlurLayer.record { this@drawWithContent.drawContent() }
+                            topBlurLayer.record { this@drawWithContent.drawContent() }
+                            statusBlurLayer.record { this@drawWithContent.drawContent() }
                             drawContent()
                         },
                         contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 80.dp)
