@@ -3377,7 +3377,7 @@ LaunchedEffect(showKeyboard) {
                                 androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
                                 androidx.compose.ui.graphics.Paint()
                             )
-                            withTransform({ translate(0f, -(rootHeightPx - size.height)) }) {
+                            withTransform({ translate(0f, -(rootHeightPx - size.height) + 20.dp.toPx()) // 對正原位，唔好反射咗去上便 }) {
                                 drawLayer(navBlurLayer)
                             }
                             drawRect(
