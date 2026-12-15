@@ -6658,7 +6658,7 @@ fun LedgerContent(
             Box(
                 Modifier.weight(1f).fillMaxWidth()
                     .layout { measurable, constraints ->
-                        val extra = headerHeightPx.roundToInt()
+                        val extra = (headerFullHeightPx * headerPProvider().coerceIn(0f, 1f)).roundToInt()
                         val placeable = measurable.measure(constraints.copy(maxHeight = constraints.maxHeight + extra))
                         layout(placeable.width, constraints.maxHeight) { placeable.placeRelative(0, -extra) }
                     }
