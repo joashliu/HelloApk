@@ -5927,7 +5927,6 @@ fun LedgerContent(
                             size = androidx.compose.ui.geometry.Size(size.width, size.height - top)
                         )
                     }
-                    .clipToBounds()
                     .graphicsLayer {
                         val p = headerPProvider().coerceIn(0f, 1f)
                         alpha = 1f
