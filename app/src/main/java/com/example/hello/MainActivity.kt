@@ -5436,6 +5436,21 @@ fun LedgerContent(
         }
     }
 
+    val resumeLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(resumeLifecycleOwner, filterMode) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && filterMode) {
+                flingScope.launch {
+                    modeHeightProgress.snapTo(1f)
+                    headerExpandProgress.snapTo(1f)
+                    if (!hasManuallyScrolledInFilter) filterCollapseOffsetPx = 0f
+                }
+            }
+        }
+        resumeLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { resumeLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val isListScrolling by remember { derivedStateOf { listState.isScrollInProgress } }
     val scope = rememberCoroutineScope()
 
