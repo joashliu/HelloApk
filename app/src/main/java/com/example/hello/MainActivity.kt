@@ -5805,8 +5805,9 @@ fun LedgerContent(
         // 溝白漸變：越上越白，唔好突然變白
         drawRect(
             brush = Brush.verticalGradient(
-                0f to Color.White.copy(alpha = 0.82f),
-                1f to Color.White.copy(alpha = 0.55f),
+                0f to SURFACE_BG.copy(alpha = 0.82f),
+                0.75f to SURFACE_BG.copy(alpha = 0.55f),
+                1f to SURFACE_BG.copy(alpha = 0f),
                 startY = 0f,
                 endY = bandH
             ),
@@ -5859,8 +5860,7 @@ fun LedgerContent(
                     .drawBehind {
                         // 只喺頂部區最底一截畫列表模糊（項目碌上嚟嗰截），
                         // 唔好成版畫，唔會拎咗七日支出嚟蒙
-                        val bandH = 88.dp.toPx()
-                        val top = (size.height - bandH).coerceAtLeast(0f)
+                        val top = 0f
                         topBlurLayer.renderEffect = getCachedBlurEffect(40)
                         with(drawContext.canvas) {
                             saveLayer(
@@ -5872,9 +5872,9 @@ fun LedgerContent(
                             translate(0f, -(listTopInRoot - headerTopInRoot + 48.dp.toPx()))
                             drawRect(
                                 brush = Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    0.25f to Color.Black,
-                                    1f to Color.Black,
+                                    0f to Color.Black,
+                                    0.82f to Color.Black,
+                                    1f to Color.Transparent,
                                     startY = top,
                                     endY = size.height
                                 ),
@@ -5886,8 +5886,9 @@ fun LedgerContent(
                         }
                         drawRect(
                             brush = Brush.verticalGradient(
-                                0f to Color.White.copy(alpha = 0.82f),
-                                1f to Color.White.copy(alpha = 0.4f),
+                                0f to SURFACE_BG.copy(alpha = 0.82f),
+                                0.75f to SURFACE_BG.copy(alpha = 0.55f),
+                                1f to SURFACE_BG.copy(alpha = 0f),
                                 startY = top,
                                 endY = size.height
                             ),
@@ -5898,7 +5899,7 @@ fun LedgerContent(
                     .clipToBounds()
                     .graphicsLayer {
                         val p = headerPProvider().coerceIn(0f, 1f)
-                        alpha = if (p <= 0.001f) 0f else (0.35f + 0.65f * p)
+                        alpha = 0.35f + 0.65f * p
                     }
                     .layout { measurable, constraints ->
                         val loose = constraints.copy(
@@ -6742,7 +6743,7 @@ fun LedgerContent(
                                 .align(Alignment.TopStart)
                                 .fillMaxWidth()
                                 .height(88.dp)
-                                .offset { val extra = (headerTopInRoot + headerHeightPx - listTopInRoot).coerceAtLeast(0f); IntOffset(0, (pushPx + extra).coerceAtLeast(extra).roundToInt()) }
+                                .offset { val extra = (headerTopInRoot + headerFullHeightPx * headerPProvider().coerceIn(0f, 1f) - listTopInRoot).coerceAtLeast(0f); IntOffset(0, (pushPx + extra).coerceAtLeast(extra).roundToInt()) }
                                 .clipToBounds()
                                 .drawBehind {
                                     // 模糊層用漸變遮罩淡出，底邊唔生硬，同下面清晰內容過渡
@@ -6752,7 +6753,7 @@ fun LedgerContent(
                                             androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
                                             androidx.compose.ui.graphics.Paint()
                                         )
-                                        withTransform({ val extra = (headerTopInRoot + headerHeightPx - listTopInRoot).coerceAtLeast(0f); translate(0f, -(pushPx + extra).coerceAtLeast(extra)) }) {
+                                        withTransform({ val extra = (headerTopInRoot + headerFullHeightPx * headerPProvider().coerceIn(0f, 1f) - listTopInRoot).coerceAtLeast(0f); translate(0f, -(pushPx + extra).coerceAtLeast(extra)) }) {
                                             drawLayer(listBlurLayer)
                                         }
                                         drawRect(
@@ -6956,7 +6957,7 @@ fun TopStats(
                             if (p > 0.005f) {
                                 val r = CornerRadius(10.dp.toPx())
                                 drawRoundRect(
-                                    color = SURFACE_CARD.copy(alpha = p),
+                                    color = SURFACE_CARD.copy(alpha = p * 0.35f),
                                     cornerRadius = r
                                 )
                                 drawRoundRect(
