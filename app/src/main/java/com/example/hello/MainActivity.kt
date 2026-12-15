@@ -3228,7 +3228,7 @@ LaunchedEffect(showKeyboard) {
 
                 // ===== Page 1: 比較 =====
                 if (1 in visitedPages) {
-                    Box(Modifier.fillMaxSize().pageTransitionLayer(1)) {
+                    Box(Modifier.fillMaxSize().statusBarsPadding().pageTransitionLayer(1)) {
                         val compareMonthA by vm.compareMonthA.collectAsStateWithLifecycle()
                         val compareMonthB by vm.compareMonthB.collectAsStateWithLifecycle()
                         val compareUi by vm.compareUiState.collectAsStateWithLifecycle()
@@ -3256,7 +3256,7 @@ LaunchedEffect(showKeyboard) {
                 // ===== Page 2: 月曆 =====
                 if (2 in visitedPages) {
                     val active = currentPage == 2
-                    Box(Modifier.fillMaxSize().pageTransitionLayer(2)) {
+                    Box(Modifier.fillMaxSize().statusBarsPadding().pageTransitionLayer(2)) {
                         val calendarMonthKey by vm.calendarMonthKey.collectAsStateWithLifecycle()
                         val calendarFilterCategory by vm.calendarFilterCategory.collectAsStateWithLifecycle()
                         val calendarUi by vm.calendarUiState.collectAsStateWithLifecycle()
@@ -3291,7 +3291,7 @@ LaunchedEffect(showKeyboard) {
 
                 // ===== Page 3: 透視 =====
                 if (3 in visitedPages) {
-                    Box(Modifier.fillMaxSize().pageTransitionLayer(3)) {
+                    Box(Modifier.fillMaxSize().statusBarsPadding().pageTransitionLayer(3)) {
                         val pivotUi by vm.pivotUiState.collectAsStateWithLifecycle()
                         PivotContent(
                             pivotUi = pivotUi,
