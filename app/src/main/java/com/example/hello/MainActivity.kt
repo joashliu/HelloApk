@@ -5447,6 +5447,7 @@ fun LedgerContent(
                     modeHeightProgress.snapTo(if (filterMode) 1f else 0f)
                     headerExpandProgress.snapTo(1f)
                     if (!hasManuallyScrolledInFilter) filterCollapseOffsetPx = 0f
+                    quickInputCollapseOffset = 0f
                 }
             }
         }
