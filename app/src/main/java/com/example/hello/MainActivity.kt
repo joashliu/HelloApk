@@ -3377,7 +3377,7 @@ LaunchedEffect(showKeyboard) {
                                 androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
                                 androidx.compose.ui.graphics.Paint()
                             )
-                            withTransform({ translate(0f, -(rootHeightPx - size.height) + 20.dp.toPx()) // 對正原位，唔好反射咗去上便 }) {
+                            withTransform({ translate(0f, -(rootHeightPx - size.height) + 20.dp.toPx()) }) {
                                 drawLayer(navBlurLayer)
                             }
                             drawRect(
@@ -8973,6 +8973,13 @@ fun CalendarContent(
                             contentAlignment = Alignment.Center
                         ) {
                             val titleStepPx = with(density) { 74.dp.toPx() }
+                            val titleRoll = remember { Animatable(0f) }
+                            LaunchedEffect(currentMonthKey) {
+                                if (monthDirection != 0) {
+                                    titleRoll.snapTo(-monthDirection * titleStepPx)
+                                    titleRoll.animateTo(0f, tween(280, easing = FastOutSlowInEasing))
+                                }
+                            }
                             val titleShiftPx = if (monthSwipeWidthPx > 0f)
                                 monthSwipeOffsetPx / monthSwipeWidthPx * titleStepPx else 0f
                             for (delta in -1..1) {
@@ -8983,7 +8990,7 @@ fun CalendarContent(
                                     fontSize = 28.sp, lineHeight = 30.sp,
                                     fontWeight = FontWeight.Bold, color = TEXT_PRIMARY,
                                     modifier = Modifier.offset {
-                                        IntOffset((titleShiftPx + delta * titleStepPx).roundToInt(), 0)
+                                        IntOffset((titleShiftPx + titleRoll.value + delta * titleStepPx).roundToInt(), 0)
                                     }
                                 )
                             }
