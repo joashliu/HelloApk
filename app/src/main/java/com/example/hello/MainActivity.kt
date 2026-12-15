@@ -7867,8 +7867,8 @@ fun FilterDeckArea(
 }
 
 // 🟢 核心：全局統一嘅物理彈簧，保證高度、位置、大小、內部排版「完美同步」
-private val MASTER_SPRING_DP = spring<Dp>(dampingRatio = 0.9f, stiffness = 400f)
-private val MASTER_SPRING_FLOAT = spring<Float>(dampingRatio = 0.9f, stiffness = 400f)
+private val MASTER_SPRING_DP = spring<Dp>(dampingRatio = 0.85f, stiffness = 300f)
+private val MASTER_SPRING_FLOAT = spring<Float>(dampingRatio = 0.85f, stiffness = 300f)
 
 @Composable
 fun WeeklyExpenseChart(
