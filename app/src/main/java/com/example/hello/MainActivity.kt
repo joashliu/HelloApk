@@ -5922,7 +5922,7 @@ fun LedgerContent(
                     .clipToBounds()
                     .graphicsLayer {
                         val p = headerPProvider().coerceIn(0f, 1f)
-                        alpha = 0.35f + 0.65f * p
+                        alpha = 1f
                     }
                     .layout { measurable, constraints ->
                         val loose = constraints.copy(
