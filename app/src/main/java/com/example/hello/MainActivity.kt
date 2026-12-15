@@ -7907,7 +7907,7 @@ fun WeeklyExpenseChart(
             Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(12.dp))
-                .background(SURFACE_CARD)
+                .background(SURFACE_CARD.copy(alpha = 0.35f))
         ) {
             Column(
                 Modifier
@@ -12017,7 +12017,7 @@ fun QuickInputSection(
                         scaleY = 1f
                     }
                     .clip(RoundedCornerShape(12.dp))
-                    .background(SURFACE_CARD)
+                    .background(SURFACE_CARD.copy(alpha = 0.35f))
                     .nestedScroll(nestedScrollConnection)
             ) {
                 // 內容保持清晰；高度由 finalHeight 統一壓縮
