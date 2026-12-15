@@ -8879,6 +8879,9 @@ fun CalendarContent(
                             claimed = true
                             val w = monthSwipeWidthPx.coerceAtLeast(1f)
                             monthSwipeOffsetPx = totalDx.coerceIn(-w, w)
+                            // 滑過一半即刻更新上方數字／Chips，唔等落地
+                            if (monthSwipeOffsetPx < -w / 2f) safeUiState = latestNextUi
+                            else if (monthSwipeOffsetPx > w / 2f) safeUiState = latestPrevUi
                             change.consume()
                         } else if (kotlin.math.abs(totalDy) > touchSlop * 1.5f &&
                             kotlin.math.abs(totalDy) > kotlin.math.abs(totalDx) * 1.5f
