@@ -5371,6 +5371,7 @@ fun LedgerContent(
     val latestFilterDeckExpanded by rememberUpdatedState(isFilterDeckExpanded)
     val latestIsModeSwitching by rememberUpdatedState(isModeSwitching)
 
+    val flingScope = rememberCoroutineScope()
     val topScrollConnection = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -5415,6 +5416,21 @@ fun LedgerContent(
                     if (c < 0f) return Offset(0f, -c)
                 }
                 return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (latestFilterMode && kotlin.math.abs(available.y) > 800f) {
+                    val total = latestTotalFilterCollapsePx
+                    val target = if (available.y < 0f) total else 0f
+                    if (filterCollapseOffsetPx != target) {
+                        flingScope.launch {
+                            Animatable(filterCollapseOffsetPx).animateTo(
+                                target, spring(dampingRatio = 0.9f, stiffness = 500f)
+                            ) { filterCollapseOffsetPx = value }
+                        }
+                    }
+                }
+                return super.onPreFling(available)
             }
         }
     }
