@@ -6743,7 +6743,7 @@ fun LedgerContent(
                                 .align(Alignment.TopStart)
                                 .fillMaxWidth()
                                 .height(88.dp)
-                                .offset { val extra = (headerTopInRoot + headerHeightPx - listTopInRoot).coerceAtLeast(0f); IntOffset(0, (pushPx + extra).coerceAtLeast(extra).roundToInt()) }
+                                .offset { val extra = (headerTopInRoot + headerFullHeightPx * headerPProvider().coerceIn(0f, 1f) - listTopInRoot).coerceAtLeast(0f); IntOffset(0, (pushPx + extra).coerceAtLeast(extra).roundToInt()) }
                                 .clipToBounds()
                                 .drawBehind {
                                     // 模糊層用漸變遮罩淡出，底邊唔生硬，同下面清晰內容過渡
@@ -6753,7 +6753,7 @@ fun LedgerContent(
                                             androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
                                             androidx.compose.ui.graphics.Paint()
                                         )
-                                        withTransform({ val extra = (headerTopInRoot + headerHeightPx - listTopInRoot).coerceAtLeast(0f); translate(0f, -(pushPx + extra).coerceAtLeast(extra)) }) {
+                                        withTransform({ val extra = (headerTopInRoot + headerFullHeightPx * headerPProvider().coerceIn(0f, 1f) - listTopInRoot).coerceAtLeast(0f); translate(0f, -(pushPx + extra).coerceAtLeast(extra)) }) {
                                             drawLayer(listBlurLayer)
                                         }
                                         drawRect(
