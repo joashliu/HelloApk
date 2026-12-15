@@ -6540,6 +6540,7 @@ fun LedgerContent(
                     modeHeightProgressProvider = { modeHeightProgress.value },
                     modifier = Modifier.fillMaxWidth(),
                     quickInputCard = {
+                        Box(Modifier.clip(RoundedCornerShape(16.dp))) {
                         if (topNotes.isNotEmpty() || hiddenQuickNotes.isNotEmpty()) {
                             QuickInputSection(
                                 topNotes = topNotes,
@@ -6568,6 +6569,7 @@ fun LedgerContent(
                                 onUnhideNote = onUnhideNote,
                                 scrollToFirstTrigger = quickInputScrollToFirstTrigger
                             )
+                        }
                         }
                     },
                     filterDeckCard = {
