@@ -5779,7 +5779,7 @@ fun LedgerContent(
     var headerFullHeightPx by remember { mutableFloatStateOf(0f) }
     Box(Modifier.fillMaxSize().onGloballyPositioned { rootTopInRoot = it.positionInRoot().y }.drawBehind {
         // 狀態欄都要有模糊：頂部 48dp 畫列表內容模糊版
-        val bandH = 48.dp.toPx()
+        val bandH = 240.dp.toPx()
         statusBlurLayer.renderEffect = getCachedBlurEffect(40)
         with(drawContext.canvas) {
             saveLayer(
