@@ -3364,6 +3364,7 @@ LaunchedEffect(showKeyboard) {
         }
 
         // 導航欄上下漸變模糊帶：內容去到導航欄後面會矇，上下邊淡出唔生硬
+        val navBlurOffsetPx = with(LocalDensity.current) { 20.dp.toPx() }
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -3377,7 +3378,7 @@ LaunchedEffect(showKeyboard) {
                                 androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
                                 androidx.compose.ui.graphics.Paint()
                             )
-                            withTransform({ translate(0f, -(rootHeightPx - size.height)) }) {
+                            withTransform({ translate(0f, -(rootHeightPx - size.height) + navBlurOffsetPx) }) {
                                 drawLayer(navBlurLayer)
                             }
                             drawRect(
@@ -5770,7 +5771,40 @@ fun LedgerContent(
     }
 
     val listBlurLayer = rememberGraphicsLayer()
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().drawBehind {
+        // 狀態欄都要有模糊：頂部 48dp 畫列表內容模糊版
+        val bandH = 48.dp.toPx()
+        listBlurLayer.renderEffect = getCachedBlurEffect(28)
+        with(drawContext.canvas) {
+            saveLayer(
+                androidx.compose.ui.geometry.Rect(0f, 0f, size.width, bandH),
+                androidx.compose.ui.graphics.Paint()
+            )
+            drawLayer(listBlurLayer)
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to Color.Black,
+                    0.7f to Color.Black,
+                    1f to Color.Transparent,
+                    startY = 0f,
+                    endY = bandH
+                ),
+                size = androidx.compose.ui.geometry.Size(size.width, bandH),
+                blendMode = BlendMode.DstIn
+            )
+            restore()
+        }
+        // 溝白漸變：越上越白，唔好突然變白
+        drawRect(
+            brush = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = 0.55f),
+                1f to Color.White.copy(alpha = 0.25f),
+                startY = 0f,
+                endY = bandH
+            ),
+            size = androidx.compose.ui.geometry.Size(size.width, bandH)
+        )
+    }) {
         Column(Modifier.fillMaxSize()) {
             NotificationAccessGuide(context = LocalContext.current)
 
@@ -5812,30 +5846,42 @@ fun LedgerContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .drawBehind {
-                        // 統一模糊：同日期 Header／導航欄同一半徑、同一漸變遮罩
+                        // 只喺頂部區最底一截畫列表模糊（項目碌上嚟嗰截），
+                        // 唔好成版畫，唔會拎咗七日支出嚟蒙
+                        val bandH = 88.dp.toPx()
+                        val top = (size.height - bandH).coerceAtLeast(0f)
                         listBlurLayer.renderEffect = getCachedBlurEffect(28)
                         with(drawContext.canvas) {
                             saveLayer(
-                                androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
+                                androidx.compose.ui.geometry.Rect(0f, top, size.width, size.height),
                                 androidx.compose.ui.graphics.Paint()
                             )
+                            translate(0f, top)
                             drawLayer(listBlurLayer)
+                            translate(0f, -top)
                             drawRect(
                                 brush = Brush.verticalGradient(
-                                    0f to Color.Black,
-                                    0.82f to Color.Black,
-                                    1f to Color.Transparent
+                                    0f to Color.Transparent,
+                                    0.25f to Color.Black,
+                                    1f to Color.Black,
+                                    startY = top,
+                                    endY = size.height
                                 ),
+                                topLeft = androidx.compose.ui.geometry.Offset(0f, top),
+                                size = androidx.compose.ui.geometry.Size(size.width, size.height - top),
                                 blendMode = BlendMode.DstIn
                             )
                             restore()
                         }
                         drawRect(
                             brush = Brush.verticalGradient(
-                                0f to SURFACE_BG.copy(alpha = 0.35f),
-                                0.75f to SURFACE_BG.copy(alpha = 0.18f),
-                                1f to SURFACE_BG.copy(alpha = 0f)
-                            )
+                                0f to Color.White.copy(alpha = 0.25f),
+                                1f to Color.White.copy(alpha = 0f),
+                                startY = top,
+                                endY = size.height
+                            ),
+                            topLeft = androidx.compose.ui.geometry.Offset(0f, top),
+                            size = androidx.compose.ui.geometry.Size(size.width, size.height - top)
                         )
                     }
                     .clipToBounds()
@@ -6657,7 +6703,7 @@ fun LedgerContent(
                             val current = headerEntries.lastOrNull { it.value <= firstIdx } ?: return@derivedStateOf null
                             // 第一條 Header 未到頂就唔顯示 overlay
                             val currentVisible = visible.firstOrNull { it.index == current.value }
-                            if (currentVisible != null && currentVisible.offset > with(density) { 60.dp.toPx() }) return@derivedStateOf null // 提早出現模糊，成個 Header 都係模糊狀態
+                            if (currentVisible != null && currentVisible.offset > with(density) { 20.dp.toPx() }) return@derivedStateOf null // 提早出現模糊，成個 Header 都係模糊狀態
                             val next = headerEntries.firstOrNull { it.value > current.value }
                             val nextVisible = if (next != null) visible.firstOrNull { it.index == next.value } else null
                             val headerH = with(density) { 60.dp.toPx() }
@@ -6692,7 +6738,7 @@ fun LedgerContent(
                                         drawRect(
                                             brush = Brush.verticalGradient(
                                                 0f to Color.Black,
-                                                0.92f to Color.Black,
+                                                0.82f to Color.Black,
                                                 1f to Color.Transparent
                                             ),
                                             blendMode = BlendMode.DstIn
@@ -8854,6 +8900,9 @@ fun CalendarContent(
                             claimed = true
                             val w = monthSwipeWidthPx.coerceAtLeast(1f)
                             monthSwipeOffsetPx = totalDx.coerceIn(-w, w)
+                            // 滑過一半即刻更新上方數字／Chips，唔等落地
+                            if (monthSwipeOffsetPx < -w / 2f) safeUiState = latestNextUi
+                            else if (monthSwipeOffsetPx > w / 2f) safeUiState = latestPrevUi
                             change.consume()
                         } else if (kotlin.math.abs(totalDy) > touchSlop * 1.5f &&
                             kotlin.math.abs(totalDy) > kotlin.math.abs(totalDx) * 1.5f
@@ -8942,12 +8991,19 @@ fun CalendarContent(
                         // 月份標題跟住格仔滑動實時同步：上／今／下個月一齊移
                         Box(
                             Modifier
-                                .width(56.dp)
+                                .width(74.dp)
                                 .height(32.dp)
                                 .clipToBounds(),
                             contentAlignment = Alignment.Center
                         ) {
-                            val titleStepPx = with(density) { 56.dp.toPx() }
+                            val titleStepPx = with(density) { 74.dp.toPx() }
+                            val titleRoll = remember { Animatable(0f) }
+                            LaunchedEffect(currentMonthKey) {
+                                if (monthDirection != 0) {
+                                    titleRoll.snapTo(-monthDirection * titleStepPx)
+                                    titleRoll.animateTo(0f, tween(280, easing = FastOutSlowInEasing))
+                                }
+                            }
                             val titleShiftPx = if (monthSwipeWidthPx > 0f)
                                 monthSwipeOffsetPx / monthSwipeWidthPx * titleStepPx else 0f
                             for (delta in -1..1) {
@@ -8958,7 +9014,7 @@ fun CalendarContent(
                                     fontSize = 28.sp, lineHeight = 30.sp,
                                     fontWeight = FontWeight.Bold, color = TEXT_PRIMARY,
                                     modifier = Modifier.offset {
-                                        IntOffset((titleShiftPx + delta * titleStepPx).roundToInt(), 0)
+                                        IntOffset((titleShiftPx + titleRoll.value + delta * titleStepPx).roundToInt(), 0)
                                     }
                                 )
                             }
@@ -11424,9 +11480,9 @@ fun AnimatedCalendarCategoryChips(
                     // 已選取 Chip 全程最高層級，移動時唔會俾其他 Chip 遮住
                     .zIndex(if (filterCategory == cat) 10f else 1f)
                     .animateItem(
-                        fadeInSpec = tween(450, easing = DeckEaseInOut),
-                        fadeOutSpec = tween(300, easing = DeckEaseInOut),
-                        placementSpec = tween(450, easing = DeckEaseInOut)
+                        fadeInSpec = tween(120, easing = FastOutSlowInEasing),
+                        fadeOutSpec = tween(80, easing = FastOutSlowInEasing),
+                        placementSpec = tween(120, easing = FastOutSlowInEasing)
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -12274,10 +12330,11 @@ fun AnimatedInfoChip(
 ) {
     Surface(modifier = modifier, shape = RoundedCornerShape(12.dp), color = SURFACE_ELEVATED) {
         Column(
-            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Text(label, fontSize = 10.sp, color = Color.Black, fontWeight = FontWeight.Medium)
+            Text(label, fontSize = 10.sp, lineHeight = 12.sp, color = Color.Black, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(2.dp))
             Box(contentAlignment = Alignment.Center) {
                 AnimatedAmount(
