@@ -554,36 +554,37 @@ object CaptureOverlayController {
         fun dp(v: Int) = (v * density + 0.5f).toInt()
 
         val panelBg = GradientDrawable().apply {
-            setColor(0xF0FFFFFF.toInt())
-            cornerRadius = dp(16).toFloat()
+            setColor(0xF21C1C1E.toInt())
+            cornerRadius = dp(28).toFloat()
             setStroke(dp(1), 0x22000000)
         }
         val primaryBtnBg = GradientDrawable().apply {
-            setColor(0xFF2563EB.toInt())
-            cornerRadius = dp(10).toFloat()
+            setColor(0xFFB8912F.toInt())
+            cornerRadius = dp(999).toFloat()
         }
         val ignoreBtnBg = GradientDrawable().apply {
-            setColor(0xFFF1F5F9.toInt())
-            cornerRadius = dp(10).toFloat()
+            setColor(0x33FFFFFF.toInt())
+            cornerRadius = dp(999).toFloat()
         }
 
         val amountStr = NotificationCaptureBridge.formatAmountForLabel(captured.amount)
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setPadding(dp(20), dp(18), dp(20), dp(18))
             background = panelBg
             elevation = dp(8).toFloat()
         }
         val title = TextView(ctx).apply {
             text = "檢測到消費"
-            setTextColor(0xFF0F172A.toInt())
+            setTextColor(0xFF9A9AA0.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
         val body = TextView(ctx).apply {
-            text = "${captured.note} · HKD $amountStr"
-            setTextColor(0xFF334155.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            text = "${captured.note}  ·  HKD $amountStr"
+            setTextColor(0xFFFFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
             setPadding(0, dp(4), 0, dp(12))
         }
         val btnRow = LinearLayout(ctx).apply {
@@ -592,7 +593,7 @@ object CaptureOverlayController {
         val ignoreBtn = TextView(ctx).apply {
             text = "忽略"
             gravity = Gravity.CENTER
-            setTextColor(0xFF64748B.toInt())
+            setTextColor(0xFFD8D8DE.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             background = ignoreBtnBg
             setPadding(dp(12), dp(10), dp(12), dp(10))
