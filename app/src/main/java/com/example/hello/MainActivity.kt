@@ -2683,8 +2683,8 @@ LaunchedEffect(showKeyboard) {
         keyboardAnimProgress.animateTo(
             targetValue = 1f,
             animationSpec = spring(
-                dampingRatio = 0.86f,
-                stiffness = 620f,
+                dampingRatio = 0.9f,
+                stiffness = 380f,
                 visibilityThreshold = 0.001f
             )
         )
@@ -2692,8 +2692,8 @@ LaunchedEffect(showKeyboard) {
         keyboardAnimProgress.animateTo(
             targetValue = 0f,
             animationSpec = spring(
-                dampingRatio = 0.9f,
-                stiffness = 480f,
+                dampingRatio = 0.92f,
+                stiffness = 320f,
                 visibilityThreshold = 0.001f
             )
         )
