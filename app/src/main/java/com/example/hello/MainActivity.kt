@@ -5777,6 +5777,7 @@ fun LedgerContent(
     var headerTopInRoot by remember { mutableFloatStateOf(0f) }
     var rootTopInRoot by remember { mutableFloatStateOf(0f) }
     var headerHeightPx by remember { mutableFloatStateOf(0f) }
+    var headerFullHeightPx by remember { mutableFloatStateOf(0f) }
     Box(Modifier.fillMaxSize().onGloballyPositioned { rootTopInRoot = it.positionInRoot().y }.drawBehind {
         // 狀態欄都要有模糊：頂部 48dp 畫列表內容模糊版
         val bandH = 48.dp.toPx()
@@ -5852,6 +5853,7 @@ fun LedgerContent(
 
             Column(
                 modifier = Modifier
+                    .zIndex(1f)
                     .fillMaxWidth()
                     .onGloballyPositioned { headerTopInRoot = it.positionInRoot().y; headerHeightPx = it.size.height.toFloat() }
                     .drawBehind {
@@ -5905,6 +5907,7 @@ fun LedgerContent(
                         )
                         val placeable = measurable.measure(loose)
                         val fullH = placeable.height
+                        if (headerFullHeightPx != fullH.toFloat()) headerFullHeightPx = fullH.toFloat()
                         val animatedH = (fullH * headerPProvider().coerceIn(0f, 1f))
                             .roundToInt()
                             .coerceIn(0, fullH)
@@ -6653,6 +6656,7 @@ fun LedgerContent(
 
             Box(
                 Modifier.weight(1f).fillMaxWidth()
+                    .offset { IntOffset(0, -headerHeightPx.roundToInt()) }
                     .onGloballyPositioned { listTopInRoot = it.positionInRoot().y }
                     .nestedScroll(topScrollConnection)
                     .graphicsLayer {
@@ -6674,7 +6678,7 @@ fun LedgerContent(
                             statusBlurLayer.record { this@drawWithContent.drawContent() }
                             drawContent()
                         },
-                        contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 80.dp)
+                        contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = with(density) { headerFullHeightPx.toDp() }, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 80.dp)
                     ) {
                         // 固定保留 index 0 槽位（隱藏時用 1px 佔位），避免重插入時 LazyColumn 將視口推去 index 1
                         item(key = "weekly_chart", contentType = "weekly_chart") {
