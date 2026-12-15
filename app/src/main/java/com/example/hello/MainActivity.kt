@@ -5419,6 +5419,12 @@ fun LedgerContent(
                     val c = consumeFilterCollapse(-available.y)
                     if (c < 0f) return Offset(0f, -c)
                 }
+                if (!latestFilterMode && isManualDrag && available.y > 0f && quickInputCollapseOffset > 0f) {
+                    val next = (quickInputCollapseOffset - available.y).coerceAtLeast(0f)
+                    val used = quickInputCollapseOffset - next
+                    quickInputCollapseOffset = next
+                    return Offset(0f, used)
+                }
                 return Offset.Zero
             }
 
