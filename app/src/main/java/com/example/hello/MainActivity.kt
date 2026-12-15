@@ -5785,9 +5785,9 @@ fun LedgerContent(
                 androidx.compose.ui.geometry.Rect(0f, 0f, size.width, bandH),
                 androidx.compose.ui.graphics.Paint()
             )
-            translate(0f, listTopInRoot - rootTopInRoot)
+            translate(0f, listTopInRoot - rootTopInRoot + 48.dp.toPx())
             drawLayer(statusBlurLayer)
-            translate(0f, -(listTopInRoot - rootTopInRoot))
+            translate(0f, -(listTopInRoot - rootTopInRoot + 48.dp.toPx()))
             drawRect(
                 brush = Brush.verticalGradient(
                     0f to Color.Black,
@@ -5864,9 +5864,9 @@ fun LedgerContent(
                                 androidx.compose.ui.geometry.Rect(0f, top, size.width, size.height),
                                 androidx.compose.ui.graphics.Paint()
                             )
-                            translate(0f, listTopInRoot - headerTopInRoot)
+                            translate(0f, listTopInRoot - headerTopInRoot + 48.dp.toPx())
                             drawLayer(topBlurLayer)
-                            translate(0f, -(listTopInRoot - headerTopInRoot))
+                            translate(0f, -(listTopInRoot - headerTopInRoot + 48.dp.toPx()))
                             drawRect(
                                 brush = Brush.verticalGradient(
                                     0f to Color.Transparent,
