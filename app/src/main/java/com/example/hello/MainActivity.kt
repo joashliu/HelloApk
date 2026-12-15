@@ -5126,7 +5126,7 @@ fun LedgerContent(
     val density = LocalDensity.current
     // ★ 跟手：收起總距離 = 快速輸入區實際完整高度 + 兩處間距收窄量（8→3dp ×2），
     // 令高度減少量同手指滑動距離 1:1。未量度到之前用 120dp 兜底。
-    var quickInputFullHeightPx by remember { mutableFloatStateOf(with(density) { 120.dp.toPx() }) }
+    var quickInputFullHeightPx by remember { mutableFloatStateOf(with(density) { 72.dp.toPx() }) }
     val maxCollapsePx = remember(density, quickInputFullHeightPx) {
         quickInputFullHeightPx + with(density) { 10.dp.toPx() }
     }
@@ -6693,7 +6693,7 @@ fun LedgerContent(
             Box(
                 Modifier.weight(1f).fillMaxWidth()
                     .layout { measurable, constraints ->
-                        val extra = maxOf(headerFullHeightPx * headerPProvider().coerceIn(0f, 1f), 120.dp.toPx()).roundToInt()
+                        val extra = maxOf(headerFullHeightPx * headerPProvider().coerceIn(0f, 1f), 72.dp.toPx()).roundToInt()
                         val placeable = measurable.measure(constraints.copy(maxHeight = constraints.maxHeight + extra))
                         layout(placeable.width, constraints.maxHeight) { placeable.placeRelative(0, -extra) }
                     }
@@ -6778,7 +6778,7 @@ fun LedgerContent(
                                 .align(Alignment.TopStart)
                                 .fillMaxWidth()
                                 .height(88.dp)
-                                .offset { val extra = maxOf(headerTopInRoot + headerFullHeightPx * headerPProvider().coerceIn(0f, 1f) - listTopInRoot, 120.dp.toPx()).coerceAtLeast(0f); IntOffset(0, (pushPx + extra).coerceAtLeast(extra).roundToInt()) }
+                                .offset { val extra = maxOf(headerTopInRoot + headerFullHeightPx * headerPProvider().coerceIn(0f, 1f) - listTopInRoot, 72.dp.toPx()).coerceAtLeast(0f); IntOffset(0, (pushPx + extra).coerceAtLeast(extra).roundToInt()) }
                                 .clipToBounds()
                                 .drawBehind {
                                     // 模糊層用漸變遮罩淡出，底邊唔生硬，同下面清晰內容過渡
@@ -8563,7 +8563,7 @@ fun CalendarContent(
     val headerHeightPx = remember(density) { with(density) { headerHeightDp.toPx() } }
     val triangleHeightDp = 11.dp
     val handleBarHeightDp = 20.dp
-    val minDetailHeightPx = remember(density) { with(density) { 120.dp.toPx() } }
+    val minDetailHeightPx = remember(density) { with(density) { 72.dp.toPx() } }
     val fabTopPaddingPx = remember(density) {
         with(density) { (NAV_HEIGHT + NAV_BOTTOM_PADDING + 56.dp + 20.dp).toPx() }
     }
