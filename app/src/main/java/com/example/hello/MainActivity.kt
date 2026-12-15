@@ -5786,9 +5786,9 @@ fun LedgerContent(
                 androidx.compose.ui.geometry.Rect(0f, 0f, size.width, bandH),
                 androidx.compose.ui.graphics.Paint()
             )
-            translate(0f, listTopInRoot - rootTopInRoot + 48.dp.toPx())
+            translate(0f, listTopInRoot - rootTopInRoot)
             drawLayer(statusBlurLayer)
-            translate(0f, -(listTopInRoot - rootTopInRoot + 48.dp.toPx()))
+            translate(0f, -(listTopInRoot - rootTopInRoot))
             drawRect(
                 brush = Brush.verticalGradient(
                     0f to Color.Black,
@@ -5856,9 +5856,9 @@ fun LedgerContent(
                                 androidx.compose.ui.geometry.Rect(0f, top, size.width, size.height),
                                 androidx.compose.ui.graphics.Paint()
                             )
-                            translate(0f, listTopInRoot - headerTopInRoot + 48.dp.toPx())
+                            translate(0f, listTopInRoot - headerTopInRoot)
                             drawLayer(topBlurLayer)
-                            translate(0f, -(listTopInRoot - headerTopInRoot + 48.dp.toPx()))
+                            translate(0f, -(listTopInRoot - headerTopInRoot))
                             drawRect(
                                 brush = Brush.verticalGradient(
                                     0f to Color.Black,
@@ -6946,7 +6946,7 @@ fun TopStats(
                             if (p > 0.005f) {
                                 val r = CornerRadius(10.dp.toPx())
                                 drawRoundRect(
-                                    color = SURFACE_CARD.copy(alpha = p * 0.35f),
+                                    color = SURFACE_CARD.copy(alpha = p * 0.15f),
                                     cornerRadius = r
                                 )
                                 drawRoundRect(
@@ -7011,7 +7011,7 @@ fun TopStats(
                                 if (p > 0.005f) {
                                     val r = CornerRadius(10.dp.toPx())
                                     drawRoundRect(
-                                        color = SURFACE_CARD.copy(alpha = p * 0.35f),
+                                        color = SURFACE_CARD.copy(alpha = p * 0.15f),
                                         cornerRadius = r
                                     )
                                     drawRoundRect(
@@ -7896,7 +7896,7 @@ fun WeeklyExpenseChart(
             Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(12.dp))
-                .background(SURFACE_CARD.copy(alpha = 0.35f))
+                .background(SURFACE_CARD.copy(alpha = 0.15f))
         ) {
             Column(
                 Modifier
@@ -12006,7 +12006,7 @@ fun QuickInputSection(
                         scaleY = 1f
                     }
                     .clip(RoundedCornerShape(12.dp))
-                    .background(SURFACE_CARD.copy(alpha = 0.35f))
+                    .background(SURFACE_CARD.copy(alpha = 0.15f))
                     .nestedScroll(nestedScrollConnection)
             ) {
                 // 內容保持清晰；高度由 finalHeight 統一壓縮
