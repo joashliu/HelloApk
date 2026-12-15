@@ -8711,7 +8711,7 @@ fun CalendarContent(
             try {
                 Animatable(start).animateTo(
                     target.coerceIn(0f, 1f),
-                    spring(dampingRatio = 0.9f, stiffness = 380f)
+                    spring(dampingRatio = 0.9f, stiffness = 900f)
                 ) { collapseP = value }
             } finally {
                 isSettling = false
