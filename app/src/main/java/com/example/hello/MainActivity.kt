@@ -5802,17 +5802,6 @@ fun LedgerContent(
             )
             restore()
         }
-        // 溝白漸變：越上越白，唔好突然變白
-        drawRect(
-            brush = Brush.verticalGradient(
-                0f to SURFACE_BG.copy(alpha = 0.82f),
-                0.75f to SURFACE_BG.copy(alpha = 0.55f),
-                1f to SURFACE_BG.copy(alpha = 0f),
-                startY = 0f,
-                endY = bandH
-            ),
-            size = androidx.compose.ui.geometry.Size(size.width, bandH)
-        )
     }) {
         Column(Modifier.fillMaxSize()) {
             NotificationAccessGuide(context = LocalContext.current)
