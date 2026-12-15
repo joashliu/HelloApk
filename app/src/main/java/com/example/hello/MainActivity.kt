@@ -5793,6 +5793,16 @@ fun LedgerContent(
             )
             restore()
         }
+        // 溝白漸變：越上越白，唔好突然變白
+        drawRect(
+            brush = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = 0.55f),
+                1f to Color.White.copy(alpha = 0.25f),
+                startY = 0f,
+                endY = bandH
+            ),
+            size = androidx.compose.ui.geometry.Size(size.width, bandH)
+        )
     }) {
         Column(Modifier.fillMaxSize()) {
             NotificationAccessGuide(context = LocalContext.current)
@@ -5862,6 +5872,16 @@ fun LedgerContent(
                             )
                             restore()
                         }
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = 0.25f),
+                                1f to Color.White.copy(alpha = 0f),
+                                startY = top,
+                                endY = size.height
+                            ),
+                            topLeft = androidx.compose.ui.geometry.Offset(0f, top),
+                            size = androidx.compose.ui.geometry.Size(size.width, size.height - top)
+                        )
                     }
                     .clipToBounds()
                     .graphicsLayer {
