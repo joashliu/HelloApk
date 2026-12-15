@@ -2683,8 +2683,8 @@ LaunchedEffect(showKeyboard) {
         keyboardAnimProgress.animateTo(
             targetValue = 1f,
             animationSpec = spring(
-                dampingRatio = 0.86f,
-                stiffness = 620f,
+                dampingRatio = 0.9f,
+                stiffness = 380f,
                 visibilityThreshold = 0.001f
             )
         )
@@ -2692,8 +2692,8 @@ LaunchedEffect(showKeyboard) {
         keyboardAnimProgress.animateTo(
             targetValue = 0f,
             animationSpec = spring(
-                dampingRatio = 0.9f,
-                stiffness = 480f,
+                dampingRatio = 0.92f,
+                stiffness = 320f,
                 visibilityThreshold = 0.001f
             )
         )
@@ -5158,7 +5158,7 @@ fun LedgerContent(
     // ★ 效能：headerP 改 provider，layout/draw 階段先讀
     val headerEnterState = rememberUpdatedState(headerEnterFromHidden && !headerHiddenArmed)
     val headerPProvider = remember {
-        { if (headerEnterState.value) 0.18f else headerExpandProgress.value.coerceAtLeast(0.18f) }
+        { if (headerEnterState.value) 0.45f else headerExpandProgress.value.coerceAtLeast(0.45f) }
     }
     var quickInputCollapseOffset by remember { mutableFloatStateOf(0f) }
     var isAutoAnimating by remember { mutableStateOf(false) }
@@ -5468,7 +5468,7 @@ fun LedgerContent(
         if (!isListScrolling && !isAutoAnimating && !isModeSwitching && quickInputCollapseOffset > 0f && quickInputCollapseOffset < maxCollapsePx) {
             try {
                 isAutoAnimating = true
-                val target = if (quickInputCollapseOffset > maxCollapsePx * 0.5f) maxCollapsePx else 0f
+                val target = if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) 0f else if (quickInputCollapseOffset > maxCollapsePx * 0.5f) maxCollapsePx else 0f
                 val a = Animatable(quickInputCollapseOffset)
                 a.animateTo(target, spring(dampingRatio = 0.85f, stiffness = 400f)) {
                     quickInputCollapseOffset = this.value
@@ -5891,8 +5891,9 @@ fun LedgerContent(
                     .drawBehind {
                         // 只喺頂部區最底一截畫列表模糊（項目碌上嚟嗰截），
                         // 唔好成版畫，唔會拎咗七日支出嚟蒙
+                        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) return@drawBehind
                         val top = -200.dp.toPx()
-                        topBlurLayer.renderEffect = getCachedBlurEffect(20)
+                        topBlurLayer.renderEffect = getCachedBlurEffect(40)
                         with(drawContext.canvas) {
                             saveLayer(
                                 androidx.compose.ui.geometry.Rect(0f, top, size.width, size.height),
@@ -5917,9 +5918,9 @@ fun LedgerContent(
                         }
                         drawRect(
                             brush = Brush.verticalGradient(
-                                0f to SURFACE_BG.copy(alpha = 0.82f),
-                                0.75f to SURFACE_BG.copy(alpha = 0.55f),
-                                1f to SURFACE_BG.copy(alpha = 0.55f),
+                                0f to SURFACE_BG.copy(alpha = 0.95f),
+                                0.75f to SURFACE_BG.copy(alpha = 0.85f),
+                                1f to SURFACE_BG.copy(alpha = 0.82f),
                                 startY = top,
                                 endY = size.height
                             ),
@@ -5927,7 +5928,6 @@ fun LedgerContent(
                             size = androidx.compose.ui.geometry.Size(size.width, size.height - top)
                         )
                     }
-                    .clipToBounds()
                     .graphicsLayer {
                         val p = headerPProvider().coerceIn(0f, 1f)
                         alpha = 1f
@@ -6541,6 +6541,7 @@ fun LedgerContent(
                     modeHeightProgressProvider = { modeHeightProgress.value },
                     modifier = Modifier.fillMaxWidth(),
                     quickInputCard = {
+                        Box(Modifier.clip(RoundedCornerShape(16.dp))) {
                         if (topNotes.isNotEmpty() || hiddenQuickNotes.isNotEmpty()) {
                             QuickInputSection(
                                 topNotes = topNotes,
@@ -6569,6 +6570,7 @@ fun LedgerContent(
                                 onUnhideNote = onUnhideNote,
                                 scrollToFirstTrigger = quickInputScrollToFirstTrigger
                             )
+                        }
                         }
                     },
                     filterDeckCard = {
@@ -6790,7 +6792,7 @@ fun LedgerContent(
                                         drawRect(
                                             brush = Brush.verticalGradient(
                                                 0f to Color.Black,
-                                                0.85f to Color.Black,
+                                                0.92f to Color.Black,
                                                 1f to Color.Transparent
                                             ),
                                             blendMode = BlendMode.DstIn
@@ -6801,7 +6803,7 @@ fun LedgerContent(
                                     drawRect(
                                         brush = Brush.verticalGradient(
                                             0f to SURFACE_BG.copy(alpha = 0.82f),
-                                            0.75f to SURFACE_BG.copy(alpha = 0.55f),
+                                            0.75f to SURFACE_BG.copy(alpha = 0.85f),
                                             1f to SURFACE_BG.copy(alpha = 0f)
                                         )
                                     )
@@ -9385,7 +9387,7 @@ fun CalendarContent(
                     // 切月時格仔行數變（5/6 行），高度用動畫過渡，詳情嗰截跟住動態收縮/展開
                     val animatedVisibleGridH by animateFloatAsState(
                         targetValue = visibleGridH,
-                        animationSpec = if (detailDragActive) snap() else tween(durationMillis = 120, easing = FastOutSlowInEasing), // 同格仔行高動畫同速同步，唔好容器同格仔唔同歩閃位
+                        animationSpec = if (detailDragActive) snap() else tween(durationMillis = 60, easing = FastOutSlowInEasing), // 同格仔行高動畫同速同步，唔好容器同格仔唔同歩閃位
                         label = "monthGridH"
                     )
 
