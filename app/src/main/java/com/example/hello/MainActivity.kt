@@ -5158,7 +5158,7 @@ fun LedgerContent(
     // ★ 效能：headerP 改 provider，layout/draw 階段先讀
     val headerEnterState = rememberUpdatedState(headerEnterFromHidden && !headerHiddenArmed)
     val headerPProvider = remember {
-        { if (headerEnterState.value) 0.18f else headerExpandProgress.value.coerceAtLeast(0.18f) }
+        { if (headerEnterState.value) 0.45f else headerExpandProgress.value.coerceAtLeast(0.45f) }
     }
     var quickInputCollapseOffset by remember { mutableFloatStateOf(0f) }
     var isAutoAnimating by remember { mutableStateOf(false) }
