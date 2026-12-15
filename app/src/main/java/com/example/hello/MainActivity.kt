@@ -6565,7 +6565,7 @@ fun LedgerContent(
                         }
                     },
                     filterDeckCard = {
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 0.dp)) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 0.dp).background(SURFACE_BG.copy(alpha = 0.88f), RoundedCornerShape(16.dp))) {
                             FilterDeckArea(
                                 categories = listOf(null) + visibleCategories,
                                 selectedCategory = filterCategory,
