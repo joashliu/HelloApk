@@ -5468,7 +5468,7 @@ fun LedgerContent(
         if (!isListScrolling && !isAutoAnimating && !isModeSwitching && quickInputCollapseOffset > 0f && quickInputCollapseOffset < maxCollapsePx) {
             try {
                 isAutoAnimating = true
-                val target = if (quickInputCollapseOffset > maxCollapsePx * 0.5f) maxCollapsePx else 0f
+                val target = if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) 0f else if (quickInputCollapseOffset > maxCollapsePx * 0.5f) maxCollapsePx else 0f
                 val a = Animatable(quickInputCollapseOffset)
                 a.animateTo(target, spring(dampingRatio = 0.85f, stiffness = 400f)) {
                     quickInputCollapseOffset = this.value
