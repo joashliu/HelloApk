@@ -6656,7 +6656,11 @@ fun LedgerContent(
 
             Box(
                 Modifier.weight(1f).fillMaxWidth()
-                    .offset { IntOffset(0, -headerHeightPx.roundToInt()) }
+                    .layout { measurable, constraints ->
+                        val extra = headerHeightPx.roundToInt()
+                        val placeable = measurable.measure(constraints.copy(maxHeight = constraints.maxHeight + extra))
+                        layout(placeable.width, constraints.maxHeight) { placeable.placeRelative(0, -extra) }
+                    }
                     .onGloballyPositioned { listTopInRoot = it.positionInRoot().y }
                     .nestedScroll(topScrollConnection)
                     .graphicsLayer {
