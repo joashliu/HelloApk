@@ -5397,6 +5397,8 @@ fun LedgerContent(
 
                 if (latestFilterMode || !latestHasTopNotes || latestIsAutoAnimating) return Offset.Zero
                 val delta = available.y
+                // 快速輸入同7日支出一樣：碌到最頂先展開，中途向下拉唔即時顯示
+                if (delta > 0f && !(listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0)) return Offset.Zero
                 val next = (quickInputCollapseOffset - delta).coerceIn(0f, latestMaxCollapsePx)
                 val consumed = quickInputCollapseOffset - next
                 quickInputCollapseOffset = next
