@@ -3228,7 +3228,7 @@ LaunchedEffect(showKeyboard) {
 
                 // ===== Page 1: 比較 =====
                 if (1 in visitedPages) {
-                    Box(Modifier.fillMaxSize().pageTransitionLayer(1)) {
+                    Box(Modifier.fillMaxSize().statusBarsPadding().pageTransitionLayer(1)) {
                         val compareMonthA by vm.compareMonthA.collectAsStateWithLifecycle()
                         val compareMonthB by vm.compareMonthB.collectAsStateWithLifecycle()
                         val compareUi by vm.compareUiState.collectAsStateWithLifecycle()
@@ -3256,7 +3256,7 @@ LaunchedEffect(showKeyboard) {
                 // ===== Page 2: 月曆 =====
                 if (2 in visitedPages) {
                     val active = currentPage == 2
-                    Box(Modifier.fillMaxSize().pageTransitionLayer(2)) {
+                    Box(Modifier.fillMaxSize().statusBarsPadding().pageTransitionLayer(2)) {
                         val calendarMonthKey by vm.calendarMonthKey.collectAsStateWithLifecycle()
                         val calendarFilterCategory by vm.calendarFilterCategory.collectAsStateWithLifecycle()
                         val calendarUi by vm.calendarUiState.collectAsStateWithLifecycle()
@@ -3291,7 +3291,7 @@ LaunchedEffect(showKeyboard) {
 
                 // ===== Page 3: 透視 =====
                 if (3 in visitedPages) {
-                    Box(Modifier.fillMaxSize().pageTransitionLayer(3)) {
+                    Box(Modifier.fillMaxSize().statusBarsPadding().pageTransitionLayer(3)) {
                         val pivotUi by vm.pivotUiState.collectAsStateWithLifecycle()
                         PivotContent(
                             pivotUi = pivotUi,
@@ -5157,7 +5157,7 @@ fun LedgerContent(
     // ★ 效能：headerP 改 provider，layout/draw 階段先讀
     val headerEnterState = rememberUpdatedState(headerEnterFromHidden && !headerHiddenArmed)
     val headerPProvider = remember {
-        { if (headerEnterState.value) 0f else headerExpandProgress.value }
+        { if (headerEnterState.value) 0.18f else headerExpandProgress.value.coerceAtLeast(0.18f) }
     }
     var quickInputCollapseOffset by remember { mutableFloatStateOf(0f) }
     var isAutoAnimating by remember { mutableStateOf(false) }
@@ -6658,7 +6658,7 @@ fun LedgerContent(
             Box(
                 Modifier.weight(1f).fillMaxWidth()
                     .layout { measurable, constraints ->
-                        val extra = headerHeightPx.roundToInt()
+                        val extra = (headerFullHeightPx * headerPProvider().coerceIn(0f, 1f)).roundToInt()
                         val placeable = measurable.measure(constraints.copy(maxHeight = constraints.maxHeight + extra))
                         layout(placeable.width, constraints.maxHeight) { placeable.placeRelative(0, -extra) }
                     }
@@ -7907,7 +7907,7 @@ fun WeeklyExpenseChart(
             Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(12.dp))
-                .background(SURFACE_CARD)
+                .background(SURFACE_CARD.copy(alpha = 0.35f))
         ) {
             Column(
                 Modifier
@@ -12017,7 +12017,7 @@ fun QuickInputSection(
                         scaleY = 1f
                     }
                     .clip(RoundedCornerShape(12.dp))
-                    .background(SURFACE_CARD)
+                    .background(SURFACE_CARD.copy(alpha = 0.35f))
                     .nestedScroll(nestedScrollConnection)
             ) {
                 // 內容保持清晰；高度由 finalHeight 統一壓縮
