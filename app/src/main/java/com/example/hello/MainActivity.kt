@@ -5215,6 +5215,7 @@ fun LedgerContent(
             } else {
                 isFilterDeckExpanded = true
                 filterCollapseOffsetPx = 0f
+                headerExpandProgress.snapTo(1f)
             }
             // 先將視口鎖實喺 index 0（1px 佔位），確保動畫第 1 幀已經睇到 7 日支出區展開
             listState.scrollToItem(0, 0)
