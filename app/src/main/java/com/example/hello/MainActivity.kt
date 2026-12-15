@@ -3386,7 +3386,7 @@ LaunchedEffect(showKeyboard) {
                                     0f to Color.Transparent,
                                     0.35f to Color.Black,
                                     0.85f to Color.Black,
-                                    1f to Color.Transparent
+                                    1f to Color.Black
                                 ),
                                 blendMode = BlendMode.DstIn
                             )
@@ -3397,7 +3397,7 @@ LaunchedEffect(showKeyboard) {
                                 0f to SURFACE_BG.copy(alpha = 0f),
                                 0.35f to SURFACE_BG.copy(alpha = 0.55f),
                                 0.85f to SURFACE_BG.copy(alpha = 0.82f),
-                                1f to SURFACE_BG.copy(alpha = 0f)
+                                1f to SURFACE_BG.copy(alpha = 0.82f)
                             )
                         )
                     }
@@ -5447,6 +5447,7 @@ fun LedgerContent(
                     modeHeightProgress.snapTo(if (filterMode) 1f else 0f)
                     headerExpandProgress.snapTo(1f)
                     if (!hasManuallyScrolledInFilter) filterCollapseOffsetPx = 0f
+                    quickInputCollapseOffset = 0f
                 }
             }
         }
@@ -5884,8 +5885,8 @@ fun LedgerContent(
                     .drawBehind {
                         // 只喺頂部區最底一截畫列表模糊（項目碌上嚟嗰截），
                         // 唔好成版畫，唔會拎咗七日支出嚟蒙
-                        val top = -64.dp.toPx()
-                        topBlurLayer.renderEffect = getCachedBlurEffect(24)
+                        val top = -120.dp.toPx()
+                        topBlurLayer.renderEffect = getCachedBlurEffect(40)
                         with(drawContext.canvas) {
                             saveLayer(
                                 androidx.compose.ui.geometry.Rect(0f, top, size.width, size.height),
@@ -5910,8 +5911,8 @@ fun LedgerContent(
                         }
                         drawRect(
                             brush = Brush.verticalGradient(
-                                0f to SURFACE_BG.copy(alpha = 0.35f),
-                                0.75f to SURFACE_BG.copy(alpha = 0.2f),
+                                0f to SURFACE_BG.copy(alpha = 0.82f),
+                                0.75f to SURFACE_BG.copy(alpha = 0.55f),
                                 1f to SURFACE_BG.copy(alpha = 0f),
                                 startY = top,
                                 endY = size.height
@@ -6565,7 +6566,7 @@ fun LedgerContent(
                         }
                     },
                     filterDeckCard = {
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 0.dp).background(SURFACE_BG.copy(alpha = 0.88f), RoundedCornerShape(16.dp))) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 0.dp).background(SURFACE_BG.copy(alpha = 0.55f), RoundedCornerShape(16.dp))) {
                             FilterDeckArea(
                                 categories = listOf(null) + visibleCategories,
                                 selectedCategory = filterCategory,
@@ -6682,7 +6683,7 @@ fun LedgerContent(
             Box(
                 Modifier.weight(1f).fillMaxWidth()
                     .layout { measurable, constraints ->
-                        val extra = maxOf(headerFullHeightPx * headerPProvider().coerceIn(0f, 1f), 96.dp.toPx()).roundToInt()
+                        val extra = maxOf(headerFullHeightPx * headerPProvider().coerceIn(0f, 1f), 120.dp.toPx()).roundToInt()
                         val placeable = measurable.measure(constraints.copy(maxHeight = constraints.maxHeight + extra))
                         layout(placeable.width, constraints.maxHeight) { placeable.placeRelative(0, -extra) }
                     }
@@ -6767,7 +6768,7 @@ fun LedgerContent(
                                 .align(Alignment.TopStart)
                                 .fillMaxWidth()
                                 .height(88.dp)
-                                .offset { val extra = (headerTopInRoot + headerFullHeightPx * headerPProvider().coerceIn(0f, 1f) - listTopInRoot).coerceAtLeast(0f); IntOffset(0, (pushPx + extra).coerceAtLeast(extra).roundToInt()) }
+                                .offset { val extra = maxOf(headerTopInRoot + headerFullHeightPx * headerPProvider().coerceIn(0f, 1f) - listTopInRoot, 120.dp.toPx()).coerceAtLeast(0f); IntOffset(0, (pushPx + extra).coerceAtLeast(extra).roundToInt()) }
                                 .clipToBounds()
                                 .drawBehind {
                                     // 模糊層用漸變遮罩淡出，底邊唔生硬，同下面清晰內容過渡
