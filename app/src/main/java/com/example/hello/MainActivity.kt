@@ -8967,12 +8967,12 @@ fun CalendarContent(
                         // 月份標題跟住格仔滑動實時同步：上／今／下個月一齊移
                         Box(
                             Modifier
-                                .width(66.dp)
+                                .width(74.dp)
                                 .height(32.dp)
                                 .clipToBounds(),
                             contentAlignment = Alignment.Center
                         ) {
-                            val titleStepPx = with(density) { 66.dp.toPx() }
+                            val titleStepPx = with(density) { 74.dp.toPx() }
                             val titleShiftPx = if (monthSwipeWidthPx > 0f)
                                 monthSwipeOffsetPx / monthSwipeWidthPx * titleStepPx else 0f
                             for (delta in -1..1) {
