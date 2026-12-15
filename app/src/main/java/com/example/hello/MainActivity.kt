@@ -8163,7 +8163,7 @@ fun AnimatedRecordItem(
     }
 
     val density = LocalDensity.current
-    val maxHeightPx = remember(density) { with(density) { 72.dp.toPx() } }
+    val maxHeightPx = remember(density) { with(density) { 96.dp.toPx() } }
     val heightAnim = remember { Animatable(if (animateOnMount) 0f else maxHeightPx) }
     val scaleAnim = remember { Animatable(if (animateOnMount) 0.85f else 1f) }
     val alphaAnim = remember { Animatable(if (animateOnMount) 0f else 1f) }
@@ -8227,7 +8227,7 @@ fun AnimatedRecordItem(
                 val prog = particleProgress.value
                 if (prog <= 0f) return@Canvas
                 val w = size.width
-                val h = 72.dp.toPx()
+                val h = 96.dp.toPx()
                 particles.forEachIndexed { idx, (rx, ry, angle) ->
                     val startX = rx * w
                     val startY = ry * h
