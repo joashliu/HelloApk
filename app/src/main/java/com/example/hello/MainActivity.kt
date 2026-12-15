@@ -11456,9 +11456,9 @@ fun AnimatedCalendarCategoryChips(
                     // 已選取 Chip 全程最高層級，移動時唔會俾其他 Chip 遮住
                     .zIndex(if (filterCategory == cat) 10f else 1f)
                     .animateItem(
-                        fadeInSpec = tween(450, easing = DeckEaseInOut),
-                        fadeOutSpec = tween(300, easing = DeckEaseInOut),
-                        placementSpec = tween(450, easing = DeckEaseInOut)
+                        fadeInSpec = tween(120, easing = FastOutSlowInEasing),
+                        fadeOutSpec = tween(80, easing = FastOutSlowInEasing),
+                        placementSpec = tween(120, easing = FastOutSlowInEasing)
                     ),
                 contentAlignment = Alignment.Center
             ) {
