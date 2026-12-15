@@ -5897,8 +5897,8 @@ fun LedgerContent(
                             drawRect(
                                 brush = Brush.verticalGradient(
                                     0f to Color.Black,
-                                    0.82f to Color.Black,
-                                    1f to Color.Transparent,
+                                    0.98f to Color.Black,
+                                    1f to Color.Black,
                                     startY = top,
                                     endY = size.height
                                 ),
