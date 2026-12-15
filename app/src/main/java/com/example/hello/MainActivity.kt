@@ -5891,8 +5891,8 @@ fun LedgerContent(
                     .drawBehind {
                         // 只喺頂部區最底一截畫列表模糊（項目碌上嚟嗰截），
                         // 唔好成版畫，唔會拎咗七日支出嚟蒙
-                        val top = -120.dp.toPx()
-                        topBlurLayer.renderEffect = getCachedBlurEffect(40)
+                        val top = -200.dp.toPx()
+                        topBlurLayer.renderEffect = getCachedBlurEffect(20)
                         with(drawContext.canvas) {
                             saveLayer(
                                 androidx.compose.ui.geometry.Rect(0f, top, size.width, size.height),
