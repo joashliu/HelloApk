@@ -6957,7 +6957,7 @@ fun TopStats(
                             if (p > 0.005f) {
                                 val r = CornerRadius(10.dp.toPx())
                                 drawRoundRect(
-                                    color = SURFACE_CARD.copy(alpha = p),
+                                    color = SURFACE_CARD.copy(alpha = p * 0.35f),
                                     cornerRadius = r
                                 )
                                 drawRoundRect(
