@@ -3363,7 +3363,7 @@ LaunchedEffect(showKeyboard) {
         }
 
         // 導航欄上下漸變模糊帶：內容去到導航欄後面會矇，上下邊淡出唔生硬
-        val navBlurOffsetPx = with(LocalDensity.current) { 48.dp.toPx() }
+        val navBlurOffsetPx = with(LocalDensity.current) { 8.dp.toPx() }
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
