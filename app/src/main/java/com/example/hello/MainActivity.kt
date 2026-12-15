@@ -5885,7 +5885,7 @@ fun LedgerContent(
                         // 只喺頂部區最底一截畫列表模糊（項目碌上嚟嗰截），
                         // 唔好成版畫，唔會拎咗七日支出嚟蒙
                         val top = -64.dp.toPx()
-                        topBlurLayer.renderEffect = getCachedBlurEffect(24)
+                        topBlurLayer.renderEffect = getCachedBlurEffect(40)
                         with(drawContext.canvas) {
                             saveLayer(
                                 androidx.compose.ui.geometry.Rect(0f, top, size.width, size.height),
@@ -5910,8 +5910,8 @@ fun LedgerContent(
                         }
                         drawRect(
                             brush = Brush.verticalGradient(
-                                0f to SURFACE_BG.copy(alpha = 0.35f),
-                                0.75f to SURFACE_BG.copy(alpha = 0.2f),
+                                0f to SURFACE_BG.copy(alpha = 0.82f),
+                                0.75f to SURFACE_BG.copy(alpha = 0.55f),
                                 1f to SURFACE_BG.copy(alpha = 0f),
                                 startY = top,
                                 endY = size.height
