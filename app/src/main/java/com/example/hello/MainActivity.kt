@@ -5878,7 +5878,7 @@ fun LedgerContent(
             }
 
             val topBarBgColor by animateColorAsState(
-                targetValue = Color.Transparent, // TopStats 唔再有實色底，內容穿過去統一模糊
+                targetValue = Color.White.copy(alpha = 0.82f), // TopStats 唔再有實色底，內容穿過去統一模糊
                 animationSpec = tween(350, easing = FastOutSlowInEasing)
             )
 
@@ -7938,7 +7938,7 @@ fun WeeklyExpenseChart(
             Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(12.dp))
-                .background(SURFACE_CARD.copy(alpha = 0.15f))
+                .background(SURFACE_CARD.copy(alpha = 0.82f))
         ) {
             Column(
                 Modifier
@@ -12048,7 +12048,7 @@ fun QuickInputSection(
                         scaleY = 1f
                     }
                     .clip(RoundedCornerShape(12.dp))
-                    .background(SURFACE_CARD.copy(alpha = 0.15f))
+                    .background(SURFACE_CARD.copy(alpha = 0.82f))
                     .nestedScroll(nestedScrollConnection)
             ) {
                 // 內容保持清晰；高度由 finalHeight 統一壓縮
