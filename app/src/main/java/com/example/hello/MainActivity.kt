@@ -3386,7 +3386,7 @@ LaunchedEffect(showKeyboard) {
                                     0f to Color.Transparent,
                                     0.35f to Color.Black,
                                     0.85f to Color.Black,
-                                    1f to Color.Transparent
+                                    1f to Color.Black
                                 ),
                                 blendMode = BlendMode.DstIn
                             )
@@ -3397,7 +3397,7 @@ LaunchedEffect(showKeyboard) {
                                 0f to SURFACE_BG.copy(alpha = 0f),
                                 0.35f to SURFACE_BG.copy(alpha = 0.55f),
                                 0.85f to SURFACE_BG.copy(alpha = 0.82f),
-                                1f to SURFACE_BG.copy(alpha = 0f)
+                                1f to SURFACE_BG.copy(alpha = 0.82f)
                             )
                         )
                     }
