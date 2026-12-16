@@ -6818,6 +6818,9 @@ fun LedgerContent(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
+                    // z-order 高過頂部 Column（zIndex 1）：置頂 Header 唔准俾頂部模糊白罩/
+                    // 篩選圖表蓋住；帶頂喺 pin 位 clip 住，推走時唔會升過 pin 位遮 TopStats
+                    .zIndex(2f)
                     .fillMaxWidth()
                     .height(88.dp)
                     .offset { IntOffset(0, (pinRootY - rootTopInRoot).roundToInt()) }
