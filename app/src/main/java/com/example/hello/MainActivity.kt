@@ -5419,7 +5419,9 @@ fun LedgerContent(
                     val c = consumeFilterCollapse(-available.y)
                     if (c < 0f) return Offset(0f, -c)
                 }
-                if (!latestFilterMode && isManualDrag && available.y > 0f && quickInputCollapseOffset > 0f) {
+                // 快速下滑（fling）列表到頂後嘅餘量都要食：之前只食手拖，
+                // fling 餘量被丟棄，列表停喺七日支出、快速輸入唔展開，要第二下
+                if (!latestFilterMode && available.y > 0f && quickInputCollapseOffset > 0f) {
                     val next = (quickInputCollapseOffset - available.y).coerceAtLeast(0f)
                     val used = quickInputCollapseOffset - next
                     quickInputCollapseOffset = next
@@ -5468,10 +5470,15 @@ fun LedgerContent(
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(isListScrolling) {
-        if (!isListScrolling && !isAutoAnimating && !isModeSwitching && quickInputCollapseOffset > 0f && quickInputCollapseOffset < maxCollapsePx) {
+        // 列表已到頂（七日支出顯示緊）但快速輸入仲完全收起嗰陣都要展開：
+        // 之前條件要求 offset < max，完全收起正正被排除，停喺七日支出要第二下
+        val atListTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        if (!isListScrolling && !isAutoAnimating && !isModeSwitching && quickInputCollapseOffset > 0f &&
+            (quickInputCollapseOffset < maxCollapsePx || atListTop)
+        ) {
             try {
                 isAutoAnimating = true
-                val target = if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) 0f else if (quickInputCollapseOffset > maxCollapsePx * 0.5f) maxCollapsePx else 0f
+                val target = if (atListTop) 0f else if (quickInputCollapseOffset > maxCollapsePx * 0.5f) maxCollapsePx else 0f
                 val a = Animatable(quickInputCollapseOffset)
                 a.animateTo(target, spring(dampingRatio = 0.85f, stiffness = 400f)) {
                     quickInputCollapseOffset = this.value
