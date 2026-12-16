@@ -5782,23 +5782,27 @@ fun LedgerContent(
             // current = 最後一個頂部已到/過 pin 線嘅 Header（唔喺可見範圍兼 index
             // 細過 firstIdx 即已碌過視口頂，必然過咗 pin 線）
             val visibleByIndex = visible.associateBy { it.index }
+            // visibleItemsInfo.offset 唔計 contentPadding（相對內容區起點），
+            // 唔加返 beforeContentPadding 會計少成段頂部 padding（約100dp），
+            // 置頂提早切換、真 Header 仲喺 pin 線下面約100dp，變兩個重複（71.6真機）
+            val itemRootY = { offset: Int ->
+                listViewportTopInRoot + info.beforeContentPadding + offset
+            }
             val current = headerEntries.lastOrNull { entry ->
                 val v = visibleByIndex[entry.value]
-                if (v != null) listViewportTopInRoot + v.offset <= pinRootY + 1f
+                if (v != null) itemRootY(v.offset) <= pinRootY + 1f
                 else entry.value < firstIdx
             } ?: return@derivedStateOf null
             val next = headerEntries.firstOrNull { it.value > current.value }
             val nextVisible = if (next != null) visible.firstOrNull { it.index == next.value } else null
             val headerH = with(density) { 60.dp.toPx() }
             val push = if (nextVisible != null) {
-                val nextRootY = listViewportTopInRoot + nextVisible.offset
+                val nextRootY = itemRootY(nextVisible.offset)
                 (nextRootY - (pinRootY + headerH)).coerceIn(-headerH, 0f)
             } else 0f
             Triple(current.key, push, pinRootY)
         }
     }
-    val pinnedKeyOnly by remember { derivedStateOf { pinnedState?.first } }
-
     val listContent: LazyListScope.() -> Unit = {
         var prevVisibleYear: Int? = null
         displayGroups.forEachIndexed { index, (dateKey, dayRecords) ->
@@ -5835,7 +5839,8 @@ fun LedgerContent(
                     // 置頂緊嗰日嘅真 Header 隱藏：唔准清晰重影透出 overlay／模糊副本，永遠得一個
                     Box(
                         modifier = Modifier.fillMaxWidth().height(60.dp)
-                            .graphicsLayer { alpha = if (dateKey == pinnedKeyOnly) 0f else 1f }
+                            // 直接讀 pinnedState（draw phase），唔經多一層 derived，避免隱藏慢一拍重影
+                            .graphicsLayer { alpha = if (dateKey == pinnedState?.first) 0f else 1f }
                             .background(SURFACE_BG)
                     ) {
                         DayHeader(dateKey = dateKey, income = stat.income, expense = stat.expense, listState = listState, onClick = { dateJumpInitialKey = dateKey })
