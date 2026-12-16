@@ -5830,6 +5830,8 @@ fun LedgerContent(
     var headerHeightPx by remember { mutableFloatStateOf(0f) }
     var headerFullHeightPx by remember { mutableFloatStateOf(0f) }
     Box(Modifier.fillMaxSize().onGloballyPositioned { rootTopInRoot = it.positionInRoot().y }.drawBehind {
+        // 列表喺最頂嗰陣唔畫模糊：冇項目穿過上方，畫咗會將快速輸入/波子嘅模糊副本透出嚟
+        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) return@drawBehind
         // 狀態欄都要有模糊：頂部 48dp 畫列表內容模糊版
         val bandH = 240.dp.toPx()
         statusBlurLayer.renderEffect = getCachedBlurEffect(40)
@@ -5900,13 +5902,17 @@ fun LedgerContent(
                     .fillMaxWidth()
                     .onGloballyPositioned { headerTopInRoot = it.positionInRoot().y; headerHeightPx = it.size.height.toFloat() }
                     .drawBehind {
+                        // 列表喺最頂嗰陣唔畫模糊同白罩：上方內容本身要清晰，唔可以透出模糊副本
+                        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) return@drawBehind
                         // 只喺頂部區最底一截畫列表模糊（項目碌上嚟嗰截），
                         // 唔好成版畫，唔會拎咗七日支出嚟蒙
                         val top = -200.dp.toPx()
+                        // 模糊伸延到日期 Header 頂，唔留冇模糊嘅罅
+                        val bottom = size.height + 140.dp.toPx()
                         topBlurLayer.renderEffect = getCachedBlurEffect(40)
                         with(drawContext.canvas) {
                             saveLayer(
-                                androidx.compose.ui.geometry.Rect(0f, top, size.width, size.height),
+                                androidx.compose.ui.geometry.Rect(0f, top, size.width, bottom),
                                 androidx.compose.ui.graphics.Paint()
                             )
                             translate(0f, listTopInRoot - headerTopInRoot)
@@ -5918,10 +5924,10 @@ fun LedgerContent(
                                     0.98f to Color.Black,
                                     1f to Color.Black,
                                     startY = top,
-                                    endY = size.height
+                                    endY = bottom
                                 ),
                                 topLeft = androidx.compose.ui.geometry.Offset(0f, top),
-                                size = androidx.compose.ui.geometry.Size(size.width, size.height - top),
+                                size = androidx.compose.ui.geometry.Size(size.width, bottom - top),
                                 blendMode = BlendMode.DstIn
                             )
                             restore()
@@ -5933,10 +5939,10 @@ fun LedgerContent(
                                 // 底邊唔好加濃：之前 0.82 將罅位模糊洗成實白，睇唔到模糊
                                 1f to SURFACE_BG.copy(alpha = 0.35f),
                                 startY = top,
-                                endY = size.height
+                                endY = bottom
                             ),
                             topLeft = androidx.compose.ui.geometry.Offset(0f, top),
-                            size = androidx.compose.ui.geometry.Size(size.width, size.height - top)
+                            size = androidx.compose.ui.geometry.Size(size.width, bottom - top)
                         )
                     }
                     .graphicsLayer {
@@ -6787,7 +6793,7 @@ fun LedgerContent(
                                 .align(Alignment.TopStart)
                                 .fillMaxWidth()
                                 .height(88.dp)
-                                .offset { val extra = maxOf(headerTopInRoot + headerFullHeightPx * headerPProvider().coerceIn(0f, 1f) - listTopInRoot, 72.dp.toPx()).coerceAtLeast(0f); IntOffset(0, (pushPx + extra).coerceAtLeast(extra).roundToInt()) }
+                                .offset { val extra = (headerTopInRoot + headerFullHeightPx * headerPProvider().coerceIn(0f, 1f) - listTopInRoot).coerceAtLeast(0f); IntOffset(0, (pushPx + extra).roundToInt()) }
                                 .clipToBounds()
                                 .drawBehind {
                                     // 模糊層用漸變遮罩淡出，底邊唔生硬，同下面清晰內容過渡
@@ -6797,7 +6803,7 @@ fun LedgerContent(
                                             androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
                                             androidx.compose.ui.graphics.Paint()
                                         )
-                                        withTransform({ val extra = (headerTopInRoot + headerFullHeightPx * headerPProvider().coerceIn(0f, 1f) - listTopInRoot).coerceAtLeast(0f); translate(0f, -(pushPx + extra).coerceAtLeast(extra)) }) {
+                                        withTransform({ val extra = (headerTopInRoot + headerFullHeightPx * headerPProvider().coerceIn(0f, 1f) - listTopInRoot).coerceAtLeast(0f); translate(0f, -(pushPx + extra)) }) {
                                             drawLayer(listBlurLayer)
                                         }
                                         drawRect(
