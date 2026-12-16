@@ -5776,12 +5776,17 @@ fun LedgerContent(
                 topStatsBottomInRoot + with(density) { 3.dp.toPx() }
             }
             val firstIdx = visible.first().index
-            val current = headerEntries.lastOrNull { it.value <= firstIdx } ?: return@derivedStateOf null
-            val currentVisible = visible.firstOrNull { it.index == current.value }
-            // 真 Header 未到 pin 位就唔顯示 overlay（碌到最頂、快速輸入顯示緊都唔重影）
-            if (currentVisible != null &&
-                listViewportTopInRoot + currentVisible.offset > pinRootY + 1f
-            ) return@derivedStateOf null
+            // 置頂判斷用 pin 線，唔用 firstVisibleItemIndex：視口伸到畫面最頂，
+            // firstIdx 要等 Header 碌過狀態欄先變，期間舊 Header 已俾推走、
+            // 模糊帶仲蓋住下一日真 Header，令佢淡到消失（71.5 真機）。
+            // current = 最後一個頂部已到/過 pin 線嘅 Header（唔喺可見範圍兼 index
+            // 細過 firstIdx 即已碌過視口頂，必然過咗 pin 線）
+            val visibleByIndex = visible.associateBy { it.index }
+            val current = headerEntries.lastOrNull { entry ->
+                val v = visibleByIndex[entry.value]
+                if (v != null) listViewportTopInRoot + v.offset <= pinRootY + 1f
+                else entry.value < firstIdx
+            } ?: return@derivedStateOf null
             val next = headerEntries.firstOrNull { it.value > current.value }
             val nextVisible = if (next != null) visible.firstOrNull { it.index == next.value } else null
             val headerH = with(density) { 60.dp.toPx() }
@@ -6818,9 +6823,9 @@ fun LedgerContent(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    // z-order 高過頂部 Column（zIndex 1）：置頂 Header 唔准俾頂部模糊白罩/
-                    // 篩選圖表蓋住；帶頂喺 pin 位 clip 住，推走時唔會升過 pin 位遮 TopStats
-                    .zIndex(2f)
+                    // z 最高（記賬頁內）：50 高過頂部 Column(1)/頁面層(1)/底部提示(20)，
+                    // 只低過全屏彈窗(100/200)；帶頂喺 pin 位 clip 住，唔升過 pin 位遮 TopStats
+                    .zIndex(50f)
                     .fillMaxWidth()
                     .height(88.dp)
                     .offset { IntOffset(0, (pinRootY - rootTopInRoot).roundToInt()) }
@@ -6838,10 +6843,12 @@ fun LedgerContent(
                             }) {
                                 drawLayer(listBlurLayer)
                             }
+                            // 模糊全濃只到 Header 底（60/88），淡出喺 Header 下面先開始，
+                            // 唔准淡入 Header 本身令佢變模糊
                             drawRect(
                                 brush = Brush.verticalGradient(
                                     0f to Color.Black,
-                                    0.92f to Color.Black,
+                                    0.68f to Color.Black,
                                     1f to Color.Transparent
                                 ),
                                 blendMode = BlendMode.DstIn
@@ -6851,7 +6858,7 @@ fun LedgerContent(
                         drawRect(
                             brush = Brush.verticalGradient(
                                 0f to SURFACE_BG.copy(alpha = 0.35f),
-                                0.75f to SURFACE_BG.copy(alpha = 0.35f),
+                                0.68f to SURFACE_BG.copy(alpha = 0.35f),
                                 1f to SURFACE_BG.copy(alpha = 0f)
                             )
                         )
