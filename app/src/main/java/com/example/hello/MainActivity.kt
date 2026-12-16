@@ -4742,6 +4742,14 @@ fun FloatingNavBar(
     val latestSize by rememberUpdatedState(items.size)
     var bubbleOffset by remember { mutableFloatStateOf(selectedIndex * tabWidthPx) }
     var isDragging by remember { mutableStateOf(false) }
+    // ★ 導航欄果凍變形：拖膠囊方向同距離驅動，-1（左）..1（右），封頂細量
+    var dragStartOffset by remember { mutableFloatStateOf(selectedIndex * tabWidthPx) }
+    var stretchTarget by remember { mutableFloatStateOf(0f) }
+    val barStretch by animateFloatAsState(
+        targetValue = stretchTarget,
+        animationSpec = if (isDragging) snap() else spring(dampingRatio = 0.55f, stiffness = 380f),
+        label = "navBarStretch"
+    )
 
     LaunchedEffect(selectedIndex) { if (!isDragging) bubbleOffset = selectedIndex * tabWidthPx }
     val animatedOffset by animateFloatAsState(
@@ -4757,6 +4765,14 @@ fun FloatingNavBar(
         modifier = modifier
             .width(tabWidthDp * items.size)
             .height(NAV_HEIGHT)
+            .graphicsLayer {
+                // 拉邊邊就向邊邊伸：原點移去相反邊，scaleX 少少拉肥、scaleY 少少壓扁、成條少少移位
+                val a = abs(barStretch)
+                scaleX = 1f + 0.025f * a
+                scaleY = 1f - 0.012f * a
+                translationX = barStretch * 6.dp.toPx()
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f - 0.5f * barStretch, 0.5f)
+            }
             // 玻璃膠囊（同月曆右上 Toggle 一樣）：半透明漸變 + 高光邊框，唔 clip 藥丸
             .background(
                 Brush.verticalGradient(
@@ -4786,12 +4802,16 @@ fun FloatingNavBar(
                                 bubbleOffset = i * tabWidthPx
                                 if (i != latestSel) latestOnChange(i)
                             }
+                            stretchTarget = 0f
                             isDragging = false; break
                         }
                         val d = c.positionChange().x; dx += d
-                        if (!dragged && abs(dx) > vc.touchSlop) { dragged = true; isDragging = true }
+                        if (!dragged && abs(dx) > vc.touchSlop) {
+                            dragged = true; isDragging = true; dragStartOffset = bubbleOffset
+                        }
                         if (dragged) {
                             bubbleOffset = (bubbleOffset + d).coerceIn(0f, maxOffset)
+                            stretchTarget = ((bubbleOffset - dragStartOffset) / (tabWidthPx * 1.5f)).coerceIn(-1f, 1f)
                             c.consume()
                             val i = (bubbleOffset / tabWidthPx).roundToInt().coerceIn(0, latestSize - 1)
                             if (i != latestSel) latestOnChange(i)
