@@ -5126,7 +5126,7 @@ fun LedgerContent(
     val density = LocalDensity.current
     // ★ 跟手：收起總距離 = 快速輸入區實際完整高度 + 兩處間距收窄量（8→3dp ×2），
     // 令高度減少量同手指滑動距離 1:1。未量度到之前用 120dp 兜底。
-    var quickInputFullHeightPx by remember { mutableFloatStateOf(with(density) { 120.dp.toPx() }) }
+    var quickInputFullHeightPx by remember { mutableFloatStateOf(with(density) { 72.dp.toPx() }) }
     val maxCollapsePx = remember(density, quickInputFullHeightPx) {
         quickInputFullHeightPx + with(density) { 10.dp.toPx() }
     }
@@ -5419,7 +5419,9 @@ fun LedgerContent(
                     val c = consumeFilterCollapse(-available.y)
                     if (c < 0f) return Offset(0f, -c)
                 }
-                if (!latestFilterMode && isManualDrag && available.y > 0f && quickInputCollapseOffset > 0f) {
+                // 快速下滑（fling）列表到頂後嘅餘量都要食：之前只食手拖，
+                // fling 餘量被丟棄，列表停喺七日支出、快速輸入唔展開，要第二下
+                if (!latestFilterMode && available.y > 0f && quickInputCollapseOffset > 0f) {
                     val next = (quickInputCollapseOffset - available.y).coerceAtLeast(0f)
                     val used = quickInputCollapseOffset - next
                     quickInputCollapseOffset = next
@@ -5429,6 +5431,9 @@ fun LedgerContent(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
+                if (!latestFilterMode && available.y > 800f && quickInputCollapseOffset > 0f) {
+                    flingScope.launch { Animatable(quickInputCollapseOffset).animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 500f)) { quickInputCollapseOffset = value } }
+                }
                 if (latestFilterMode && kotlin.math.abs(available.y) > 800f) {
                     val total = latestTotalFilterCollapsePx
                     val target = if (available.y < 0f) total else 0f
@@ -5465,10 +5470,15 @@ fun LedgerContent(
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(isListScrolling) {
-        if (!isListScrolling && !isAutoAnimating && !isModeSwitching && quickInputCollapseOffset > 0f && quickInputCollapseOffset < maxCollapsePx) {
+        // 列表已到頂（七日支出顯示緊）但快速輸入仲完全收起嗰陣都要展開：
+        // 之前條件要求 offset < max，完全收起正正被排除，停喺七日支出要第二下
+        val atListTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        if (!isListScrolling && !isAutoAnimating && !isModeSwitching && quickInputCollapseOffset > 0f &&
+            (quickInputCollapseOffset < maxCollapsePx || atListTop)
+        ) {
             try {
                 isAutoAnimating = true
-                val target = if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) 0f else if (quickInputCollapseOffset > maxCollapsePx * 0.5f) maxCollapsePx else 0f
+                val target = if (atListTop) 0f else if (quickInputCollapseOffset > maxCollapsePx * 0.5f) maxCollapsePx else 0f
                 val a = Animatable(quickInputCollapseOffset)
                 a.animateTo(target, spring(dampingRatio = 0.85f, stiffness = 400f)) {
                     quickInputCollapseOffset = this.value
@@ -5878,7 +5888,8 @@ fun LedgerContent(
             }
 
             val topBarBgColor by animateColorAsState(
-                targetValue = Color.White.copy(alpha = 0.82f), // TopStats 唔再有實色底，內容穿過去統一模糊
+                // 縮細時大卡片透明，淨係留 chips 自己白色底；展開先有大卡片白底
+                targetValue = Color.White.copy(alpha = if (effectiveCompact) 0f else 0.82f),
                 animationSpec = tween(350, easing = FastOutSlowInEasing)
             )
 
@@ -5891,7 +5902,6 @@ fun LedgerContent(
                     .drawBehind {
                         // 只喺頂部區最底一截畫列表模糊（項目碌上嚟嗰截），
                         // 唔好成版畫，唔會拎咗七日支出嚟蒙
-                        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) return@drawBehind
                         val top = -200.dp.toPx()
                         topBlurLayer.renderEffect = getCachedBlurEffect(40)
                         with(drawContext.canvas) {
@@ -5918,9 +5928,10 @@ fun LedgerContent(
                         }
                         drawRect(
                             brush = Brush.verticalGradient(
-                                0f to SURFACE_BG.copy(alpha = 0.95f),
-                                0.75f to SURFACE_BG.copy(alpha = 0.85f),
-                                1f to SURFACE_BG.copy(alpha = 0.82f),
+                                0f to SURFACE_BG.copy(alpha = 0.35f),
+                                0.75f to SURFACE_BG.copy(alpha = 0.35f),
+                                // 底邊唔好加濃：之前 0.82 將罅位模糊洗成實白，睇唔到模糊
+                                1f to SURFACE_BG.copy(alpha = 0.35f),
                                 startY = top,
                                 endY = size.height
                             ),
@@ -6691,7 +6702,7 @@ fun LedgerContent(
             Box(
                 Modifier.weight(1f).fillMaxWidth()
                     .layout { measurable, constraints ->
-                        val extra = maxOf(headerFullHeightPx * headerPProvider().coerceIn(0f, 1f), 120.dp.toPx()).roundToInt()
+                        val extra = maxOf(headerFullHeightPx * headerPProvider().coerceIn(0f, 1f), 72.dp.toPx()).roundToInt()
                         val placeable = measurable.measure(constraints.copy(maxHeight = constraints.maxHeight + extra))
                         layout(placeable.width, constraints.maxHeight) { placeable.placeRelative(0, -extra) }
                     }
@@ -6776,7 +6787,7 @@ fun LedgerContent(
                                 .align(Alignment.TopStart)
                                 .fillMaxWidth()
                                 .height(88.dp)
-                                .offset { val extra = maxOf(headerTopInRoot + headerFullHeightPx * headerPProvider().coerceIn(0f, 1f) - listTopInRoot, 120.dp.toPx()).coerceAtLeast(0f); IntOffset(0, (pushPx + extra).coerceAtLeast(extra).roundToInt()) }
+                                .offset { val extra = maxOf(headerTopInRoot + headerFullHeightPx * headerPProvider().coerceIn(0f, 1f) - listTopInRoot, 72.dp.toPx()).coerceAtLeast(0f); IntOffset(0, (pushPx + extra).coerceAtLeast(extra).roundToInt()) }
                                 .clipToBounds()
                                 .drawBehind {
                                     // 模糊層用漸變遮罩淡出，底邊唔生硬，同下面清晰內容過渡
@@ -6802,8 +6813,9 @@ fun LedgerContent(
                                     // 漸變罩：上實下透，跟模糊一齊淡出
                                     drawRect(
                                         brush = Brush.verticalGradient(
-                                            0f to SURFACE_BG.copy(alpha = 0.82f),
-                                            0.75f to SURFACE_BG.copy(alpha = 0.85f),
+                                            // 同上方統一 0.35：之前 0.82/0.85 將日期 Header 同罅位模糊洗成實白
+                                            0f to SURFACE_BG.copy(alpha = 0.35f),
+                                            0.75f to SURFACE_BG.copy(alpha = 0.35f),
                                             1f to SURFACE_BG.copy(alpha = 0f)
                                         )
                                     )
@@ -8561,7 +8573,7 @@ fun CalendarContent(
     val headerHeightPx = remember(density) { with(density) { headerHeightDp.toPx() } }
     val triangleHeightDp = 11.dp
     val handleBarHeightDp = 20.dp
-    val minDetailHeightPx = remember(density) { with(density) { 120.dp.toPx() } }
+    val minDetailHeightPx = remember(density) { with(density) { 72.dp.toPx() } }
     val fabTopPaddingPx = remember(density) {
         with(density) { (NAV_HEIGHT + NAV_BOTTOM_PADDING + 56.dp + 20.dp).toPx() }
     }
@@ -13276,8 +13288,13 @@ fun CompareContent(
                 )
                 Box(
                     Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(SURFACE_ELEVATED)
+                        // 玻璃膠囊（同導航欄／月曆 Toggle 一樣）：半透明漸變 + 高光邊框
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.White.copy(alpha = 0.62f), Color.White.copy(alpha = 0.38f))
+                            ), RoundedCornerShape(50)
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(50))
                         .padding(4.dp)
                 ) {
                     Box(
@@ -13285,8 +13302,14 @@ fun CompareContent(
                             .offset(x = indicatorOffset)
                             .width(indicatorWidth)
                             .height(segHeight)
+                            .shadow(6.dp, RoundedCornerShape(50), clip = false)
                             .clip(RoundedCornerShape(50))
-                            .background(BRAND_PRIMARY)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.White.copy(alpha = 0.98f), Color.White.copy(alpha = 0.82f))
+                                )
+                            )
+                            .border(1.dp, Color.White.copy(alpha = 0.95f), RoundedCornerShape(50))
                     )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(segGap),
@@ -13295,7 +13318,7 @@ fun CompareContent(
                         listOf(false to "近兩月", true to "全年").forEach { (allMonths, segLabel) ->
                             val segSelected = showAllMonths == allMonths
                             val segFg by animateColorAsState(
-                                targetValue = if (segSelected) Color(0xFFFDFDFD) else TEXT_SECONDARY,
+                                targetValue = if (segSelected) BRAND_PRIMARY_DARK else TEXT_SECONDARY,
                                 animationSpec = tween(220, easing = FastOutSlowInEasing),
                                 label = "segFg"
                             )
