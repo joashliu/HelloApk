@@ -5830,6 +5830,8 @@ fun LedgerContent(
     var headerHeightPx by remember { mutableFloatStateOf(0f) }
     var headerFullHeightPx by remember { mutableFloatStateOf(0f) }
     Box(Modifier.fillMaxSize().onGloballyPositioned { rootTopInRoot = it.positionInRoot().y }.drawBehind {
+        // 列表喺最頂嗰陣唔畫模糊：冇項目穿過上方，畫咗會將快速輸入/波子嘅模糊副本透出嚟
+        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) return@drawBehind
         // 狀態欄都要有模糊：頂部 48dp 畫列表內容模糊版
         val bandH = 240.dp.toPx()
         statusBlurLayer.renderEffect = getCachedBlurEffect(40)
@@ -5900,6 +5902,8 @@ fun LedgerContent(
                     .fillMaxWidth()
                     .onGloballyPositioned { headerTopInRoot = it.positionInRoot().y; headerHeightPx = it.size.height.toFloat() }
                     .drawBehind {
+                        // 列表喺最頂嗰陣唔畫模糊同白罩：上方內容本身要清晰，唔可以透出模糊副本
+                        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) return@drawBehind
                         // 只喺頂部區最底一截畫列表模糊（項目碌上嚟嗰截），
                         // 唔好成版畫，唔會拎咗七日支出嚟蒙
                         val top = -200.dp.toPx()
