@@ -5906,7 +5906,7 @@ fun LedgerContent(
                         if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) return@drawBehind
                         // 只喺頂部區最底一截畫列表模糊（項目碌上嚟嗰截），
                         // 唔好成版畫，唔會拎咗七日支出嚟蒙
-                        val top = -200.dp.toPx()
+                        val top = 0f
                         // 模糊伸延到日期 Header 頂，唔留冇模糊嘅罅
                         val bottom = size.height + 140.dp.toPx()
                         topBlurLayer.renderEffect = getCachedBlurEffect(40)
@@ -6774,7 +6774,9 @@ fun LedgerContent(
                             val current = headerEntries.lastOrNull { it.value <= firstIdx } ?: return@derivedStateOf null
                             // 第一條 Header 未到頂就唔顯示 overlay
                             val currentVisible = visible.firstOrNull { it.index == current.value }
-                            if (currentVisible != null && currentVisible.offset > with(density) { 20.dp.toPx() }) return@derivedStateOf null // 提早出現模糊，成個 Header 都係模糊狀態
+                            // 日期 Header 一去到 TopStats 底邊就停低顯示置頂版，唔好等佢穿入 TopStats 遮住先閃返出嚟
+                            val pinTopPx = (headerTopInRoot + headerFullHeightPx * headerPProvider().coerceIn(0f, 1f) - listTopInRoot).coerceAtLeast(0f)
+                            if (currentVisible != null && currentVisible.offset > pinTopPx) return@derivedStateOf null
                             val next = headerEntries.firstOrNull { it.value > current.value }
                             val nextVisible = if (next != null) visible.firstOrNull { it.index == next.value } else null
                             val headerH = with(density) { 60.dp.toPx() }
@@ -6784,7 +6786,10 @@ fun LedgerContent(
                             current.key to push
                         }
                     }
-                    val pinned = pinnedState
+                    // 日期 Header 永遠存在：一旦置頂就唔消失，碌返上去都保留最後一個
+                    var latchedPinned by remember { mutableStateOf<Pair<String, Float>?>(null) }
+                    SideEffect { if (pinnedState != null) latchedPinned = pinnedState }
+                    val pinned = pinnedState ?: latchedPinned
                     if (pinned != null) {
                         val (pinnedKey, pushPx) = pinned
                         val pinnedStat = dayStats[pinnedKey] ?: DayStat(0.0, 0.0, false)
@@ -8731,7 +8736,7 @@ fun CalendarContent(
             try {
                 Animatable(start).animateTo(
                     target.coerceIn(0f, 1f),
-                    spring(dampingRatio = 0.9f, stiffness = 900f)
+                    spring(dampingRatio = 1f, stiffness = 2000f)
                 ) { collapseP = value }
             } finally {
                 isSettling = false
@@ -8748,7 +8753,7 @@ fun CalendarContent(
             try {
                 Animatable(start).animateTo(
                     end,
-                    spring(dampingRatio = 0.9f, stiffness = 380f)
+                    spring(dampingRatio = 1f, stiffness = 1200f)
                 ) { chromeOffsetPx = value }
             } finally {
                 isSettling = false
@@ -9405,7 +9410,7 @@ fun CalendarContent(
                     // 切月時格仔行數變（5/6 行），高度用動畫過渡，詳情嗰截跟住動態收縮/展開
                     val animatedVisibleGridH by animateFloatAsState(
                         targetValue = visibleGridH,
-                        animationSpec = if (detailDragActive) snap() else tween(durationMillis = 60, easing = FastOutSlowInEasing), // 同格仔行高動畫同速同步，唔好容器同格仔唔同歩閃位
+                        animationSpec = snap(), // 當日詳情即時展開/收縮，冇delay
                         label = "monthGridH"
                     )
 
@@ -13333,7 +13338,11 @@ fun CompareContent(
                                     .width(segWidth)
                                     .height(segHeight)
                                     .clip(RoundedCornerShape(50))
-                                    .clickable { showAllMonths = allMonths },
+                                    // 玻璃 Toggle 唔要水波紋變色，淨係保留玻璃效果
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) { showAllMonths = allMonths },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
