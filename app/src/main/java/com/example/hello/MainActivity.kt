@@ -13288,8 +13288,13 @@ fun CompareContent(
                 )
                 Box(
                     Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(SURFACE_ELEVATED)
+                        // 玻璃膠囊（同導航欄／月曆 Toggle 一樣）：半透明漸變 + 高光邊框
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.White.copy(alpha = 0.62f), Color.White.copy(alpha = 0.38f))
+                            ), RoundedCornerShape(50)
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(50))
                         .padding(4.dp)
                 ) {
                     Box(
@@ -13297,8 +13302,14 @@ fun CompareContent(
                             .offset(x = indicatorOffset)
                             .width(indicatorWidth)
                             .height(segHeight)
+                            .shadow(6.dp, RoundedCornerShape(50), clip = false)
                             .clip(RoundedCornerShape(50))
-                            .background(BRAND_PRIMARY)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.White.copy(alpha = 0.98f), Color.White.copy(alpha = 0.82f))
+                                )
+                            )
+                            .border(1.dp, Color.White.copy(alpha = 0.95f), RoundedCornerShape(50))
                     )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(segGap),
@@ -13307,7 +13318,7 @@ fun CompareContent(
                         listOf(false to "近兩月", true to "全年").forEach { (allMonths, segLabel) ->
                             val segSelected = showAllMonths == allMonths
                             val segFg by animateColorAsState(
-                                targetValue = if (segSelected) Color(0xFFFDFDFD) else TEXT_SECONDARY,
+                                targetValue = if (segSelected) BRAND_PRIMARY_DARK else TEXT_SECONDARY,
                                 animationSpec = tween(220, easing = FastOutSlowInEasing),
                                 label = "segFg"
                             )
