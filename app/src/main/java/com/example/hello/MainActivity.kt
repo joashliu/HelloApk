@@ -13338,7 +13338,11 @@ fun CompareContent(
                                     .width(segWidth)
                                     .height(segHeight)
                                     .clip(RoundedCornerShape(50))
-                                    .clickable { showAllMonths = allMonths },
+                                    // 玻璃 Toggle 唔要水波紋變色，淨係保留玻璃效果
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) { showAllMonths = allMonths },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
