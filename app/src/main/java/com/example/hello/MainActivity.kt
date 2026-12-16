@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.activity.SystemBarStyle
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.activity.enableEdgeToEdge
@@ -5825,38 +5826,14 @@ fun LedgerContent(
     val topBlurLayer = rememberGraphicsLayer()
     val statusBlurLayer = rememberGraphicsLayer()
     var listTopInRoot by remember { mutableFloatStateOf(0f) }
+    // LazyColumn 真正視口頂（列表 Box 向上移咗 extra，Box 頂唔等於視口頂；
+    // 之前三處模糊都用 Box 頂對位，副本成段向下移，清晰項目透出＋白蒙遮下面）
+    var listViewportTopInRoot by remember { mutableFloatStateOf(0f) }
     var headerTopInRoot by remember { mutableFloatStateOf(0f) }
     var rootTopInRoot by remember { mutableFloatStateOf(0f) }
     var headerHeightPx by remember { mutableFloatStateOf(0f) }
     var headerFullHeightPx by remember { mutableFloatStateOf(0f) }
-    Box(Modifier.fillMaxSize().onGloballyPositioned { rootTopInRoot = it.positionInRoot().y }.drawBehind {
-        // 列表喺最頂嗰陣唔畫模糊：冇項目穿過上方，畫咗會將快速輸入/波子嘅模糊副本透出嚟
-        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) return@drawBehind
-        // 狀態欄都要有模糊：頂部 48dp 畫列表內容模糊版
-        val bandH = 240.dp.toPx()
-        statusBlurLayer.renderEffect = getCachedBlurEffect(40)
-        with(drawContext.canvas) {
-            saveLayer(
-                androidx.compose.ui.geometry.Rect(0f, 0f, size.width, bandH),
-                androidx.compose.ui.graphics.Paint()
-            )
-            translate(0f, listTopInRoot - rootTopInRoot)
-            drawLayer(statusBlurLayer)
-            translate(0f, -(listTopInRoot - rootTopInRoot))
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to Color.Black,
-                    0.7f to Color.Black,
-                    1f to Color.Transparent,
-                    startY = 0f,
-                    endY = bandH
-                ),
-                size = androidx.compose.ui.geometry.Size(size.width, bandH),
-                blendMode = BlendMode.DstIn
-            )
-            restore()
-        }
-    }) {
+    Box(Modifier.fillMaxSize().onGloballyPositioned { rootTopInRoot = it.positionInRoot().y }) {
         Column(Modifier.fillMaxSize()) {
             NotificationAccessGuide(context = LocalContext.current)
 
@@ -5907,17 +5884,18 @@ fun LedgerContent(
                         // 只喺頂部區最底一截畫列表模糊（項目碌上嚟嗰截），
                         // 唔好成版畫，唔會拎咗七日支出嚟蒙
                         val top = 0f
-                        // 模糊伸延到日期 Header 頂，唔留冇模糊嘅罅
-                        val bottom = size.height + 140.dp.toPx()
+                        // 模糊只畫喺頂部區自己範圍入面，唔准向下伸出遮住日期 Header 同項目；
+                        // 日期 Header 嗰段由置頂 overlay 用同一配方接住，唔留罅
+                        val bottom = size.height
                         topBlurLayer.renderEffect = getCachedBlurEffect(40)
                         with(drawContext.canvas) {
                             saveLayer(
                                 androidx.compose.ui.geometry.Rect(0f, top, size.width, bottom),
                                 androidx.compose.ui.graphics.Paint()
                             )
-                            translate(0f, listTopInRoot - headerTopInRoot)
+                            translate(0f, listViewportTopInRoot - headerTopInRoot)
                             drawLayer(topBlurLayer)
-                            translate(0f, -(listTopInRoot - headerTopInRoot))
+                            translate(0f, -(listViewportTopInRoot - headerTopInRoot))
                             drawRect(
                                 brush = Brush.verticalGradient(
                                     0f to Color.Black,
@@ -6727,7 +6705,9 @@ fun LedgerContent(
                 } else {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxSize().drawWithContent {
+                        modifier = Modifier.fillMaxSize()
+                            .onGloballyPositioned { listViewportTopInRoot = it.positionInRoot().y }
+                            .drawWithContent {
                             listBlurLayer.record { this@drawWithContent.drawContent() }
                             topBlurLayer.record { this@drawWithContent.drawContent() }
                             statusBlurLayer.record { this@drawWithContent.drawContent() }
@@ -6775,13 +6755,15 @@ fun LedgerContent(
                             // 第一條 Header 未到頂就唔顯示 overlay
                             val currentVisible = visible.firstOrNull { it.index == current.value }
                             // 日期 Header 一去到 TopStats 底邊就停低顯示置頂版，唔好等佢穿入 TopStats 遮住先閃返出嚟
-                            val pinTopPx = (headerTopInRoot + headerFullHeightPx * headerPProvider().coerceIn(0f, 1f) - listTopInRoot).coerceAtLeast(0f)
+                            // 置頂位 = TopStats 底邊，用列表視口座標計（項目 offset 係視口座標）；
+                            // 之前用列表 Box 頂計出嚟接近 0，Header 穿入 TopStats 先觸發置頂
+                            val pinTopPx = headerTopInRoot + headerHeightPx - listViewportTopInRoot
                             if (currentVisible != null && currentVisible.offset > pinTopPx) return@derivedStateOf null
                             val next = headerEntries.firstOrNull { it.value > current.value }
                             val nextVisible = if (next != null) visible.firstOrNull { it.index == next.value } else null
                             val headerH = with(density) { 60.dp.toPx() }
-                            val push = if (nextVisible != null && nextVisible.offset < headerH) {
-                                (nextVisible.offset - headerH).coerceAtMost(0f)
+                            val push = if (nextVisible != null && nextVisible.offset < pinTopPx + headerH) {
+                                (nextVisible.offset - (pinTopPx + headerH)).coerceAtMost(0f)
                             } else 0f
                             current.key to push
                         }
@@ -6789,7 +6771,11 @@ fun LedgerContent(
                     // 日期 Header 永遠存在：一旦置頂就唔消失，碌返上去都保留最後一個
                     var latchedPinned by remember { mutableStateOf<Pair<String, Float>?>(null) }
                     SideEffect { if (pinnedState != null) latchedPinned = pinnedState }
-                    val pinned = pinnedState ?: latchedPinned
+                    // 日期 Header 永遠得一個：真 Header 未到置頂位（包括碌到最頂、
+                    // 快速輸入同七日支出顯示緊）就唔畫 overlay，唔准重影透入圖表區；
+                    // latched 只喺可見項目暫時空白嗰一幀兜底，唔常駐
+                    val pinned = pinnedState
+                        ?: latchedPinned?.takeIf { listState.layoutInfo.visibleItemsInfo.isEmpty() }?.let { it.first to 0f }
                     if (pinned != null) {
                         val (pinnedKey, pushPx) = pinned
                         val pinnedStat = dayStats[pinnedKey] ?: DayStat(0.0, 0.0, false)
@@ -6798,7 +6784,7 @@ fun LedgerContent(
                                 .align(Alignment.TopStart)
                                 .fillMaxWidth()
                                 .height(88.dp)
-                                .offset { val extra = (headerTopInRoot + headerFullHeightPx * headerPProvider().coerceIn(0f, 1f) - listTopInRoot).coerceAtLeast(0f); IntOffset(0, (pushPx + extra).roundToInt()) }
+                                .offset { val extra = headerTopInRoot + headerHeightPx - listTopInRoot; IntOffset(0, (pushPx + extra).roundToInt()) }
                                 .clipToBounds()
                                 .drawBehind {
                                     // 模糊層用漸變遮罩淡出，底邊唔生硬，同下面清晰內容過渡
@@ -6808,7 +6794,12 @@ fun LedgerContent(
                                             androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
                                             androidx.compose.ui.graphics.Paint()
                                         )
-                                        withTransform({ val extra = (headerTopInRoot + headerFullHeightPx * headerPProvider().coerceIn(0f, 1f) - listTopInRoot).coerceAtLeast(0f); translate(0f, -(pushPx + extra)) }) {
+                                        withTransform({
+                                            val extra = headerTopInRoot + headerHeightPx - listTopInRoot
+                                            // 副本同實體零偏離：overlay 頂喺 listTop+push+extra，
+                                            // 列表視口頂喺 listViewportTopInRoot，差值就係要移嘅距離
+                                            translate(0f, listViewportTopInRoot - (listTopInRoot + pushPx + extra))
+                                        }) {
                                             drawLayer(listBlurLayer)
                                         }
                                         drawRect(
@@ -6845,6 +6836,40 @@ fun LedgerContent(
                     }
                 }
             }
+        }
+
+        // 狀態欄段：同頂部區同一模糊配方，畫喺列表上面，副本零偏離；
+        // 列表喺最頂嗰陣唔畫，唔准有蒙層常駐
+        val statusInsetPx = WindowInsets.statusBars.getTop(density)
+        if (statusInsetPx > 0) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .height(with(density) { statusInsetPx.toDp() })
+                    .drawBehind {
+                        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) return@drawBehind
+                        statusBlurLayer.renderEffect = getCachedBlurEffect(40)
+                        with(drawContext.canvas) {
+                            saveLayer(
+                                androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
+                                androidx.compose.ui.graphics.Paint()
+                            )
+                            translate(0f, listViewportTopInRoot - rootTopInRoot)
+                            drawLayer(statusBlurLayer)
+                            translate(0f, -(listViewportTopInRoot - rootTopInRoot))
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0f to Color.Black,
+                                    1f to Color.Black
+                                ),
+                                blendMode = BlendMode.DstIn
+                            )
+                            restore()
+                        }
+                        drawRect(SURFACE_BG.copy(alpha = 0.35f))
+                    }
+            )
         }
 
         Box(
@@ -9407,10 +9432,13 @@ fun CalendarContent(
 
                     val splitGridScrollState = rememberScrollState(initial = requiredBaseScroll.roundToInt())
                     val visibleGridH = ((fullGridHeightPx - collapseRange * p).coerceAtLeast(selRowH)).coerceAtMost(maxGridForDetail)
-                    // 切月時格仔行數變（5/6 行），高度用動畫過渡，詳情嗰截跟住動態收縮/展開
+                    // 切月時格仔行數變（5/6 行），當日詳情跟住上下移動要有動畫：
+                    // 用快彈簧即刻反應、冇明顯 delay；但拖緊詳情／收起動畫進行中就 snap
+                    // 跟手指同 collapseP 1:1，唔好加多一層滯後
                     val animatedVisibleGridH by animateFloatAsState(
                         targetValue = visibleGridH,
-                        animationSpec = snap(), // 當日詳情即時展開/收縮，冇delay
+                        animationSpec = if (detailDragActive || isSettling) snap()
+                            else spring(dampingRatio = 0.9f, stiffness = 500f),
                         label = "monthGridH"
                     )
 
