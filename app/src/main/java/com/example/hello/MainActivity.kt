@@ -8736,7 +8736,7 @@ fun CalendarContent(
             try {
                 Animatable(start).animateTo(
                     target.coerceIn(0f, 1f),
-                    spring(dampingRatio = 0.9f, stiffness = 900f)
+                    spring(dampingRatio = 1f, stiffness = 2000f)
                 ) { collapseP = value }
             } finally {
                 isSettling = false
@@ -8753,7 +8753,7 @@ fun CalendarContent(
             try {
                 Animatable(start).animateTo(
                     end,
-                    spring(dampingRatio = 0.9f, stiffness = 380f)
+                    spring(dampingRatio = 1f, stiffness = 1200f)
                 ) { chromeOffsetPx = value }
             } finally {
                 isSettling = false
@@ -9410,7 +9410,7 @@ fun CalendarContent(
                     // 切月時格仔行數變（5/6 行），高度用動畫過渡，詳情嗰截跟住動態收縮/展開
                     val animatedVisibleGridH by animateFloatAsState(
                         targetValue = visibleGridH,
-                        animationSpec = if (detailDragActive) snap() else tween(durationMillis = 60, easing = FastOutSlowInEasing), // 同格仔行高動畫同速同步，唔好容器同格仔唔同歩閃位
+                        animationSpec = snap(), // 當日詳情即時展開/收縮，冇delay
                         label = "monthGridH"
                     )
 
