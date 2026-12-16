@@ -5888,7 +5888,8 @@ fun LedgerContent(
             }
 
             val topBarBgColor by animateColorAsState(
-                targetValue = Color.White.copy(alpha = 0.82f), // TopStats 唔再有實色底，內容穿過去統一模糊
+                // 縮細時大卡片透明，淨係留 chips 自己白色底；展開先有大卡片白底
+                targetValue = Color.White.copy(alpha = if (effectiveCompact) 0f else 0.82f),
                 animationSpec = tween(350, easing = FastOutSlowInEasing)
             )
 
