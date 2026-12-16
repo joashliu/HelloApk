@@ -6774,7 +6774,9 @@ fun LedgerContent(
                             val current = headerEntries.lastOrNull { it.value <= firstIdx } ?: return@derivedStateOf null
                             // 第一條 Header 未到頂就唔顯示 overlay
                             val currentVisible = visible.firstOrNull { it.index == current.value }
-                            if (currentVisible != null && currentVisible.offset > with(density) { 20.dp.toPx() }) return@derivedStateOf null // 提早出現模糊，成個 Header 都係模糊狀態
+                            // 日期 Header 一去到 TopStats 底邊就停低顯示置頂版，唔好等佢穿入 TopStats 遮住先閃返出嚟
+                            val pinTopPx = (headerTopInRoot + headerFullHeightPx * headerPProvider().coerceIn(0f, 1f) - listTopInRoot).coerceAtLeast(0f)
+                            if (currentVisible != null && currentVisible.offset > pinTopPx) return@derivedStateOf null
                             val next = headerEntries.firstOrNull { it.value > current.value }
                             val nextVisible = if (next != null) visible.firstOrNull { it.index == next.value } else null
                             val headerH = with(density) { 60.dp.toPx() }
