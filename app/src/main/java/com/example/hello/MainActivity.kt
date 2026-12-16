@@ -5930,7 +5930,8 @@ fun LedgerContent(
                             brush = Brush.verticalGradient(
                                 0f to SURFACE_BG.copy(alpha = 0.35f),
                                 0.75f to SURFACE_BG.copy(alpha = 0.35f),
-                                1f to SURFACE_BG.copy(alpha = 0.82f),
+                                // 底邊唔好加濃：之前 0.82 將罅位模糊洗成實白，睇唔到模糊
+                                1f to SURFACE_BG.copy(alpha = 0.35f),
                                 startY = top,
                                 endY = size.height
                             ),
@@ -6812,8 +6813,9 @@ fun LedgerContent(
                                     // 漸變罩：上實下透，跟模糊一齊淡出
                                     drawRect(
                                         brush = Brush.verticalGradient(
-                                            0f to SURFACE_BG.copy(alpha = 0.82f),
-                                            0.75f to SURFACE_BG.copy(alpha = 0.85f),
+                                            // 同上方統一 0.35：之前 0.82/0.85 將日期 Header 同罅位模糊洗成實白
+                                            0f to SURFACE_BG.copy(alpha = 0.35f),
+                                            0.75f to SURFACE_BG.copy(alpha = 0.35f),
                                             1f to SURFACE_BG.copy(alpha = 0f)
                                         )
                                     )
