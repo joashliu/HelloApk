@@ -6786,7 +6786,10 @@ fun LedgerContent(
                             current.key to push
                         }
                     }
-                    val pinned = pinnedState
+                    // 日期 Header 永遠存在：一旦置頂就唔消失，碌返上去都保留最後一個
+                    var latchedPinned by remember { mutableStateOf<Pair<String, Float>?>(null) }
+                    SideEffect { if (pinnedState != null) latchedPinned = pinnedState }
+                    val pinned = pinnedState ?: latchedPinned
                     if (pinned != null) {
                         val (pinnedKey, pushPx) = pinned
                         val pinnedStat = dayStats[pinnedKey] ?: DayStat(0.0, 0.0, false)
