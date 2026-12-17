@@ -1223,8 +1223,8 @@ private const val FRAC_PART = "(?:\\d+|[$CN_FRAC_CHARS]+|半)"
 // 把半角点、全角点、中文句号、间隔号、顿号、口语「個/个/點/点」都算作小数点
 private const val DOT_CHARS = "[.．。·・個个點点、]"
 private const val HALF_UNIT_OPT = "[個个蚊元塊块]?"
-private const val CURRENCY_OPT = "(?:块钱|塊錢|[蚊元塊块圓圆钱錢币幣])?"
-private const val CURRENCY_REQ = "(?:块钱|塊錢|[蚊元塊块圓圆钱錢币幣])"
+private const val CURRENCY_OPT = "(?:块钱|塊錢|港幣|港元|(?i:dollars?|hkd)|[蚊元塊块圓圆钱錢币幣])?"
+private const val CURRENCY_REQ = "(?:块钱|塊錢|港幣|港元|(?i:dollars?|hkd)|[蚊元塊块圓圆钱錢币幣])"
 
 private val SEP_NORMALIZE_REGEX by lazy {
     val cnNum = "[$CN_INT_CHARS$CN_FRAC_CHARS]"
@@ -1250,6 +1250,17 @@ private val TRAILING_HALF by lazy {
 }
 private val TRAILING_INT by lazy {
     Regex("^(.*?)[\\s，,、]*(?<![\\d.])($INT_PART)\\s*[個个]?$CURRENCY_OPT\$")
+}
+
+// ASR 將「七十一蚊」寫成「7-11蚊」（七=7、十一=11）、「七一蚊」寫成「7-1蚊」：
+// 尾數 dash 分段 + 貨幣字尾要成段食晒，唔好淨食尾段留低「松屋7-」殘尾。
+private val TRAILING_DASH_AMOUNT by lazy {
+    Regex("^(.*?)[\\s，,、]*(\\d+)\\s*[-－—]\\s*(\\d+)\\s*$CURRENCY_REQ\$")
+}
+
+// 混合中文/阿拉伯數字尾數（例如「七十1蚊」「7十一蚊」「一百20蚊」），必須含十百千先算
+private val TRAILING_MIXED_CN by lazy {
+    Regex("^(.*?)[\\s，,、]*([\\d$CN_INT_CHARS]+)\\s*$CURRENCY_REQ\$")
 }
 
 // ---------- 工具 ----------
@@ -1300,9 +1311,31 @@ private fun parseAmount(intStr: String, fracStr: String?): Double? {
     return "$intPart.$digits".toDoubleOrNull()
 }
 
+// 混合數字串解析：阿拉伯數字同中文數字都當單位值，十/百/千做倍數（七十1=71、7十一=71）
+private fun parseMixedChineseInteger(s: String): Int? {
+    if (s.none { it in "十拾百千廿卅" }) return null
+    var result = 0
+    var unit = 0
+    var seen = false
+    for (c in s) {
+        when {
+            c in '0'..'9' -> { unit = c - '0'; seen = true }
+            c in CN_DIGIT_MAP -> { unit = CN_DIGIT_MAP[c]!!; seen = true }
+            c == '廿' -> { result += 20; unit = 0; seen = true }
+            c == '卅' -> { result += 30; unit = 0; seen = true }
+            c == '十' || c == '拾' -> { result += (if (unit == 0) 1 else unit) * 10; unit = 0; seen = true }
+            c == '百' -> { result += (if (unit == 0) 1 else unit) * 100; unit = 0; seen = true }
+            c == '千' -> { result += (if (unit == 0) 1 else unit) * 1000; unit = 0; seen = true }
+            else -> return null
+        }
+    }
+    return if (seen) result + unit else null
+}
+
 // 把「数字 + 分隔符（含可选空格）+ 数字」统一成 '.'，同时不破坏项目名本身的空格与标点
 private fun normalizeNumericSeparators(s: String): String {
     val cleaned = s
+        .map { c -> if (c in '０'..'９') '0' + (c - '０') else c }.joinToString("")
         .replace('\u00A0', ' ')
         .replace('\u3000', ' ')
         .trim()
@@ -1315,7 +1348,7 @@ private fun isNumericOnly(s: String): Boolean =
     s.isNotEmpty() && s.all { it in '0'..'9' || it in CN_FRAC_CHARS || it == '.' || it == '半' }
 
 fun capitalizeNoteFirstLetter(name: String): String {
-    val t = name.trim().trim('，', ',', '、', '。', '！', '!', '？', '?').trim()
+    val t = name.trim().trim('，', ',', '、', '。', '！', '!', '？', '?', '-', '－', '—').trim()
     if (t.isEmpty()) return t
     val idx = t.indexOfFirst { it.isLetter() }
     if (idx < 0) return t
@@ -1402,6 +1435,22 @@ fun parseVoiceLedgerInput(raw: String): Pair<String, Double?> {
         val amt = parseAmount(m.groupValues[2], "半")
         if (amt != null && amt > 0)
             return capitalizeNoteFirstLetter(m.groupValues[1]) to amt
+    }
+    TRAILING_DASH_AMOUNT.find(normalized)?.let { m ->
+        val left = m.groupValues[2]
+        val right = m.groupValues[3]
+        // 「7-11蚊」= 七十一：左邊係十位、右邊「1x」係十一至十九
+        val amt = if (left.length == 1 && left[0] in '2'..'9' &&
+            right.length == 2 && right[0] == '1'
+        ) left.toInt() * 10 + (right[1] - '0')
+        else (left + right).toIntOrNull()
+        if (amt != null && amt > 0)
+            return capitalizeNoteFirstLetter(m.groupValues[1]) to amt.toDouble()
+    }
+    TRAILING_MIXED_CN.find(normalized)?.let { m ->
+        val amt = parseMixedChineseInteger(m.groupValues[2])
+        if (amt != null && amt > 0)
+            return capitalizeNoteFirstLetter(m.groupValues[1]) to amt.toDouble()
     }
     TRAILING_INT.find(normalized)?.let { m ->
         val tail = normalized.substring(m.groupValues[1].length)
