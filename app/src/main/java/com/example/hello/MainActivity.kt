@@ -5825,6 +5825,13 @@ fun LedgerContent(
             Triple(current.key, push, pinRootY)
         }
     }
+    // 置頂 Header 嘅列表 index：佢同之前嘅真 Header 全部隱藏，唔准透出統計區
+    val pinnedIndexState by remember(headerEntries) {
+        derivedStateOf {
+            val key = pinnedState?.first ?: return@derivedStateOf null
+            headerEntries.firstOrNull { it.key == key }?.value
+        }
+    }
     val listContent: LazyListScope.() -> Unit = {
         var prevVisibleYear: Int? = null
         displayGroups.forEachIndexed { index, (dateKey, dayRecords) ->
@@ -5862,7 +5869,11 @@ fun LedgerContent(
                     Box(
                         modifier = Modifier.fillMaxWidth().height(60.dp)
                             // 直接讀 pinnedState（draw phase），唔經多一層 derived，避免隱藏慢一拍重影
-                            .graphicsLayer { alpha = LayerMath.realHeaderAlpha(dateKey, pinnedState?.first) }
+                            .graphicsLayer {
+                                alpha = LayerMath.realHeaderAlphaByIndex(
+                                    headerIndexByDate[dateKey], pinnedIndexState
+                                )
+                            }
                             .background(SURFACE_BG)
                     ) {
                         DayHeader(dateKey = dateKey, income = stat.income, expense = stat.expense, listState = listState, onClick = { dateJumpInitialKey = dateKey })
@@ -6850,12 +6861,22 @@ fun LedgerContent(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    // z 最高（記賬頁內）：50 高過頂部 Column(1)/頁面層(1)/底部提示(20)，
+                    // z 最高（記賬頁內）：90 高過頂部 Column(1)/統計圖表/底部提示(20)，
                     // 只低過全屏彈窗(100/200)；帶頂喺 pin 位 clip 住，唔升過 pin 位遮 TopStats
-                    .zIndex(50f)
+                    .zIndex(90f)
                     .fillMaxWidth()
                     .height(LayerMath.PINNED_BAND_HEIGHT_DP.dp)
-                    .offset { IntOffset(0, (pinRootY - rootTopInRoot).roundToInt()) }
+                    .offset {
+                        // 帶頂用最新量度夾實：停 TopStats 底邊（篩選停成個 header 底），
+                        // 量度更新嗰幀都唔准穿入統計／圖表區
+                        val freshPinRootY = if (filterMode) {
+                            headerTopInRoot + headerHeightPx
+                        } else {
+                            topStatsBottomInRoot + with(density) { 3.dp.toPx() }
+                        }
+                        val bandTop = LayerMath.clampedPinRootY(pinRootY, freshPinRootY)
+                        IntOffset(0, (bandTop - rootTopInRoot).roundToInt())
+                    }
                     .clipToBounds()
                     .drawBehind {
                         listBlurLayer.renderEffect = getCachedBlurEffect(64)

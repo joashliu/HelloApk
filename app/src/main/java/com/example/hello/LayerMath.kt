@@ -79,6 +79,23 @@ object LayerMath {
     fun realHeaderAlpha(dateKey: String, pinnedKey: String?): Float =
         if (dateKey == pinnedKey) 0f else 1f
 
+    /**
+     * 真 Header alpha（按列表 index）：置頂嗰日同佢之前（已過 pin 線）嘅
+     * 真 Header 全部隱藏。淨隱藏置頂嗰日唔夠：之前嘅日期 Header 仲喺
+     * 上方透明統計／圖表區透出，同 TopStats 重疊（真機回報）。
+     * 永遠只准 overlay 嗰一個 Header 見到。
+     */
+    fun realHeaderAlphaByIndex(headerIndex: Int?, pinnedIndex: Int?): Float =
+        if (headerIndex != null && pinnedIndex != null && headerIndex <= pinnedIndex) 0f else 1f
+
+    /**
+     * 置頂帶頂夾實：唔准高過最新量度嘅 pin 位（記賬 TopStats 底／
+     * 篩選成個 header 底）。pinnedState 係 derived 快照，量度更新嗰幀
+     * 可能仲係舊 pin 位，帶頂用最新量度再夾一次，Header 停底邊唔穿入。
+     */
+    fun clampedPinRootY(snapshotPinRootY: Float, freshPinRootY: Float): Float =
+        maxOf(snapshotPinRootY, freshPinRootY)
+
     /** 置頂模糊帶高度（dp）：Header 60dp 加下面 28dp 淡出段。 */
     const val PINNED_BAND_HEIGHT_DP = 88f
 

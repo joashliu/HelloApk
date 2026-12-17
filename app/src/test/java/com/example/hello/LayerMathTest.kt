@@ -151,4 +151,23 @@ class LayerMathTest {
         assertEquals(480f, LayerMath.blurRegionBottomInRoot(0f, 480f), 0.001f)
         assertEquals(744f, LayerMath.blurRegionBottomInRoot(480f, 264f), 0.001f)
     }
+
+    // ===== 真 Header 全隱藏 + pin 位夾實 =====
+
+    @Test
+    fun realHeaderAlphaByIndex_hidesPinnedAndEarlierHeaders() {
+        // 置頂 index 8：之前（2）同置頂（8）真 Header 隱藏，之後（14）照顯示
+        assertEquals(0f, LayerMath.realHeaderAlphaByIndex(2, 8), 0.001f)
+        assertEquals(0f, LayerMath.realHeaderAlphaByIndex(8, 8), 0.001f)
+        assertEquals(1f, LayerMath.realHeaderAlphaByIndex(14, 8), 0.001f)
+        // 未置頂全部顯示
+        assertEquals(1f, LayerMath.realHeaderAlphaByIndex(2, null), 0.001f)
+    }
+
+    @Test
+    fun clampedPinRootY_neverAboveFreshMeasurement() {
+        // 舊快照 pin 高過最新 TopStats 底：夾返落最新底邊，唔穿入
+        assertEquals(500f, LayerMath.clampedPinRootY(420f, 500f), 0.001f)
+        assertEquals(500f, LayerMath.clampedPinRootY(500f, 420f), 0.001f)
+    }
 }
