@@ -1,0 +1,101 @@
+package com.example.hello
+
+/**
+ * 記賬頁層次公式（純函數，唔掂 Compose 狀態）。
+ *
+ * 抽出嚟嘅原因：模糊對位、置頂門檻、Header 只准一個、模糊範圍唔伸出
+ * 呢四條公式之前散喺 MainActivity 入面，座標漏加 contentPadding 之類嘅錯
+ * 要等真機影相先知。抽做純函數之後有 unit test 鎖死（LayerMathTest），
+ * 公式層面錯即刻紅燈。行為同抽出前完全一樣，唔改任何數值。
+ */
+object LayerMath {
+
+    /**
+     * 列表項目喺 root 座標嘅頂部 Y。
+     *
+     * visibleItemsInfo.offset 唔計 contentPadding（相對內容區起點），
+     * 必須加返 beforeContentPadding；漏加會計少成段頂部 padding（約100dp），
+     * 置頂提早切換、真 Header 仲喺 pin 線下面，變兩個重複（71.6 真機）。
+     */
+    fun itemRootY(
+        listViewportTopInRoot: Float,
+        beforeContentPadding: Int,
+        itemOffset: Int
+    ): Float = listViewportTopInRoot + beforeContentPadding + itemOffset
+
+    /**
+     * 模糊副本繪製時嘅 Y 平移量：副本同實體零偏離。
+     *
+     * 模糊帶頂喺 regionTopInRoot，列表視口頂喺 listViewportTopInRoot，
+     * 平移之後副本嘅視口頂正正對返實體視口頂：
+     * regionTopInRoot + blurCopyTranslateY(...) == listViewportTopInRoot。
+     * 用錯原點（例如列表 Box 頂而唔係視口頂）就會成段模糊錯位（71.2 真機）。
+     */
+    fun blurCopyTranslateY(
+        listViewportTopInRoot: Float,
+        regionTopInRoot: Float
+    ): Float = listViewportTopInRoot - regionTopInRoot
+
+    /**
+     * 置頂判斷：最後一個頂部已到/過 pin 線嘅 Header 喺 [headers] 入面嘅位置，
+     * 冇就 null。
+     *
+     * [headers] 每項係 (列表 index, 可見時嘅 offset；唔可見就 null)。
+     * 唔可見兼 index 細過 [firstVisibleIndex] 即已碌過視口頂，必然過咗 pin 線。
+     * 唔可以用 firstVisibleItemIndex 做門檻：視口伸到畫面最頂，嗰陣要等
+     * Header 碌過狀態欄先變，期間舊 Header 已俾推走、模糊帶仲蓋住下一日
+     * 真 Header，令佢淡到消失（71.5 真機）。
+     */
+    fun pinnedHeaderPosition(
+        headers: List<Pair<Int, Int?>>,
+        firstVisibleIndex: Int,
+        listViewportTopInRoot: Float,
+        beforeContentPadding: Int,
+        pinRootY: Float
+    ): Int? {
+        var result: Int? = null
+        headers.forEachIndexed { position, (index, offset) ->
+            val passed = if (offset != null) {
+                itemRootY(listViewportTopInRoot, beforeContentPadding, offset) <= pinRootY + 1f
+            } else {
+                index < firstVisibleIndex
+            }
+            if (passed) result = position
+        }
+        return result
+    }
+
+    /**
+     * 下一個 Header 推走置頂 Header 嘅距離：0（未埋身）到 -headerH（完全推走）。
+     * 唔准推過頭，舊 Header 喺模糊帶頂裁走，唔升入 TopStats。
+     */
+    fun pushPx(nextHeaderRootY: Float, pinRootY: Float, headerHeightPx: Float): Float =
+        (nextHeaderRootY - (pinRootY + headerHeightPx)).coerceIn(-headerHeightPx, 0f)
+
+    /**
+     * 真 Header（列表入面嗰個）嘅 alpha：置頂緊嗰日隱藏，永遠得一個 Header。
+     * overlay 顯示 pinnedKey，真 Header 同日就 0，唔准清晰重影透出。
+     */
+    fun realHeaderAlpha(dateKey: String, pinnedKey: String?): Float =
+        if (dateKey == pinnedKey) 0f else 1f
+
+    /** 置頂模糊帶高度（dp）：Header 60dp 加下面 28dp 淡出段。 */
+    const val PINNED_BAND_HEIGHT_DP = 88f
+
+    /** 日期 Header 高度（dp）。 */
+    const val HEADER_HEIGHT_DP = 60f
+
+    /**
+     * 置頂模糊帶淡出開始位置（帶高比例）：模糊全濃到 Header 底先淡出，
+     * 唔准淡入 Header 本身令佢變模糊（71.5 真機）。
+     * 0.68 × 88dp = 59.84dp，同 Header 底 60dp 差唔夠 1dp。
+     */
+    const val PINNED_BLUR_FADE_START_FRACTION = 0.68f
+
+    /**
+     * 模糊區底邊（root 座標）：模糊只畫喺自己範圍入面，
+     * 唔准向下伸出遮住日期 Header 同項目（71.2 真機大模糊層蓋住內容）。
+     */
+    fun blurRegionBottomInRoot(regionTopInRoot: Float, regionHeightPx: Float): Float =
+        regionTopInRoot + regionHeightPx
+}

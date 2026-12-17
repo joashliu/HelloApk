@@ -5802,23 +5802,25 @@ fun LedgerContent(
             // current = 最後一個頂部已到/過 pin 線嘅 Header（唔喺可見範圍兼 index
             // 細過 firstIdx 即已碌過視口頂，必然過咗 pin 線）
             val visibleByIndex = visible.associateBy { it.index }
-            // visibleItemsInfo.offset 唔計 contentPadding（相對內容區起點），
-            // 唔加返 beforeContentPadding 會計少成段頂部 padding（約100dp），
-            // 置頂提早切換、真 Header 仲喺 pin 線下面約100dp，變兩個重複（71.6真機）
+            // 公式抽咗去 LayerMath（有 unit test 鎖死）：offset 必須加返
+            // beforeContentPadding，漏加會提早切換變兩個 Header（71.6真機）
             val itemRootY = { offset: Int ->
-                listViewportTopInRoot + info.beforeContentPadding + offset
+                LayerMath.itemRootY(listViewportTopInRoot, info.beforeContentPadding, offset)
             }
-            val current = headerEntries.lastOrNull { entry ->
-                val v = visibleByIndex[entry.value]
-                if (v != null) itemRootY(v.offset) <= pinRootY + 1f
-                else entry.value < firstIdx
-            } ?: return@derivedStateOf null
+            val currentPosition = LayerMath.pinnedHeaderPosition(
+                headers = headerEntries.map { it.value to visibleByIndex[it.value]?.offset },
+                firstVisibleIndex = firstIdx,
+                listViewportTopInRoot = listViewportTopInRoot,
+                beforeContentPadding = info.beforeContentPadding,
+                pinRootY = pinRootY
+            ) ?: return@derivedStateOf null
+            val current = headerEntries[currentPosition]
             val next = headerEntries.firstOrNull { it.value > current.value }
             val nextVisible = if (next != null) visible.firstOrNull { it.index == next.value } else null
             val headerH = with(density) { 60.dp.toPx() }
             val push = if (nextVisible != null) {
                 val nextRootY = itemRootY(nextVisible.offset)
-                (nextRootY - (pinRootY + headerH)).coerceIn(-headerH, 0f)
+                LayerMath.pushPx(nextRootY, pinRootY, headerH)
             } else 0f
             Triple(current.key, push, pinRootY)
         }
@@ -5860,7 +5862,7 @@ fun LedgerContent(
                     Box(
                         modifier = Modifier.fillMaxWidth().height(60.dp)
                             // 直接讀 pinnedState（draw phase），唔經多一層 derived，避免隱藏慢一拍重影
-                            .graphicsLayer { alpha = if (dateKey == pinnedState?.first) 0f else 1f }
+                            .graphicsLayer { alpha = LayerMath.realHeaderAlpha(dateKey, pinnedState?.first) }
                             .background(SURFACE_BG)
                     ) {
                         DayHeader(dateKey = dateKey, income = stat.income, expense = stat.expense, listState = listState, onClick = { dateJumpInitialKey = dateKey })
@@ -5972,9 +5974,9 @@ fun LedgerContent(
                                 androidx.compose.ui.geometry.Rect(0f, top, size.width, bottom),
                                 androidx.compose.ui.graphics.Paint()
                             )
-                            translate(0f, listViewportTopInRoot - headerTopInRoot)
+                            translate(0f, LayerMath.blurCopyTranslateY(listViewportTopInRoot, headerTopInRoot))
                             drawLayer(topBlurLayer)
-                            translate(0f, -(listViewportTopInRoot - headerTopInRoot))
+                            translate(0f, -LayerMath.blurCopyTranslateY(listViewportTopInRoot, headerTopInRoot))
                             drawRect(
                                 brush = Brush.verticalGradient(
                                     0f to Color.Black,
@@ -6852,7 +6854,7 @@ fun LedgerContent(
                     // 只低過全屏彈窗(100/200)；帶頂喺 pin 位 clip 住，唔升過 pin 位遮 TopStats
                     .zIndex(50f)
                     .fillMaxWidth()
-                    .height(88.dp)
+                    .height(LayerMath.PINNED_BAND_HEIGHT_DP.dp)
                     .offset { IntOffset(0, (pinRootY - rootTopInRoot).roundToInt()) }
                     .clipToBounds()
                     .drawBehind {
@@ -6864,7 +6866,7 @@ fun LedgerContent(
                             )
                             withTransform({
                                 // 副本同實體零偏離：帶頂喺 pinRootY，視口頂喺 listViewportTopInRoot
-                                translate(0f, listViewportTopInRoot - pinRootY)
+                                translate(0f, LayerMath.blurCopyTranslateY(listViewportTopInRoot, pinRootY))
                             }) {
                                 drawLayer(listBlurLayer)
                             }
@@ -6873,7 +6875,7 @@ fun LedgerContent(
                             drawRect(
                                 brush = Brush.verticalGradient(
                                     0f to Color.Black,
-                                    0.68f to Color.Black,
+                                    LayerMath.PINNED_BLUR_FADE_START_FRACTION to Color.Black,
                                     1f to Color.Transparent
                                 ),
                                 blendMode = BlendMode.DstIn
@@ -6883,7 +6885,7 @@ fun LedgerContent(
                         drawRect(
                             brush = Brush.verticalGradient(
                                 0f to SURFACE_BG.copy(alpha = 0.35f),
-                                0.68f to SURFACE_BG.copy(alpha = 0.35f),
+                                LayerMath.PINNED_BLUR_FADE_START_FRACTION to SURFACE_BG.copy(alpha = 0.35f),
                                 1f to SURFACE_BG.copy(alpha = 0f)
                             )
                         )
@@ -6921,9 +6923,9 @@ fun LedgerContent(
                                 androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
                                 androidx.compose.ui.graphics.Paint()
                             )
-                            translate(0f, listViewportTopInRoot - rootTopInRoot)
+                            translate(0f, LayerMath.blurCopyTranslateY(listViewportTopInRoot, rootTopInRoot))
                             drawLayer(statusBlurLayer)
-                            translate(0f, -(listViewportTopInRoot - rootTopInRoot))
+                            translate(0f, -LayerMath.blurCopyTranslateY(listViewportTopInRoot, rootTopInRoot))
                             drawRect(
                                 brush = Brush.verticalGradient(
                                     0f to Color.Black,
