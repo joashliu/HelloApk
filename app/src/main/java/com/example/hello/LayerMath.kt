@@ -96,6 +96,33 @@ object LayerMath {
     fun clampedPinRootY(snapshotPinRootY: Float, freshPinRootY: Float): Float =
         maxOf(snapshotPinRootY, freshPinRootY)
 
+    /**
+     * 置頂模糊帶實際高度（px）：下一個 Header 埋身嗰陣，帶底跟佢頂部走，
+     * 唔准固定 88dp 蓋住推緊上嚟嘅新 Header。固定帶高嗰陣，舊 Header
+     * 推走晒、新 Header 仲喺帶入面俾模糊副本加白罩蒙住，成個消失，
+     * 切換置頂之後先出返嚟（72.3 真機四格圖）。帶底貼住新 Header 頂，
+     * 新 Header 全程清晰，舊 Header 底同新 Header 頂相貼冇罅位。
+     * [nextHeaderRootY] null（下一個 Header 未入可見範圍）用足 [maxBandPx]。
+     */
+    fun pinnedBandHeightPx(
+        nextHeaderRootY: Float?,
+        pinRootY: Float,
+        maxBandPx: Float
+    ): Float {
+        if (nextHeaderRootY == null) return maxBandPx
+        return (nextHeaderRootY - pinRootY).coerceIn(0f, maxBandPx)
+    }
+
+    /**
+     * 模糊淡出開始位置（帶高比例）：帶高縮到 Header 高以下嗰陣，
+     * 淡出段一齊縮走，全濃到帶底貼住新 Header 頂，唔留半截淡模糊
+     * 蓋住新 Header。帶高足 88dp 嗰陣同舊常數一致（60/88）。
+     */
+    fun pinnedBlurFadeStartFraction(bandHeightPx: Float, headerHeightPx: Float): Float {
+        if (bandHeightPx <= 0f) return 1f
+        return (headerHeightPx / bandHeightPx).coerceIn(0f, 1f)
+    }
+
     /** 置頂模糊帶高度（dp）：Header 60dp 加下面 28dp 淡出段。 */
     const val PINNED_BAND_HEIGHT_DP = 88f
 
