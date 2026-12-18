@@ -222,4 +222,20 @@ class LayerMathTest {
         assertEquals(1f, LayerMath.pinnedBlurFadeStartFraction(90f, headerH), 0.001f)
         assertEquals(1f, LayerMath.pinnedBlurFadeStartFraction(0f, headerH), 0.001f)
     }
+
+    @Test
+    fun millisUntilNextMidnight_wakesJustAfterMidnight() {
+        fun at(day: Int, h: Int, m: Int, s: Int): Long {
+            val c = java.util.Calendar.getInstance()
+            c.set(2026, java.util.Calendar.DECEMBER, day, h, m, s)
+            c.set(java.util.Calendar.MILLISECOND, 0)
+            return c.timeInMillis
+        }
+        // 23:59:30 瞓 31 秒（30 秒到午夜 + 1 秒緩衝），醒嗰陣已係新一日
+        assertEquals(31_000L, LayerMath.millisUntilNextMidnight(at(18, 23, 59, 30)))
+        // 啱啱過午夜 00:00:30：瞓差唔多成日，唔會即刻再醒
+        assertEquals(86_371_000L, LayerMath.millisUntilNextMidnight(at(19, 0, 0, 30)))
+        // 中午：12 小時 + 1 秒
+        assertEquals(43_201_000L, LayerMath.millisUntilNextMidnight(at(19, 12, 0, 0)))
+    }
 }

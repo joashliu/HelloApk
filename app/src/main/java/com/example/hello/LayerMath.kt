@@ -142,4 +142,20 @@ object LayerMath {
      */
     fun blurRegionBottomInRoot(regionTopInRoot: Float, regionHeightPx: Float): Float =
         regionTopInRoot + regionHeightPx
+
+    /**
+     * 距離下一個本地午夜仲有幾多毫秒（加 1 秒緩衝，確保醒嗰陣已經過咗界）。
+     * 月曆「今日」高亮用：瞓到午夜先醒更新，唔密密 polling 耗電。
+     * 用 Calendar 計下一個午夜，夏令時間嗰日都啱，唔好用固定 24 小時減。
+     */
+    fun millisUntilNextMidnight(nowMillis: Long): Long {
+        val cal = java.util.Calendar.getInstance()
+        cal.timeInMillis = nowMillis
+        cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        cal.set(java.util.Calendar.MINUTE, 0)
+        cal.set(java.util.Calendar.SECOND, 0)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        return (cal.timeInMillis - nowMillis).coerceAtLeast(1_000L) + 1_000L
+    }
 }

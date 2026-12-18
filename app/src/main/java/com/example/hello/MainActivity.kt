@@ -8773,8 +8773,26 @@ fun CalendarContent(
     var animateValues by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(800); animateValues = true }
 
-    val today = remember { Calendar.getInstance() }
-    val todayKey = remember { monthKeyFromTimestamp(System.currentTimeMillis()) }
+    // 今日要跟住真實日期走：過午夜自動更新，唔可以 remember 一次就用到底
+    // （2026-12-19 00:13 真機：已過十二點去到 19 號，仲係 18 號金色）
+    var today by remember { mutableStateOf(Calendar.getInstance()) }
+    val todayKey = monthKeyFromTimestamp(today.timeInMillis)
+    // 前景時瞓到下一個午夜先醒，唔密密 polling；醒咗更新今日再計下一個午夜
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(LayerMath.millisUntilNextMidnight(System.currentTimeMillis()))
+            today = Calendar.getInstance()
+        }
+    }
+    // 返入 App（resume）即時刷新今日，唔等午夜定時
+    val todayLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(todayLifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) today = Calendar.getInstance()
+        }
+        todayLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { todayLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     var monthDirection by remember { mutableIntStateOf(1) }
     // 月曆格仔左右滑切換月份：完全跟手，過一半先跳去下一個月，唔過一半退返原位
@@ -8785,9 +8803,8 @@ fun CalendarContent(
     LaunchedEffect(safeMonthKey) { monthSwipeOffsetPx = 0f }
     var displayMode by remember { mutableIntStateOf(0) }
 
-    // 默認選中今日（如果係當月）
-    val todayCal = remember { Calendar.getInstance() }
-    val initSelDay = remember { if (currentMonthKey == todayKey) todayCal.get(Calendar.DAY_OF_MONTH) else null }
+    // 默認選中今日（如果係當月）；只係初始值，之後用戶揀邊日唔受今日更新影響
+    val initSelDay = remember { if (currentMonthKey == todayKey) today.get(Calendar.DAY_OF_MONTH) else null }
     val initFirstOff = remember {
         val c = Calendar.getInstance()
         val p = currentMonthKey.split("-")
@@ -9119,7 +9136,7 @@ fun CalendarContent(
                     collapseP = 0f
                     chromeOffsetPx = 0f
                     detailExpandedId = null
-                    val newMonthToday = if (currentMonthKey == todayKey) todayCal.get(Calendar.DAY_OF_MONTH) else null
+                    val newMonthToday = if (currentMonthKey == todayKey) today.get(Calendar.DAY_OF_MONTH) else null
                     if (newMonthToday != null) {
                         val parts = currentMonthKey.split("-")
                         val cal = Calendar.getInstance()
@@ -13182,150 +13199,252 @@ private val SEGMENTED_MODES = listOf(
     Triple("圖標", Icons.Default.Apps, 2)
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Liquid Glass 分段 Toggle（同導航欄藥丸同一套，最高級樣式）：
+ * 藥丸透鏡折射底下 icon/文字、㩒落先 squash 壓扁再膨脹溢出、
+ * 高光跟手指、放手彈返；中心對位零偏離（shader center 傳藥丸
+ * 而家位置中心，跟 PR #81 標準）。唔係簡單放大，唔加 ripple 變色。
+ * z0 玻璃膠囊底、z1 選項行（錄 layer 畀折射+正常畫）、
+ * z2 藥丸（唔透明底+折射副本+高光）、z3 觸控層。
+ */
 @Composable
-fun SegmentedModeControl(
-    displayMode: Int,
-    onModeChange: (Int) -> Unit
+fun LiquidGlassSegmentedControl(
+    labels: List<String>,
+    icons: List<androidx.compose.ui.graphics.vector.ImageVector?>,
+    selectedIndex: Int,
+    onIndexChange: (Int) -> Unit,
+    itemWidth: Dp,
+    itemHeight: Dp,
+    itemGap: Dp = 0.dp,
+    containerPadding: Dp = 3.dp,
+    fontSize: androidx.compose.ui.unit.TextUnit = 12.sp
 ) {
-    // iOS 玻璃膠囊：全圓角、半透明漸變、高光邊框；滑動絕對跟手 1:1
-    val itemWidth = 76.dp
-    val itemHeight = 32.dp
     val density = LocalDensity.current
-    val itemWidthPx = remember(density) { with(density) { itemWidth.toPx() } }
-    val scope = rememberCoroutineScope()
-
-    val indicatorPx = remember { Animatable(displayMode * itemWidthPx) }
-    var dragging by remember { mutableStateOf(false) }
-    val latestMode by rememberUpdatedState(displayMode)
-    val latestOnChange by rememberUpdatedState(onModeChange)
-
-    // 非拖動時（點按切換）彈簧滑去目標位
-    LaunchedEffect(displayMode, dragging) {
-        if (!dragging) {
-            indicatorPx.animateTo(
-                displayMode * itemWidthPx,
-                spring(dampingRatio = 1f, stiffness = 520f)
-            )
+    val itemWidthPx = with(density) { itemWidth.toPx() }
+    val itemHeightPx = with(density) { itemHeight.toPx() }
+    val pitchPx = itemWidthPx + with(density) { itemGap.toPx() }
+    val maxOffset = pitchPx * (labels.size - 1)
+    val vc = LocalViewConfiguration.current
+    val latestSel by rememberUpdatedState(selectedIndex)
+    val latestOnChange by rememberUpdatedState(onIndexChange)
+    val latestSize by rememberUpdatedState(labels.size)
+    var bubbleOffset by remember { mutableFloatStateOf(selectedIndex * pitchPx) }
+    var isDragging by remember { mutableStateOf(false) }
+    var isPressed by remember { mutableStateOf(false) }
+    var fingerNormX by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(selectedIndex) { if (!isDragging) bubbleOffset = selectedIndex * pitchPx }
+    val animatedOffset by animateFloatAsState(
+        bubbleOffset,
+        if (isDragging) spring(stiffness = 900f, dampingRatio = 0.9f)
+        else spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy),
+        label = "liquidSegBubble"
+    )
+    val pressProgress by animateFloatAsState(
+        targetValue = if (isPressed || isDragging) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.42f, stiffness = 420f),
+        label = "liquidSegPress"
+    )
+    val squash = remember { Animatable(0f) }
+    LaunchedEffect(isPressed) {
+        if (isPressed) {
+            squash.snapTo(0f)
+            squash.animateTo(-1f, tween(durationMillis = 55))
+            squash.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 500f))
+        } else {
+            squash.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 500f))
         }
     }
-
+    val contentLayer = rememberGraphicsLayer()
+    val lensLayer = rememberGraphicsLayer()
+    val lensShader = remember {
+        if (Build.VERSION.SDK_INT >= 33) android.graphics.RuntimeShader(NAV_LENS_AGSL) else null
+    }
     val capsule = RoundedCornerShape(percent = 50)
     Box(
         Modifier
             .background(
                 Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.62f),
-                        Color.White.copy(alpha = 0.38f)
-                    )
+                    listOf(Color.White.copy(alpha = 0.62f), Color.White.copy(alpha = 0.38f))
                 ), capsule
             )
             .border(1.dp, Color.White.copy(alpha = 0.85f), capsule)
-            .padding(3.dp)
-            .pointerInput(itemWidthPx) {
-                var startPx = 0f
-                var accum = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        dragging = true
-                        startPx = indicatorPx.value
-                        accum = 0f
-                    },
-                    onDragEnd = {
-                        dragging = false
-                        val target = (indicatorPx.value / itemWidthPx)
-                            .roundToInt().coerceIn(0, 2)
-                        if (target != latestMode) latestOnChange(target)
-                        scope.launch {
-                            indicatorPx.animateTo(
-                                target * itemWidthPx,
-                                spring(dampingRatio = 1f, stiffness = 520f)
-                            )
-                        }
-                    },
-                    onDragCancel = {
-                        dragging = false
-                        scope.launch {
-                            indicatorPx.animateTo(
-                                latestMode * itemWidthPx,
-                                spring(dampingRatio = 1f, stiffness = 520f)
-                            )
-                        }
-                    },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        accum += dragAmount
-                        // 絕對跟手：指示器位移 = 手指位移 1:1，只夾喺兩端
-                        val target = (startPx + accum)
-                            .coerceIn(0f, itemWidthPx * 2f)
-                        scope.launch { indicatorPx.snapTo(target) }
-                    }
-                )
-            }
+            .padding(containerPadding)
     ) {
-        // 玻璃指示器膠囊
-        val indicatorScale by animateFloatAsState(
-            targetValue = if (dragging) 1.06f else 1f,
-            animationSpec = spring(dampingRatio = 0.7f, stiffness = 600f),
-            label = "segIndicatorScale"
-        )
-        Box(
-            Modifier
-                .offset { IntOffset(indicatorPx.value.roundToInt(), 0) }
-                .width(itemWidth).height(itemHeight)
-                .graphicsLayer {
-                    scaleX = indicatorScale
-                    scaleY = indicatorScale
+        Box {
+            // z1：選項行，錄兩份 layer（一份正常畫，一份畀藥丸折射）
+            Row(
+                Modifier.drawWithContent {
+                    contentLayer.record { this@drawWithContent.drawContent() }
+                    lensLayer.record { this@drawWithContent.drawContent() }
+                    drawLayer(contentLayer)
+                },
+                horizontalArrangement = Arrangement.spacedBy(itemGap),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                labels.forEachIndexed { idx, label ->
+                    val closeness = (1f - abs(animatedOffset / pitchPx - idx)).coerceIn(0f, 1f)
+                    val tint = androidx.compose.ui.graphics.lerp(
+                        TEXT_SECONDARY, BRAND_PRIMARY_DARK, closeness
+                    )
+                    Row(
+                        Modifier.width(itemWidth).height(itemHeight),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val icon = icons.getOrNull(idx)
+                        if (icon != null) {
+                            Icon(icon, label, tint = tint, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                        }
+                        Text(
+                            label, fontSize = fontSize, color = tint,
+                            fontWeight = if (closeness > 0.5f) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
                 }
-                .shadow(6.dp, capsule, clip = false)
-                .clip(capsule)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.98f),
-                            Color.White.copy(alpha = 0.82f)
+            }
+            // z2：Liquid Glass 藥丸，脹高溢出唔 clip，折射副本零偏離對位
+            val press = pressProgress
+            Box(
+                Modifier
+                    .offset { IntOffset(animatedOffset.roundToInt(), 0) }
+                    .width(itemWidth).height(itemHeight)
+                    .graphicsLayer {
+                        scaleX = LiquidGlassMath.pillScaleX(press, squash.value)
+                        scaleY = LiquidGlassMath.pillScaleY(press, squash.value)
+                    }
+                    .shadow(LiquidGlassMath.pillShadowDp(press).dp, capsule, clip = false)
+            ) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .clip(capsule)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.White.copy(alpha = 0.96f), Color.White.copy(alpha = 0.88f))
+                            )
+                        )
+                        .drawWithContent {
+                            drawContent()
+                            val strength = press.coerceIn(0f, 1.2f)
+                            if (lensShader != null && strength > 0.01f) {
+                                lensShader.setFloatUniform("size", itemWidthPx, itemHeightPx)
+                                lensShader.setFloatUniform(
+                                    "center",
+                                    LiquidGlassMath.lensCenterX(animatedOffset, 0f, itemWidthPx),
+                                    LiquidGlassMath.lensCenterY(0f, itemHeightPx)
+                                )
+                                lensShader.setFloatUniform("strength", strength)
+                                lensShader.setFloatUniform("fingerX", fingerNormX)
+                                lensLayer.renderEffect =
+                                    android.graphics.RenderEffect.createRuntimeShaderEffect(
+                                        lensShader, "content"
+                                    ).asComposeRenderEffect()
+                            } else {
+                                lensLayer.renderEffect = null
+                            }
+                            withTransform({ translate(-animatedOffset, 0f) }) {
+                                drawLayer(lensLayer)
+                            }
+                        }
+                )
+                // specular 高光跟手指
+                Box(
+                    Modifier.fillMaxSize().clip(capsule).background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = (0.10f + 0.32f * press).coerceIn(0f, 0.55f)),
+                                Color.Transparent
+                            ),
+                            center = Offset((fingerNormX * 0.5f + 0.5f) * itemWidthPx, 0f),
+                            radius = itemWidthPx * 0.75f
                         )
                     )
                 )
-                .border(1.dp, Color.White.copy(alpha = 0.95f), capsule)
-        )
-
-        Row {
-            SEGMENTED_MODES.forEach { (label, icon, mode) ->
-                // 選中程度跟指示器位置連續變化，唔係跳變
-                val closeness = (1f - kotlin.math.abs(
-                    indicatorPx.value / itemWidthPx - mode
-                )).coerceIn(0f, 1f)
-                Row(
-                    modifier = Modifier.width(itemWidth).height(itemHeight)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { onModeChange(mode) }
-                        .padding(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        icon, label,
-                        tint = androidx.compose.ui.graphics.lerp(
-                            TEXT_PRIMARY, BRAND_PRIMARY, closeness
-                        ),
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        label, fontSize = 12.sp,
-                        color = TEXT_PRIMARY,
-                        fontWeight = if (closeness > 0.5f) FontWeight.SemiBold
-                            else FontWeight.Medium,
-                        maxLines = 1
-                    )
-                }
+                Box(
+                    Modifier.fillMaxSize().clip(capsule)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = (0.18f - 0.06f * press).coerceIn(0.05f, 0.25f)),
+                                0.45f to Color.Transparent,
+                                1f to Color.White.copy(alpha = (0.04f + 0.14f * press).coerceIn(0f, 0.25f))
+                            )
+                        )
+                        .border(
+                            (1f + 0.5f * press.coerceIn(0f, 1f)).dp,
+                            Color.White.copy(alpha = (0.85f + 0.15f * press).coerceIn(0f, 1f)),
+                            capsule
+                        )
+                )
             }
+            // z3：觸控層，㩒選、拖跟手、放手吸附；冇 ripple 變色
+            Box(
+                Modifier
+                    .width(itemWidth * labels.size + itemGap * (labels.size - 1))
+                    .height(itemHeight)
+                    .pointerInput(pitchPx) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val downX = down.position.x
+                                val pid = down.id
+                                isPressed = true
+                                fingerNormX = ((downX - (animatedOffset + itemWidthPx / 2f)) /
+                                    (itemWidthPx / 2f)).coerceIn(-1f, 1f)
+                                var dx = 0f; var dragged = false
+                                while (true) {
+                                    val e = awaitPointerEvent()
+                                    val c = e.changes.firstOrNull { it.id == pid }
+                                    if (c == null || !c.pressed) {
+                                        if (!dragged) {
+                                            val i = (downX / pitchPx).toInt()
+                                                .coerceIn(0, latestSize - 1)
+                                            bubbleOffset = i * pitchPx
+                                            if (i != latestSel) latestOnChange(i)
+                                        } else {
+                                            val i = (bubbleOffset / pitchPx).roundToInt()
+                                                .coerceIn(0, latestSize - 1)
+                                            bubbleOffset = i * pitchPx
+                                            if (i != latestSel) latestOnChange(i)
+                                        }
+                                        isDragging = false
+                                        isPressed = false
+                                        break
+                                    }
+                                    fingerNormX = ((c.position.x - (animatedOffset + itemWidthPx / 2f)) /
+                                        (itemWidthPx / 2f)).coerceIn(-1f, 1f)
+                                    val d = c.positionChange().x; dx += d
+                                    if (!dragged && abs(dx) > vc.touchSlop) {
+                                        dragged = true; isDragging = true
+                                    }
+                                    if (dragged) {
+                                        bubbleOffset = (bubbleOffset + d).coerceIn(0f, maxOffset)
+                                        c.consume()
+                                    }
+                                }
+                            }
+                        }
+                    }
+            )
         }
     }
+}
+
+@Composable
+fun SegmentedModeControl(
+    displayMode: Int,
+    onModeChange: (Int) -> Unit
+) {
+    LiquidGlassSegmentedControl(
+        labels = SEGMENTED_MODES.map { it.first },
+        icons = SEGMENTED_MODES.map { it.second },
+        selectedIndex = displayMode,
+        onIndexChange = onModeChange,
+        itemWidth = 76.dp,
+        itemHeight = 32.dp,
+        containerPadding = 3.dp,
+        fontSize = 12.sp
+    )
 }
 
 @Composable
@@ -13707,85 +13826,19 @@ fun CompareContent(
                     .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
-                val segWidth = 92.dp
-                val segHeight = 36.dp
-                val segGap = 4.dp
-                val segIndex = if (showAllMonths) 1 else 0
-                val indicatorOffset by animateDpAsState(
-                    targetValue = (segWidth + segGap) * segIndex,
-                    animationSpec = spring(
-                        dampingRatio = 0.62f,
-                        stiffness = Spring.StiffnessMediumLow
-                    ),
-                    label = "compareSegIndicator"
+                // Liquid Glass Toggle（同導航欄藥丸同一套）：折射、擠壓膨脹、
+                // 高光跟手指、放手彈返，冇 ripple 水波變色
+                LiquidGlassSegmentedControl(
+                    labels = listOf("近兩月", "全年"),
+                    icons = listOf(null, null),
+                    selectedIndex = if (showAllMonths) 1 else 0,
+                    onIndexChange = { showAllMonths = it == 1 },
+                    itemWidth = 92.dp,
+                    itemHeight = 36.dp,
+                    itemGap = 4.dp,
+                    containerPadding = 4.dp,
+                    fontSize = 14.sp
                 )
-                val indicatorWidth by animateDpAsState(
-                    targetValue = segWidth,
-                    animationSpec = spring(
-                        dampingRatio = 0.62f,
-                        stiffness = Spring.StiffnessMediumLow
-                    ),
-                    label = "compareSegWidth"
-                )
-                Box(
-                    Modifier
-                        // 玻璃膠囊（同導航欄／月曆 Toggle 一樣）：半透明漸變 + 高光邊框
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.White.copy(alpha = 0.62f), Color.White.copy(alpha = 0.38f))
-                            ), RoundedCornerShape(50)
-                        )
-                        .border(1.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(50))
-                        .padding(4.dp)
-                ) {
-                    Box(
-                        Modifier
-                            .offset(x = indicatorOffset)
-                            .width(indicatorWidth)
-                            .height(segHeight)
-                            .shadow(6.dp, RoundedCornerShape(50), clip = false)
-                            .clip(RoundedCornerShape(50))
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.White.copy(alpha = 0.98f), Color.White.copy(alpha = 0.82f))
-                                )
-                            )
-                            .border(1.dp, Color.White.copy(alpha = 0.95f), RoundedCornerShape(50))
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(segGap),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        listOf(false to "近兩月", true to "全年").forEach { (allMonths, segLabel) ->
-                            val segSelected = showAllMonths == allMonths
-                            val segFg by animateColorAsState(
-                                targetValue = if (segSelected) BRAND_PRIMARY_DARK else TEXT_SECONDARY,
-                                animationSpec = tween(220, easing = FastOutSlowInEasing),
-                                label = "segFg"
-                            )
-                            Box(
-                                Modifier
-                                    .width(segWidth)
-                                    .height(segHeight)
-                                    .clip(RoundedCornerShape(50))
-                                    // 玻璃 Toggle 唔要水波紋變色，淨係保留玻璃效果
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) { showAllMonths = allMonths },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    segLabel,
-                                    fontSize = 14.sp,
-                                    fontWeight = if (segSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = segFg,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
             }
 
             Surface(
