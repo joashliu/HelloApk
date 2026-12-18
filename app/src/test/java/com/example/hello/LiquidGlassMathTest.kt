@@ -67,6 +67,40 @@ class LiquidGlassMathTest {
     }
 
     @Test
+    fun lensCenter_followsPillPositionOnEveryTab() {
+        // tab 80dp、pad 4dp、藥丸內寬 72dp（用 px 比例同理）：
+        // 中心必須係嗰格 tab 嘅中心，唔可以停喺第一格
+        val tabW = 80f; val pad = 4f; val innerW = 72f
+        for (tab in 0..3) {
+            val center = LiquidGlassMath.lensCenterX(tab * tabW, pad, innerW)
+            assertEquals(tab * tabW + tabW * 0.5f, center, 0.0001f)
+        }
+        // 拖到兩格中間，中心跟住走，唔跳位
+        assertEquals(120f, LiquidGlassMath.lensCenterX(80f, pad, innerW), 0.0001f)
+    }
+
+    @Test
+    fun lensSample_centerMapsToCenterZeroOffset() {
+        // 藥丸正正喺掣上方：中心點取樣返中心，任何 strength 都零偏離
+        for (tab in 0..3) {
+            val center = LiquidGlassMath.lensCenterX(tab * 80f, 4f, 72f)
+            for (strength in listOf(0f, 0.5f, 1f, 1.2f)) {
+                assertEquals(
+                    center,
+                    LiquidGlassMath.lensSample(center, center, 0f, strength),
+                    0.0001f
+                )
+            }
+        }
+        // 對稱兩點取樣對稱，唔會成個向一邊移
+        val c = 200f
+        val left = LiquidGlassMath.lensSample(c - 30f, c, 0.5f, 1f)
+        val right = LiquidGlassMath.lensSample(c + 30f, c, 0.5f, 1f)
+        assertEquals(c - left, right - c, 0.0001f)
+        assertTrue(left > c - 30f && right < c + 30f)
+    }
+
+    @Test
     fun pillShadow_liftsWhenPressed() {
         assertEquals(6f, LiquidGlassMath.pillShadowDp(0f), 0.0001f)
         assertEquals(16f, LiquidGlassMath.pillShadowDp(1f), 0.0001f)
