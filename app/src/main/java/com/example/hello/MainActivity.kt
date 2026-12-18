@@ -3161,6 +3161,17 @@ LaunchedEffect(showKeyboard) {
 
     // 導航欄漸變模糊：錄低頁面內容，導航欄上下畫返模糊版（同日期 Header 一樣做法）
     val navBlurLayer = rememberGraphicsLayer()
+    // ★ 72.6：頁面內容每錄一幀就 bump，模糊帶 drawBehind 讀佢嚟失效重畫，
+    // 模糊副本即時跟內容，唔使等下一次重組（㩒實藥丸拖動嗰陣曾經清晰半秒先模糊返）
+    var navBlurFrame by remember { mutableIntStateOf(0) }
+    // ★ 切頁後頭 ~0.75 秒逐幀 bump：由其他頁切返記賬頁嗰陣，
+    // 模糊帶唔使等頁面重組/錄影失效先更新，一切換已經係模糊狀態
+    LaunchedEffect(currentPage) {
+        repeat(45) {
+            androidx.compose.runtime.withFrameNanos { }
+            navBlurFrame++
+        }
+    }
     var rootHeightPx by remember { mutableFloatStateOf(0f) }
     Box(Modifier.fillMaxSize().background(SURFACE_BG)
         .onSizeChanged { rootHeightPx = it.height.toFloat() }) {
@@ -3195,6 +3206,7 @@ LaunchedEffect(showKeyboard) {
             ) {
                 Box(Modifier.fillMaxSize().drawWithContent {
                     navBlurLayer.record { this@drawWithContent.drawContent() }
+                    navBlurFrame++
                     drawContent()
                 }) {
 
@@ -3421,6 +3433,8 @@ LaunchedEffect(showKeyboard) {
                 .fillMaxWidth()
                 .height(NAV_HEIGHT + NAV_BOTTOM_PADDING + 56.dp)
                 .drawBehind {
+                    // 讀 navBlurFrame：內容錄咗新一幀就即刻重畫模糊帶，零延遲
+                    @Suppress("UNUSED_EXPRESSION") navBlurFrame
                     if (rootHeightPx > 0f) {
                         navBlurLayer.renderEffect = getCachedBlurEffect(40)
                         with(drawContext.canvas) {
@@ -7343,22 +7357,8 @@ fun TopStats(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(10.dp))
-                        .drawBehind {
-                            val p = progressState.value.coerceIn(0f, 1f)
-                            if (p > 0.005f) {
-                                val r = CornerRadius(10.dp.toPx())
-                                drawRoundRect(
-                                    color = SURFACE_CARD.copy(alpha = p * 0.15f),
-                                    cornerRadius = r
-                                )
-                                drawRoundRect(
-                                    color = DIVIDER_COLOR.copy(alpha = 0.5f * p),
-                                    cornerRadius = r,
-                                    style = Stroke(width = 0.5.dp.toPx())
-                                )
-                            }
-                        },
+                        .clip(RoundedCornerShape(10.dp)),
+                        // chips 純透明：唔畫自己背景，模糊交由模糊層處理（72.6）
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -7409,21 +7409,7 @@ fun TopStats(
                         Modifier
                             .fillMaxSize()
                             .clip(RoundedCornerShape(10.dp))
-                            .drawBehind {
-                                val p = progressState.value.coerceIn(0f, 1f)
-                                if (p > 0.005f) {
-                                    val r = CornerRadius(10.dp.toPx())
-                                    drawRoundRect(
-                                        color = SURFACE_CARD.copy(alpha = p * 0.15f),
-                                        cornerRadius = r
-                                    )
-                                    drawRoundRect(
-                                        color = DIVIDER_COLOR.copy(alpha = 0.5f * p),
-                                        cornerRadius = r,
-                                        style = Stroke(width = 0.5.dp.toPx())
-                                    )
-                                }
-                            }
+                            // chips 純透明：唔畫自己背景，模糊交由模糊層處理（72.6）
                     ) {
                         when (block) {
                             StatBlockType.COUNT -> AnimatedStatBlock(
