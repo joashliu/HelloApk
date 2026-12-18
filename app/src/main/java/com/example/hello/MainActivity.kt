@@ -3161,6 +3161,9 @@ LaunchedEffect(showKeyboard) {
 
     // 導航欄漸變模糊：錄低頁面內容，導航欄上下畫返模糊版（同日期 Header 一樣做法）
     val navBlurLayer = rememberGraphicsLayer()
+    // ★ 72.6：頁面內容每錄一幀就 bump，模糊帶 drawBehind 讀佢嚟失效重畫，
+    // 模糊副本即時跟內容，唔使等下一次重組（㩒實藥丸拖動嗰陣曾經清晰半秒先模糊返）
+    var navBlurFrame by remember { mutableIntStateOf(0) }
     var rootHeightPx by remember { mutableFloatStateOf(0f) }
     Box(Modifier.fillMaxSize().background(SURFACE_BG)
         .onSizeChanged { rootHeightPx = it.height.toFloat() }) {
@@ -3195,6 +3198,7 @@ LaunchedEffect(showKeyboard) {
             ) {
                 Box(Modifier.fillMaxSize().drawWithContent {
                     navBlurLayer.record { this@drawWithContent.drawContent() }
+                    navBlurFrame++
                     drawContent()
                 }) {
 
@@ -3421,6 +3425,8 @@ LaunchedEffect(showKeyboard) {
                 .fillMaxWidth()
                 .height(NAV_HEIGHT + NAV_BOTTOM_PADDING + 56.dp)
                 .drawBehind {
+                    // 讀 navBlurFrame：內容錄咗新一幀就即刻重畫模糊帶，零延遲
+                    @Suppress("UNUSED_EXPRESSION") navBlurFrame
                     if (rootHeightPx > 0f) {
                         navBlurLayer.renderEffect = getCachedBlurEffect(40)
                         with(drawContext.canvas) {
