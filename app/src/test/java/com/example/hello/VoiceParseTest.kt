@@ -1,0 +1,38 @@
+package com.example.hello
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** 語音記賬尾數解析：名稱唔留數字殘尾，金額成段食晒。 */
+class VoiceParseTest {
+
+    private fun check(raw: String, name: String, amount: Double) {
+        val (n, a) = parseVoiceLedgerInput(raw)
+        assertEquals(name, n)
+        assertEquals(amount, a!!, 0.001)
+    }
+
+    @Test fun trailingArabicWithCurrency() {
+        check("松屋71蚊", "松屋", 71.0)
+        check("松屋71元", "松屋", 71.0)
+        check("松屋71 dollars", "松屋", 71.0)
+        check("松屋７１蚊", "松屋", 71.0)
+    }
+
+    @Test fun trailingChineseNumber() {
+        check("松屋七十一蚊", "松屋", 71.0)
+        check("松屋七十1蚊", "松屋", 71.0)
+        check("松屋7十一蚊", "松屋", 71.0)
+    }
+
+    @Test fun trailingDashSplitByAsr() {
+        // ASR 將「七十一蚊」寫成「7-11蚊」，唔可以解析成名稱「松屋7-」金額 11
+        check("松屋7-11蚊", "松屋", 71.0)
+        check("松屋7-1蚊", "松屋", 71.0)
+        check("咖啡3-15蚊", "咖啡", 35.0)
+    }
+
+    @Test fun shopNameWithDashKept() {
+        check("7-11 71蚊", "7-11", 71.0)
+    }
+}
