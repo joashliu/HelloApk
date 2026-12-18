@@ -7343,22 +7343,8 @@ fun TopStats(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(10.dp))
-                        .drawBehind {
-                            val p = progressState.value.coerceIn(0f, 1f)
-                            if (p > 0.005f) {
-                                val r = CornerRadius(10.dp.toPx())
-                                drawRoundRect(
-                                    color = SURFACE_CARD.copy(alpha = p * 0.15f),
-                                    cornerRadius = r
-                                )
-                                drawRoundRect(
-                                    color = DIVIDER_COLOR.copy(alpha = 0.5f * p),
-                                    cornerRadius = r,
-                                    style = Stroke(width = 0.5.dp.toPx())
-                                )
-                            }
-                        },
+                        .clip(RoundedCornerShape(10.dp)),
+                        // chips 純透明：唔畫自己背景，模糊交由模糊層處理（72.6）
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -7409,21 +7395,7 @@ fun TopStats(
                         Modifier
                             .fillMaxSize()
                             .clip(RoundedCornerShape(10.dp))
-                            .drawBehind {
-                                val p = progressState.value.coerceIn(0f, 1f)
-                                if (p > 0.005f) {
-                                    val r = CornerRadius(10.dp.toPx())
-                                    drawRoundRect(
-                                        color = SURFACE_CARD.copy(alpha = p * 0.15f),
-                                        cornerRadius = r
-                                    )
-                                    drawRoundRect(
-                                        color = DIVIDER_COLOR.copy(alpha = 0.5f * p),
-                                        cornerRadius = r,
-                                        style = Stroke(width = 0.5.dp.toPx())
-                                    )
-                                }
-                            }
+                            // chips 純透明：唔畫自己背景，模糊交由模糊層處理（72.6）
                     ) {
                         when (block) {
                             StatBlockType.COUNT -> AnimatedStatBlock(
