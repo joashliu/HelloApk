@@ -7106,6 +7106,7 @@ fun LedgerContent(
                 LayerMath.livePinnedGeometry(nextRootY, pinRootY, headerHeightPxForBand, maxBandPx)
             }
             val bandFadeStart = LayerMath.pinnedBlurFadeStartFraction(maxBandPx, headerHeightPxForBand)
+            val statusInsetPxForPin = WindowInsets.statusBars.getTop(density)
             val pinnedStat = dayStats[pinnedKey] ?: DayStat(0.0, 0.0, false)
             Box(
                 modifier = Modifier
@@ -7132,7 +7133,7 @@ fun LedgerContent(
                             topStatsBottomInRoot + with(density) { 3.dp.toPx() }
                         }
                         val minPinRootY = rootTopInRoot +
-                            WindowInsets.statusBars.getTop(density) +
+                            statusInsetPxForPin +
                             with(density) { 42.dp.toPx() }
                         val bandTop = maxOf(
                             LayerMath.clampedPinRootY(pinRootY, freshPinRootY),
