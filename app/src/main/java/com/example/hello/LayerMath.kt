@@ -118,6 +118,25 @@ object LayerMath {
      * 淡出段一齊縮走，全濃到帶底貼住新 Header 頂，唔留半截淡模糊
      * 蓋住新 Header。帶高足 88dp 嗰陣同舊常數一致（60/88）。
      */
+    /**
+     * 置頂帶即時幾何：(帶高, push)。layout 階段用列表即時位置計，
+     * 唔用 composition 快照。下一個 Header 頂未到 pin+Header 高，
+     * push 必定 0、帶高足額，舊 Header 完整停喺 TopStats 底，
+     * 唔准因為快照慢一拍而留住縮入狀態（72.7 真機）。
+     * 推緊嗰陣帶底貼新 Header 頂、舊底貼新頂，冇罅冇重疊。
+     */
+    fun livePinnedGeometry(
+        nextHeaderRootY: Float?,
+        pinRootY: Float,
+        headerHeightPx: Float,
+        maxBandPx: Float
+    ): Pair<Float, Float> {
+        if (nextHeaderRootY == null) return maxBandPx to 0f
+        val bandH = pinnedBandHeightPx(nextHeaderRootY, pinRootY, maxBandPx)
+        val push = pushPx(nextHeaderRootY, pinRootY, headerHeightPx)
+        return bandH to push
+    }
+
     fun pinnedBlurFadeStartFraction(bandHeightPx: Float, headerHeightPx: Float): Float {
         if (bandHeightPx <= 0f) return 1f
         return (headerHeightPx / bandHeightPx).coerceIn(0f, 1f)

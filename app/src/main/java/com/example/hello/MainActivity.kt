@@ -3205,8 +3205,11 @@ LaunchedEffect(showKeyboard) {
                 modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()
             ) {
                 Box(Modifier.fillMaxSize().drawWithContent {
+                    // 唔好喺 draw 階段寫 state（72.6 navBlurFrame++）：每幀寫入
+                    // 會令成版不停失效重組，置頂 Header 快照跟唔切滾動，
+                    // 停低嗰陣仲留住推走緊嘅縮入狀態（72.7 真機）。
+                    // 切頁即時模糊由上面 LaunchedEffect 逐幀 bump 負責就夠。
                     navBlurLayer.record { this@drawWithContent.drawContent() }
-                    navBlurFrame++
                     drawContent()
                 }) {
 
@@ -7082,17 +7085,27 @@ fun LedgerContent(
         val pinned = pinnedState
         if (pinned != null) {
             val pinnedKey = pinned.key
-            val pushPx = pinned.pushPx
             val pinRootY = pinned.pinRootY
-            // 模糊帶底跟下一個 Header 頂走：新 Header 推緊上嚟嗰陣帶高縮短，
-            // 唔准固定 88dp 蓋住佢令佢消失（72.3 真機第三格成個唔見咗）
-            val bandHeightPx = LayerMath.pinnedBandHeightPx(
-                nextHeaderRootY = pinned.nextHeaderRootY,
-                pinRootY = pinRootY,
-                maxBandPx = with(density) { LayerMath.PINNED_BAND_HEIGHT_DP.dp.toPx() }
-            )
             val headerHeightPxForBand = with(density) { LayerMath.HEADER_HEIGHT_DP.dp.toPx() }
-            val bandFadeStart = LayerMath.pinnedBlurFadeStartFraction(bandHeightPx, headerHeightPxForBand)
+            val maxBandPx = with(density) { LayerMath.PINNED_BAND_HEIGHT_DP.dp.toPx() }
+            // ★ 72.8：帶高同 push 唔再用 composition 快照，改喺 layout 階段
+            // 即時讀列表位置計。快照慢一拍嗰陣，下一個 Header 明明未埋身
+            // （或者已經碌返落去），舊 Header 仲俾舊 push 推住縮入
+            // TopStats 後面，停低都唔回復（72.7 真機 18 號 Header）。
+            // layout 階段計：下一個 Header 頂未到 pin+60dp，push 必定 0，
+            // Header 完整停喺 TopStats 底，唔縮細、唔穿入。
+            val nextHeaderIndex = headerEntries.firstOrNull { it.value > pinned.index }?.value
+            val liveGeometry = {
+                val info = listState.layoutInfo
+                val nextVisible = if (nextHeaderIndex != null) {
+                    info.visibleItemsInfo.firstOrNull { it.index == nextHeaderIndex }
+                } else null
+                val nextRootY = if (nextVisible != null) {
+                    LayerMath.itemRootY(listViewportTopInRoot, info.beforeContentPadding, nextVisible.offset)
+                } else null
+                LayerMath.livePinnedGeometry(nextRootY, pinRootY, headerHeightPxForBand, maxBandPx)
+            }
+            val bandFadeStart = LayerMath.pinnedBlurFadeStartFraction(maxBandPx, headerHeightPxForBand)
             val pinnedStat = dayStats[pinnedKey] ?: DayStat(0.0, 0.0, false)
             Box(
                 modifier = Modifier
@@ -7101,16 +7114,30 @@ fun LedgerContent(
                     // 只低過全屏彈窗(100/200)；帶頂喺 pin 位 clip 住，唔升過 pin 位遮 TopStats
                     .zIndex(90f)
                     .fillMaxWidth()
-                    .height(with(density) { bandHeightPx.toDp() })
+                    .layout { measurable, constraints ->
+                        val bandH = liveGeometry().first.roundToInt().coerceAtLeast(0)
+                        val placeable = measurable.measure(
+                            constraints.copy(minHeight = bandH, maxHeight = bandH)
+                        )
+                        layout(placeable.width, bandH) { placeable.placeRelative(0, 0) }
+                    }
                     .offset {
                         // 帶頂用最新量度夾實：停 TopStats 底邊（篩選停成個 header 底），
-                        // 量度更新嗰幀都唔准穿入統計／圖表區
+                        // 量度更新嗰幀都唔准穿入統計／圖表區。
+                        // 再加下限：量度未更新嗰幀 topStatsBottom 可能係舊細值，
+                        // 帶頂唔准高過狀態欄底加縮細 chips 高度，唔准攝入 chips 行。
                         val freshPinRootY = if (filterMode) {
                             headerTopInRoot + headerHeightPx
                         } else {
                             topStatsBottomInRoot + with(density) { 3.dp.toPx() }
                         }
-                        val bandTop = LayerMath.clampedPinRootY(pinRootY, freshPinRootY)
+                        val minPinRootY = rootTopInRoot +
+                            WindowInsets.statusBars.getTop(density) +
+                            with(density) { 42.dp.toPx() }
+                        val bandTop = maxOf(
+                            LayerMath.clampedPinRootY(pinRootY, freshPinRootY),
+                            if (filterMode) 0f else minPinRootY
+                        )
                         IntOffset(0, (bandTop - rootTopInRoot).roundToInt())
                     }
                     .clipToBounds()
@@ -7150,7 +7177,7 @@ fun LedgerContent(
             ) {
                 Box(
                     Modifier.fillMaxWidth().height(60.dp)
-                        .offset { IntOffset(0, pushPx.roundToInt()) }
+                        .offset { IntOffset(0, liveGeometry().second.roundToInt()) }
                 ) {
                     DayHeader(
                         dateKey = pinnedKey,

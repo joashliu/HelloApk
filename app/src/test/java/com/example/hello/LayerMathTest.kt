@@ -238,4 +238,24 @@ class LayerMathTest {
         // 中午：12 小時 + 1 秒
         assertEquals(43_201_000L, LayerMath.millisUntilNextMidnight(at(19, 12, 0, 0)))
     }
+
+    @Test
+    fun livePinnedGeometry_atRest_headerFullSizeNeverShrunk() {
+        val pin = 300f; val headerH = 180f; val maxBand = 264f
+        // 下一個 Header 未埋身：push 0、帶高足額，Header 完整停 TopStats 底
+        var g = LayerMath.livePinnedGeometry(null, pin, headerH, maxBand)
+        assertEquals(maxBand, g.first, 0.001f); assertEquals(0f, g.second, 0.001f)
+        g = LayerMath.livePinnedGeometry(pin + headerH + 200f, pin, headerH, maxBand)
+        assertEquals(maxBand, g.first, 0.001f); assertEquals(0f, g.second, 0.001f)
+        // 啱啱掂到舊 Header 底：仍然完整，唔縮
+        g = LayerMath.livePinnedGeometry(pin + headerH, pin, headerH, maxBand)
+        assertEquals(0f, g.second, 0.001f)
+        // 推緊：舊底貼新頂，帶底貼新頂
+        g = LayerMath.livePinnedGeometry(pin + 90f, pin, headerH, maxBand)
+        assertEquals(90f, g.first, 0.001f)
+        assertEquals(pin + 90f, pin + g.second + headerH, 0.001f)
+        // 碌返落去（新 Header 離開）：即刻回復完整，唔留縮入狀態
+        g = LayerMath.livePinnedGeometry(pin + headerH + 50f, pin, headerH, maxBand)
+        assertEquals(0f, g.second, 0.001f)
+    }
 }
