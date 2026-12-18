@@ -4927,9 +4927,19 @@ fun FloatingNavBar(
                         drawContent()
                         // 折射副本：layer 係成行 icon，平移對返藥丸位置零偏離，
                         // shader 再將取樣點向中心拉（邊緣拉多、中心拉少）。
+                        // ★ shader coord 係 layer 座標，中心必須傳藥丸而家
+                        // 位置嘅中心（animatedOffset+pad+一半），唔可以寫死
+                        // 藥丸尺寸一半，否則右邊 tab 透鏡向第一格拉移晒位。
                         val strength = press.coerceIn(0f, 1.2f)
+                        // withTransform lambda 冇 Density receiver，dp 要喺外面轉 px
+                        val pillPadPx = 4.dp.toPx()
                         if (lensShader != null && strength > 0.01f) {
                             lensShader.setFloatUniform("size", pillInnerWidthPx, pillInnerHeightPx)
+                            lensShader.setFloatUniform(
+                                "center",
+                                LiquidGlassMath.lensCenterX(animatedOffset, pillPadPx, pillInnerWidthPx),
+                                LiquidGlassMath.lensCenterY(pillPadPx, pillInnerHeightPx)
+                            )
                             lensShader.setFloatUniform("strength", strength)
                             lensShader.setFloatUniform("fingerX", fingerNormX)
                             navLensLayer.renderEffect =
@@ -4939,8 +4949,6 @@ fun FloatingNavBar(
                         } else {
                             navLensLayer.renderEffect = null
                         }
-                        // withTransform lambda 冇 Density receiver，dp 要喺外面轉 px
-                        val pillPadPx = 4.dp.toPx()
                         withTransform({
                             translate(
                                 -(animatedOffset + pillPadPx),
@@ -5041,11 +5049,14 @@ fun FloatingNavBar(
 private const val NAV_LENS_AGSL = """
 uniform shader content;
 uniform float2 size;
+uniform float2 center;
 uniform float strength;
 uniform float fingerX;
 half4 main(float2 coord) {
-    float2 c = size * 0.5;
-    float2 d = (coord - c) / c;
+    // coord 係成行 layer 座標，center 係藥丸而家位置嘅中心（layer 座標），
+    // size 只係藥丸尺寸，用嚟正規化距離。中心點取樣映射返中心，零偏離。
+    float2 c = center;
+    float2 d = (coord - c) / (size * 0.5);
     float r2 = clamp(dot(d, d), 0.0, 1.0);
     float k = strength * 0.16 * (0.35 + 0.65 * r2);
     float ca = strength * 0.006 * r2;

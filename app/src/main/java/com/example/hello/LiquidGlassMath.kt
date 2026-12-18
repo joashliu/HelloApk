@@ -30,6 +30,27 @@ object LiquidGlassMath {
         return s * LENS_MAX_PULL * (LENS_CENTER_RATIO + (1f - LENS_CENTER_RATIO) * r)
     }
 
+    /**
+     * 透鏡中心（layer 座標）：navLensLayer 係成行 icon 嘅 layer，
+     * shader coord 係 layer 座標，唔係藥丸局部座標。中心必須係
+     * 藥丸而家位置嘅中心（offset + pad + 藥丸一半），唔可以寫死
+     * 藥丸尺寸一半——寫死咗藥丸去到右邊 tab，取樣就向第一格
+     * 中心拉，成個 icon 移晒位（72.4 真機回報）。
+     */
+    fun lensCenterX(pillOffsetPx: Float, pillPadPx: Float, pillInnerWidthPx: Float): Float =
+        pillOffsetPx + pillPadPx + pillInnerWidthPx * 0.5f
+
+    fun lensCenterY(pillPadPx: Float, pillInnerHeightPx: Float): Float =
+        pillPadPx + pillInnerHeightPx * 0.5f
+
+    /**
+     * 取樣映射（同 shader 一致）：sample = center + (coord-center)*(1-k)。
+     * coord 正正喺中心時 sample 必須等於中心，任何 tab 位置都零偏離；
+     * 呢個係藥丸停喺掣上方時 icon/文字同下邊對齊嘅保證。
+     */
+    fun lensSample(coord: Float, center: Float, r2: Float, strength: Float): Float =
+        center + (coord - center) * (1f - lensPull(r2, strength))
+
     /** 色散量：跟 r2 同 strength 走，中心零、邊緣先有。 */
     fun chromatic(r2: Float, strength: Float): Float =
         strength.coerceIn(0f, 1.2f) * CHROMATIC_MAX * r2.coerceIn(0f, 1f)
