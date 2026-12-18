@@ -4939,10 +4939,12 @@ fun FloatingNavBar(
                         } else {
                             navLensLayer.renderEffect = null
                         }
+                        // withTransform lambda 冇 Density receiver，dp 要喺外面轉 px
+                        val pillPadPx = 4.dp.toPx()
                         withTransform({
                             translate(
-                                -(animatedOffset + 4.dp.toPx()),
-                                -4.dp.toPx()
+                                -(animatedOffset + pillPadPx),
+                                -pillPadPx
                             )
                         }) {
                             drawLayer(navLensLayer)
