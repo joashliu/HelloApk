@@ -5152,6 +5152,15 @@ fun formatTimeMin(min: Int): String {
 
 private data class DayStat(val income: Double, val expense: Double, val isGroupDeleting: Boolean)
 
+/** 置頂 Header 狀態快照：同一個 derived 一次過計晒，唔分開讀避免慢一拍。 */
+private data class PinnedHeaderState(
+    val key: String,
+    val index: Int,
+    val pushPx: Float,
+    val pinRootY: Float,
+    val nextHeaderRootY: Float?
+)
+
 @Composable
 private fun TopModeCardSwapContainer(
     filterMode: Boolean,
@@ -6014,20 +6023,15 @@ fun LedgerContent(
             val next = headerEntries.firstOrNull { it.value > current.value }
             val nextVisible = if (next != null) visible.firstOrNull { it.index == next.value } else null
             val headerH = with(density) { 60.dp.toPx() }
-            val push = if (nextVisible != null) {
-                val nextRootY = itemRootY(nextVisible.offset)
+            val nextRootY = if (nextVisible != null) itemRootY(nextVisible.offset) else null
+            val push = if (nextRootY != null) {
                 LayerMath.pushPx(nextRootY, pinRootY, headerH)
             } else 0f
-            Triple(current.key, push, pinRootY)
+            PinnedHeaderState(current.key, current.value, push, pinRootY, nextRootY)
         }
     }
-    // 置頂 Header 嘅列表 index：佢同之前嘅真 Header 全部隱藏，唔准透出統計區
-    val pinnedIndexState by remember(headerEntries) {
-        derivedStateOf {
-            val key = pinnedState?.first ?: return@derivedStateOf null
-            headerEntries.firstOrNull { it.key == key }?.value
-        }
-    }
+    // 置頂 index 直接用 pinnedState 同一份快照，唔經多一層 derived，
+    // 避免切換嗰幀隱藏慢一拍、兩個 Header 同時出（72.3 真機）
     val listContent: LazyListScope.() -> Unit = {
         var prevVisibleYear: Int? = null
         displayGroups.forEachIndexed { index, (dateKey, dayRecords) ->
@@ -6067,7 +6071,7 @@ fun LedgerContent(
                             // 直接讀 pinnedState（draw phase），唔經多一層 derived，避免隱藏慢一拍重影
                             .graphicsLayer {
                                 alpha = LayerMath.realHeaderAlphaByIndex(
-                                    headerIndexByDate[dateKey], pinnedIndexState
+                                    headerIndexByDate[dateKey], pinnedState?.index
                                 )
                             }
                             .background(SURFACE_BG)
@@ -7052,7 +7056,18 @@ fun LedgerContent(
         // 下一個 Header 嚟推走舊嗰個，舊嗰個喺帶頂裁走，唔准滾入 TopStats
         val pinned = pinnedState
         if (pinned != null) {
-            val (pinnedKey, pushPx, pinRootY) = pinned
+            val pinnedKey = pinned.key
+            val pushPx = pinned.pushPx
+            val pinRootY = pinned.pinRootY
+            // 模糊帶底跟下一個 Header 頂走：新 Header 推緊上嚟嗰陣帶高縮短，
+            // 唔准固定 88dp 蓋住佢令佢消失（72.3 真機第三格成個唔見咗）
+            val bandHeightPx = LayerMath.pinnedBandHeightPx(
+                nextHeaderRootY = pinned.nextHeaderRootY,
+                pinRootY = pinRootY,
+                maxBandPx = with(density) { LayerMath.PINNED_BAND_HEIGHT_DP.dp.toPx() }
+            )
+            val headerHeightPxForBand = with(density) { LayerMath.HEADER_HEIGHT_DP.dp.toPx() }
+            val bandFadeStart = LayerMath.pinnedBlurFadeStartFraction(bandHeightPx, headerHeightPxForBand)
             val pinnedStat = dayStats[pinnedKey] ?: DayStat(0.0, 0.0, false)
             Box(
                 modifier = Modifier
@@ -7061,7 +7076,7 @@ fun LedgerContent(
                     // 只低過全屏彈窗(100/200)；帶頂喺 pin 位 clip 住，唔升過 pin 位遮 TopStats
                     .zIndex(90f)
                     .fillMaxWidth()
-                    .height(LayerMath.PINNED_BAND_HEIGHT_DP.dp)
+                    .height(with(density) { bandHeightPx.toDp() })
                     .offset {
                         // 帶頂用最新量度夾實：停 TopStats 底邊（篩選停成個 header 底），
                         // 量度更新嗰幀都唔准穿入統計／圖表區
@@ -7092,7 +7107,7 @@ fun LedgerContent(
                             drawRect(
                                 brush = Brush.verticalGradient(
                                     0f to Color.Black,
-                                    LayerMath.PINNED_BLUR_FADE_START_FRACTION to Color.Black,
+                                    bandFadeStart to Color.Black,
                                     1f to Color.Transparent
                                 ),
                                 blendMode = BlendMode.DstIn
@@ -7102,7 +7117,7 @@ fun LedgerContent(
                         drawRect(
                             brush = Brush.verticalGradient(
                                 0f to SURFACE_BG.copy(alpha = 0.35f),
-                                LayerMath.PINNED_BLUR_FADE_START_FRACTION to SURFACE_BG.copy(alpha = 0.35f),
+                                bandFadeStart to SURFACE_BG.copy(alpha = 0.35f),
                                 1f to SURFACE_BG.copy(alpha = 0f)
                             )
                         )

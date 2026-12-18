@@ -170,4 +170,56 @@ class LayerMathTest {
         assertEquals(500f, LayerMath.clampedPinRootY(420f, 500f), 0.001f)
         assertEquals(500f, LayerMath.clampedPinRootY(500f, 420f), 0.001f)
     }
+
+    // ===== 模糊帶底跟新 Header 頂（72.3 真機：推到成個唔見咗）=====
+
+    @Test
+    fun pinnedBandHeight_shrinksToNextHeaderTop_neverCoversIt() {
+        val pin = 480f
+        val maxBand = 264f // 88dp
+        // 下一個 Header 未入可見範圍：用足帶高
+        assertEquals(maxBand, LayerMath.pinnedBandHeightPx(null, pin, maxBand), 0.001f)
+        // 下一個 Header 仲喺帶底下面：用足帶高
+        assertEquals(maxBand, LayerMath.pinnedBandHeightPx(pin + 400f, pin, maxBand), 0.001f)
+        // 新 Header 入咗帶範圍：帶底貼住佢頂，唔蓋住佢
+        assertEquals(200f, LayerMath.pinnedBandHeightPx(pin + 200f, pin, maxBand), 0.001f)
+        // 推到一半：帶高得返半個 Header，舊 Header 上半裁走、新 Header 清晰相貼
+        assertEquals(90f, LayerMath.pinnedBandHeightPx(pin + 90f, pin, maxBand), 0.001f)
+        // 新 Header 到 pin 線：帶高 0，切換置頂冇空窗
+        assertEquals(0f, LayerMath.pinnedBandHeightPx(pin, pin, maxBand), 0.001f)
+        assertEquals(0f, LayerMath.pinnedBandHeightPx(pin - 50f, pin, maxBand), 0.001f)
+    }
+
+    @Test
+    fun pinnedBand_oldBottomTouchesNextTop_noGapNoOverlap() {
+        // 推走全程：舊 Header 底（pin+push+headerH）== 新 Header 頂，
+        // 帶底（pin+bandH）== 新 Header 頂，冇罅位、冇重疊、冇消失段
+        val pin = 480f
+        val headerH = 180f
+        val maxBand = 264f
+        var nextY = pin + maxBand
+        while (nextY >= pin) {
+            val push = LayerMath.pushPx(nextY, pin, headerH)
+            val bandH = LayerMath.pinnedBandHeightPx(nextY, pin, maxBand)
+            if (nextY <= pin + headerH) {
+                assertEquals(nextY, pin + push + headerH, 0.001f)
+            }
+            assertEquals(nextY, pin + bandH, 0.001f)
+            nextY -= 15f
+        }
+    }
+
+    @Test
+    fun pinnedBlurFadeStart_shrinksWithBand() {
+        val headerH = 180f
+        // 足帶高：同舊常數一致 60/88
+        assertEquals(
+            LayerMath.PINNED_BLUR_FADE_START_FRACTION,
+            LayerMath.pinnedBlurFadeStartFraction(264f, headerH), 0.01f
+        )
+        // 帶高縮到 Header 高：全濃到帶底，冇淡出段蓋新 Header
+        assertEquals(1f, LayerMath.pinnedBlurFadeStartFraction(headerH, headerH), 0.001f)
+        assertEquals(1f, LayerMath.pinnedBlurFadeStartFraction(90f, headerH), 0.001f)
+        assertEquals(1f, LayerMath.pinnedBlurFadeStartFraction(0f, headerH), 0.001f)
+    }
 }
