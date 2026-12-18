@@ -3164,6 +3164,14 @@ LaunchedEffect(showKeyboard) {
     // ★ 72.6：頁面內容每錄一幀就 bump，模糊帶 drawBehind 讀佢嚟失效重畫，
     // 模糊副本即時跟內容，唔使等下一次重組（㩒實藥丸拖動嗰陣曾經清晰半秒先模糊返）
     var navBlurFrame by remember { mutableIntStateOf(0) }
+    // ★ 切頁後頭 ~0.75 秒逐幀 bump：由其他頁切返記賬頁嗰陣，
+    // 模糊帶唔使等頁面重組/錄影失效先更新，一切換已經係模糊狀態
+    LaunchedEffect(currentPage) {
+        repeat(45) {
+            androidx.compose.runtime.withFrameNanos { }
+            navBlurFrame++
+        }
+    }
     var rootHeightPx by remember { mutableFloatStateOf(0f) }
     Box(Modifier.fillMaxSize().background(SURFACE_BG)
         .onSizeChanged { rootHeightPx = it.height.toFloat() }) {
