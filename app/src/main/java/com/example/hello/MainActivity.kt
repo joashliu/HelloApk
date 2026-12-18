@@ -6207,7 +6207,7 @@ fun LedgerContent(
                         // 模糊只畫喺頂部區自己範圍入面，唔准向下伸出遮住日期 Header 同項目；
                         // 日期 Header 嗰段由置頂 overlay 用同一配方接住，唔留罅
                         val bottom = size.height
-                        topBlurLayer.renderEffect = getCachedBlurEffect(64)
+                        topBlurLayer.renderEffect = getCachedBlurEffect(96) // 72.8 蒙到讀唔出字
                         with(drawContext.canvas) {
                             saveLayer(
                                 androidx.compose.ui.geometry.Rect(0f, top, size.width, bottom),
@@ -6232,10 +6232,10 @@ fun LedgerContent(
                         }
                         drawRect(
                             brush = Brush.verticalGradient(
-                                0f to SURFACE_BG.copy(alpha = 0.35f),
-                                0.75f to SURFACE_BG.copy(alpha = 0.35f),
+                                0f to SURFACE_BG.copy(alpha = 0.68f),
+                                0.75f to SURFACE_BG.copy(alpha = 0.68f),
                                 // 底邊唔好加濃：之前 0.82 將罅位模糊洗成實白，睇唔到模糊
-                                1f to SURFACE_BG.copy(alpha = 0.35f),
+                                1f to SURFACE_BG.copy(alpha = 0.68f),
                                 startY = top,
                                 endY = bottom
                             ),
@@ -7142,7 +7142,7 @@ fun LedgerContent(
                     }
                     .clipToBounds()
                     .drawBehind {
-                        listBlurLayer.renderEffect = getCachedBlurEffect(64)
+                        listBlurLayer.renderEffect = getCachedBlurEffect(96) // 72.8 蒙到讀唔出字
                         with(drawContext.canvas) {
                             saveLayer(
                                 androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
@@ -7168,8 +7168,8 @@ fun LedgerContent(
                         }
                         drawRect(
                             brush = Brush.verticalGradient(
-                                0f to SURFACE_BG.copy(alpha = 0.35f),
-                                bandFadeStart to SURFACE_BG.copy(alpha = 0.35f),
+                                0f to SURFACE_BG.copy(alpha = 0.68f),
+                                bandFadeStart to SURFACE_BG.copy(alpha = 0.68f),
                                 1f to SURFACE_BG.copy(alpha = 0f)
                             )
                         )
@@ -7201,7 +7201,7 @@ fun LedgerContent(
                     .height(with(density) { statusInsetPx.toDp() })
                     .drawBehind {
                         if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) return@drawBehind
-                        statusBlurLayer.renderEffect = getCachedBlurEffect(64)
+                        statusBlurLayer.renderEffect = getCachedBlurEffect(96) // 72.8 蒙到讀唔出字
                         with(drawContext.canvas) {
                             saveLayer(
                                 androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
@@ -7219,7 +7219,7 @@ fun LedgerContent(
                             )
                             restore()
                         }
-                        drawRect(SURFACE_BG.copy(alpha = 0.35f))
+                        drawRect(SURFACE_BG.copy(alpha = 0.68f))
                     }
             )
         }
