@@ -4791,6 +4791,9 @@ fun FloatingNavBar(
     val latestSize by rememberUpdatedState(items.size)
     var bubbleOffset by remember { mutableFloatStateOf(selectedIndex * tabWidthPx) }
     var isDragging by remember { mutableStateOf(false) }
+    // ★ Liquid Glass：㩒住狀態 + 手指喺藥丸入面嘅相對位置（-1 左 .. 1 右），高光跟手指走
+    var isPressed by remember { mutableStateOf(false) }
+    var fingerNormX by remember { mutableFloatStateOf(0f) }
     // ★ 導航欄果凍變形：拖膠囊方向同距離驅動，-1（左）..1（右），封頂細量
     var dragStartOffset by remember { mutableFloatStateOf(selectedIndex * tabWidthPx) }
     var stretchTarget by remember { mutableFloatStateOf(0f) }
@@ -4803,12 +4806,49 @@ fun FloatingNavBar(
     LaunchedEffect(selectedIndex) { if (!isDragging) bubbleOffset = selectedIndex * tabWidthPx }
     val animatedOffset by animateFloatAsState(
         bubbleOffset,
-        if (isDragging) snap() else spring(
+        // 拖動唔死跟：硬 spring 少少滯後拉伸；放手吸附照舊無彈跳
+        if (isDragging) spring(stiffness = 900f, dampingRatio = 0.9f)
+        else spring(
             stiffness = Spring.StiffnessMediumLow,
             dampingRatio = Spring.DampingRatioNoBouncy
         ),
         label = "bubble"
     )
+    // ★ Liquid Glass 擠壓進度：低阻尼 spring，㩒住 overshoot 脹多啲，
+    // 鬆手 undershoot 縮細過原狀再彈返（彈兩下）。公式喺 LiquidGlassMath。
+    val pressProgress by animateFloatAsState(
+        targetValue = if (isPressed || isDragging) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.42f, stiffness = 420f),
+        label = "navPillPress"
+    )
+    // ★ 㩒落嗰下先 squash 壓扁（-1），跟住彈返 0，之後先脹出嚟
+    val squash = remember { Animatable(0f) }
+    LaunchedEffect(isPressed) {
+        if (isPressed) {
+            squash.snapTo(0f)
+            squash.animateTo(-1f, tween(durationMillis = 55))
+            squash.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 500f))
+        } else {
+            squash.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 500f))
+        }
+    }
+    // ★ 層次模型（z 序寫死，唔靠宣告次序估）：
+    // z0 條欄玻璃背景（唔郁，之前真機話基本上完美）
+    // z1 icon/文字行，錄入 layer 畀藥丸折射，同時正常畫一次
+    // z2 藥丸：唔透明底遮住 z1 原 icon（唔重影）+ 折射副本 + 高光
+    // z3 觸控層最上，藥丸/icon 本身唔接觸控
+    val navContentLayer = rememberGraphicsLayer()
+    val navLensLayer = rememberGraphicsLayer()
+    // Android 13+ 先有 RuntimeShader；舊機 lensShader=null，行 fallback：
+    // 藥丸照 squash/脹出/高光/陰影，只係底下 icon 唔彎曲，唔 crash。
+    val lensShader = remember {
+        if (Build.VERSION.SDK_INT >= 33) {
+            android.graphics.RuntimeShader(NAV_LENS_AGSL)
+        } else null
+    }
+    val pillInnerWidthPx = tabWidthPx - with(density) { 8.dp.toPx() }
+    val pillInnerHeightPx = with(density) { (NAV_HEIGHT - 8.dp).toPx() }
+    val pillShape = RoundedCornerShape((NAV_HEIGHT - 8.dp) / 2)
 
     Box(
         modifier = modifier
@@ -4830,12 +4870,130 @@ fun FloatingNavBar(
             )
             .border(1.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(NAV_HEIGHT / 2))
     ) {
+        // z1：icon/文字行。錄兩份 layer：一份正常畫，一份畀藥丸折射
+        // （唔可以同一 layer 又 plain 畫又加 renderEffect，會互相污染）。
+        Row(
+            Modifier.fillMaxSize().drawWithContent {
+                navContentLayer.record { this@drawWithContent.drawContent() }
+                navLensLayer.record { this@drawWithContent.drawContent() }
+                drawLayer(navContentLayer)
+            }
+        ) {
+            items.forEachIndexed { idx, item ->
+                val sel = idx == selectedIndex
+                val tint = if (sel) BRAND_PRIMARY_DARK else Color(0xFF636366)
+                Box(Modifier.width(tabWidthDp).fillMaxHeight(),
+                    contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        // icon 上、文字下，置中對齊
+                        val iconSize = 18.dp
+                        val gap = 1.dp
+                        val fontSize = 11.sp
+                        Icon(item.icon, item.label, tint = tint,
+                            modifier = Modifier.size(iconSize))
+                        Spacer(Modifier.height(gap))
+                        Text(item.label, fontSize = fontSize,
+                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
+                            color = tint)
+                    }
+                }
+            }
+        }
+        // z2：Liquid Glass 藥丸。脹高溢出條欄上下，唔 clip 邊；
+        // 底唔透明遮住原 icon，折射副本喺上面，icon 唔會俾蒙住亦唔重影。
+        val press = pressProgress
+        Box(
+            Modifier
+                .offset { IntOffset(animatedOffset.roundToInt(), 0) }
+                .width(tabWidthDp).fillMaxHeight().padding(horizontal = 4.dp, vertical = 4.dp)
+                .graphicsLayer {
+                    scaleX = LiquidGlassMath.pillScaleX(press, squash.value)
+                    scaleY = LiquidGlassMath.pillScaleY(press, squash.value)
+                }
+                .shadow(
+                    LiquidGlassMath.pillShadowDp(press).dp,
+                    pillShape, clip = false
+                )
+        ) {
+            Box(
+                Modifier.fillMaxSize()
+                    .clip(pillShape)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.White.copy(alpha = 0.96f), Color.White.copy(alpha = 0.88f))
+                        )
+                    )
+                    .drawWithContent {
+                        drawContent()
+                        // 折射副本：layer 係成行 icon，平移對返藥丸位置零偏離，
+                        // shader 再將取樣點向中心拉（邊緣拉多、中心拉少）。
+                        val strength = press.coerceIn(0f, 1.2f)
+                        if (lensShader != null && strength > 0.01f) {
+                            lensShader.setFloatUniform("size", pillInnerWidthPx, pillInnerHeightPx)
+                            lensShader.setFloatUniform("strength", strength)
+                            lensShader.setFloatUniform("fingerX", fingerNormX)
+                            navLensLayer.renderEffect =
+                                android.graphics.RenderEffect.createRuntimeShaderEffect(
+                                    lensShader, "content"
+                                ).asComposeRenderEffect()
+                        } else {
+                            navLensLayer.renderEffect = null
+                        }
+                        // withTransform lambda 冇 Density receiver，dp 要喺外面轉 px
+                        val pillPadPx = 4.dp.toPx()
+                        withTransform({
+                            translate(
+                                -(animatedOffset + pillPadPx),
+                                -pillPadPx
+                            )
+                        }) {
+                            drawLayer(navLensLayer)
+                        }
+                    }
+            )
+            // specular 高光：頂邊跟手指位置嘅光暈，㩒住變光；底邊反光
+            Box(
+                Modifier.fillMaxSize().clip(pillShape).background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = (0.10f + 0.32f * press).coerceIn(0f, 0.55f)),
+                            Color.Transparent
+                        ),
+                        center = Offset(
+                            (fingerNormX * 0.5f + 0.5f) * pillInnerWidthPx,
+                            0f
+                        ),
+                        radius = pillInnerWidthPx * 0.75f
+                    )
+                )
+            )
+            Box(
+                Modifier.fillMaxSize().clip(pillShape)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.White.copy(alpha = (0.18f - 0.06f * press).coerceIn(0.05f, 0.25f)),
+                            0.45f to Color.Transparent,
+                            1f to Color.White.copy(alpha = (0.04f + 0.14f * press).coerceIn(0f, 0.25f))
+                        )
+                    )
+                    .border(
+                        (1f + 0.5f * press.coerceIn(0f, 1f)).dp,
+                        Color.White.copy(alpha = (0.85f + 0.15f * press).coerceIn(0f, 1f)),
+                        pillShape
+                    )
+            )
+        }
+        // z3：觸控層。㩒同一個 tab 照舊通知（記帳頁滾到頂），
+        // 拖動切 tab、放手吸附照舊，另加 isPressed/fingerNormX 驅動液體效果。
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val downX = down.position.x
                     val pid = down.id
+                    isPressed = true
+                    fingerNormX = ((downX - (animatedOffset + tabWidthPx / 2f)) /
+                        (tabWidthPx / 2f)).coerceIn(-1f, 1f)
                     var dx = 0f; var dragged = false
                     while (true) {
                         val e = awaitPointerEvent()
@@ -4852,8 +5010,12 @@ fun FloatingNavBar(
                                 if (i != latestSel) latestOnChange(i)
                             }
                             stretchTarget = 0f
-                            isDragging = false; break
+                            isDragging = false
+                            isPressed = false
+                            break
                         }
+                        fingerNormX = ((c.position.x - (animatedOffset + tabWidthPx / 2f)) /
+                            (tabWidthPx / 2f)).coerceIn(-1f, 1f)
                         val d = c.positionChange().x; dx += d
                         if (!dragged && abs(dx) > vc.touchSlop) {
                             dragged = true; isDragging = true; dragStartOffset = bubbleOffset
@@ -4868,54 +5030,39 @@ fun FloatingNavBar(
                     }
                 }
             }
-        }) {
-            // 玻璃指示器藥丸：拖動時放大少少，完整顯示唔俾切邊
-            val navIndicatorScale by animateFloatAsState(
-                targetValue = if (isDragging) 1.06f else 1f,
-                animationSpec = spring(dampingRatio = 0.7f, stiffness = 600f),
-                label = "navIndicatorScale"
-            )
-            Box(
-                Modifier
-                    .offset { IntOffset(animatedOffset.roundToInt(), 0) }
-                    .width(tabWidthDp).fillMaxHeight().padding(horizontal = 4.dp, vertical = 4.dp)
-                    .graphicsLayer {
-                        scaleX = navIndicatorScale
-                        scaleY = navIndicatorScale
-                    }
-                    .shadow(6.dp, RoundedCornerShape((NAV_HEIGHT - 12.dp) / 2), clip = false)
-                    .clip(RoundedCornerShape((NAV_HEIGHT - 12.dp) / 2))
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.White.copy(alpha = 0.98f), Color.White.copy(alpha = 0.82f))
-                        )
-                    )
-                    .border(1.dp, Color.White.copy(alpha = 0.95f), RoundedCornerShape((NAV_HEIGHT - 12.dp) / 2))
-            )
-            Row(Modifier.fillMaxSize()) {
-                items.forEachIndexed { idx, item ->
-                    val sel = idx == selectedIndex
-                    val tint = if (sel) BRAND_PRIMARY_DARK else Color(0xFF636366)
-                    Box(Modifier.width(tabWidthDp).fillMaxHeight(),
-                        contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            // icon 上、文字下，置中對齊
-                            val iconSize = 18.dp
-                            val gap = 1.dp
-                            val fontSize = 11.sp
-                            Icon(item.icon, item.label, tint = tint,
-                                modifier = Modifier.size(iconSize))
-                            Spacer(Modifier.height(gap))
-                            Text(item.label, fontSize = fontSize,
-                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
-                                color = tint)
-                        }
-                    }
-                }
-            }
-        }
+        })
     }
 }
+
+// Liquid Glass 折射 shader（AGSL，Android 13+）。
+// 取樣點向中心拉：k = strength*0.16*(0.35+0.65*r2)，同 LiquidGlassMath.lensPull 一致，
+// 中心拉少、邊緣拉多 = 非均勻透鏡放大；RGB 取樣差極輕微色散；
+// rim 高光頂邊最光、跟手指位置，㩒住變光。
+private const val NAV_LENS_AGSL = """
+uniform shader content;
+uniform float2 size;
+uniform float strength;
+uniform float fingerX;
+half4 main(float2 coord) {
+    float2 c = size * 0.5;
+    float2 d = (coord - c) / c;
+    float r2 = clamp(dot(d, d), 0.0, 1.0);
+    float k = strength * 0.16 * (0.35 + 0.65 * r2);
+    float ca = strength * 0.006 * r2;
+    half4 col;
+    col.r = content.eval(c + (coord - c) * (1.0 - k - ca)).r;
+    col.g = content.eval(c + (coord - c) * (1.0 - k)).g;
+    col.b = content.eval(c + (coord - c) * (1.0 - k + ca)).b;
+    col.a = content.eval(c + (coord - c) * (1.0 - k)).a;
+    float rim = smoothstep(0.70, 1.0, sqrt(r2));
+    float topLight = clamp(-d.y, 0.0, 1.0);
+    float fingerLight = clamp(1.0 - abs(d.x - fingerX), 0.0, 1.0);
+    float spec = rim * (0.06 + 0.30 * strength) * (0.40 + 0.60 * topLight) * (0.60 + 0.40 * fingerLight);
+    col.rgb += half3(spec);
+    col.a = max(col.a, half(spec));
+    return col;
+}
+"""
 
 // =========================================================
 //  ★ NotificationAccessGuide
