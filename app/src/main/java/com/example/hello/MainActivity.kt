@@ -5825,6 +5825,13 @@ fun LedgerContent(
             Triple(current.key, push, pinRootY)
         }
     }
+    // 置頂 Header 嘅列表 index：佢同之前嘅真 Header 全部隱藏，唔准透出統計區
+    val pinnedIndexState by remember(headerEntries) {
+        derivedStateOf {
+            val key = pinnedState?.first ?: return@derivedStateOf null
+            headerEntries.firstOrNull { it.key == key }?.value
+        }
+    }
     val listContent: LazyListScope.() -> Unit = {
         var prevVisibleYear: Int? = null
         displayGroups.forEachIndexed { index, (dateKey, dayRecords) ->
@@ -5862,7 +5869,11 @@ fun LedgerContent(
                     Box(
                         modifier = Modifier.fillMaxWidth().height(60.dp)
                             // 直接讀 pinnedState（draw phase），唔經多一層 derived，避免隱藏慢一拍重影
-                            .graphicsLayer { alpha = LayerMath.realHeaderAlpha(dateKey, pinnedState?.first) }
+                            .graphicsLayer {
+                                alpha = LayerMath.realHeaderAlphaByIndex(
+                                    headerIndexByDate[dateKey], pinnedIndexState
+                                )
+                            }
                             .background(SURFACE_BG)
                     ) {
                         DayHeader(dateKey = dateKey, income = stat.income, expense = stat.expense, listState = listState, onClick = { dateJumpInitialKey = dateKey })
@@ -6850,12 +6861,22 @@ fun LedgerContent(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    // z 最高（記賬頁內）：50 高過頂部 Column(1)/頁面層(1)/底部提示(20)，
+                    // z 最高（記賬頁內）：90 高過頂部 Column(1)/統計圖表/底部提示(20)，
                     // 只低過全屏彈窗(100/200)；帶頂喺 pin 位 clip 住，唔升過 pin 位遮 TopStats
-                    .zIndex(50f)
+                    .zIndex(90f)
                     .fillMaxWidth()
                     .height(LayerMath.PINNED_BAND_HEIGHT_DP.dp)
-                    .offset { IntOffset(0, (pinRootY - rootTopInRoot).roundToInt()) }
+                    .offset {
+                        // 帶頂用最新量度夾實：停 TopStats 底邊（篩選停成個 header 底），
+                        // 量度更新嗰幀都唔准穿入統計／圖表區
+                        val freshPinRootY = if (filterMode) {
+                            headerTopInRoot + headerHeightPx
+                        } else {
+                            topStatsBottomInRoot + with(density) { 3.dp.toPx() }
+                        }
+                        val bandTop = LayerMath.clampedPinRootY(pinRootY, freshPinRootY)
+                        IntOffset(0, (bandTop - rootTopInRoot).roundToInt())
+                    }
                     .clipToBounds()
                     .drawBehind {
                         listBlurLayer.renderEffect = getCachedBlurEffect(64)
@@ -8551,6 +8572,8 @@ fun CalendarContent(
     // 月曆格仔左右滑切換月份：完全跟手，過一半先跳去下一個月，唔過一半退返原位
     var monthSwipeOffsetPx by remember { mutableFloatStateOf(0f) }
     var monthSwipeWidthPx by remember { mutableFloatStateOf(0f) }
+    // 一行星期狀態滑動中：切星期唔切月，標題／統計唔跟住滾
+    var swipeWeekMode by remember { mutableStateOf(false) }
     LaunchedEffect(safeMonthKey) { monthSwipeOffsetPx = 0f }
     var displayMode by remember { mutableIntStateOf(0) }
 
@@ -9026,9 +9049,35 @@ fun CalendarContent(
     val latestPrevUi by rememberUpdatedState(prevCalendarUi)
     val latestNextUi by rememberUpdatedState(nextCalendarUi)
     val latestOnMonthChange by rememberUpdatedState(onMonthChange)
+    val latestSelectedDay by rememberUpdatedState(selectedDay)
+    val latestCollapseP by rememberUpdatedState(collapseP)
     var monthSettleJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     // 未完成嘅切月：動畫未播完就再滑，要即刻落實，唔可以俾取消食咗
     val pendingMonthTarget = remember { arrayOf<String?>(null) }
+    val pendingWeekTarget = remember { arrayOf<CalendarWeekMath.Ymd?>(null) }
+
+    // 一行星期狀態切星期落實：選中日 ±7 日，跨月先轉月份，詳情跟住換日
+    fun applyWeekShift(target: CalendarWeekMath.Ymd) {
+        if (target.monthKey != latestSafeMonthKey) {
+            val ui = when (target.monthKey) {
+                latestPrevUi.monthKey -> latestPrevUi
+                latestNextUi.monthKey -> latestNextUi
+                else -> calendarUiLocalCache[target.monthKey]
+            }
+            if (ui != null) safeUiState = ui
+            monthDirection = if (target.monthKey > latestSafeMonthKey) 1 else -1
+            safeMonthKey = target.monthKey
+            latestOnMonthChange(target.monthKey)
+        }
+        selectedDay = target.day
+        selectedRowIdx = CalendarWeekMath.rowIndexInMonth(target)
+        selectedColIdx = CalendarWeekMath.colIndex(target)
+        cachedSelectedDay = target.day
+        cachedSelectedRowIdx = CalendarWeekMath.rowIndexInMonth(target)
+        cachedSelectedCol = CalendarWeekMath.colIndex(target)
+        detailExpandedId = null
+        scope.launch { detailScrollState.scrollTo(0) }
+    }
     val monthSwipeGesture = Modifier.pointerInput(Unit) {
         val velocityTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
         val touchSlop = viewConfiguration.touchSlop
@@ -9046,6 +9095,18 @@ fun CalendarContent(
                     monthSwipeOffsetPx = 0f
                     latestOnMonthChange(pending)
                 }
+                val pendingWeek = pendingWeekTarget[0]
+                if (pendingWeek != null) {
+                    pendingWeekTarget[0] = null
+                    applyWeekShift(pendingWeek)
+                    monthSwipeOffsetPx = 0f
+                    swipeWeekMode = false
+                }
+                // 落手嗰刻定規則：一行星期＋詳情全展開就切星期，其他照舊切月
+                val weekMode = CalendarWeekMath.isWeekSwipeState(
+                    latestSelectedDay != null, latestCollapseP
+                )
+                val weekStartDay = latestSelectedDay
                 monthSettleJob?.cancel()
                 velocityTracker.resetTracking()
                 velocityTracker.addPosition(down.uptimeMillis, down.position)
@@ -9068,11 +9129,12 @@ fun CalendarContent(
                             kotlin.math.abs(totalDx) > kotlin.math.abs(totalDy)
                         ) {
                             claimed = true
+                            swipeWeekMode = weekMode
                             val w = monthSwipeWidthPx.coerceAtLeast(1f)
                             monthSwipeOffsetPx = totalDx.coerceIn(-w, w)
-                            // 滑過一半即刻更新上方數字／Chips，唔等落地
-                            if (monthSwipeOffsetPx < -w / 2f) safeUiState = latestNextUi
-                            else if (monthSwipeOffsetPx > w / 2f) safeUiState = latestPrevUi
+                            // 滑過一半即刻更新上方數字／Chips，唔等落地（切星期唔郁統計）
+                            if (!weekMode && monthSwipeOffsetPx < -w / 2f) safeUiState = latestNextUi
+                            else if (!weekMode && monthSwipeOffsetPx > w / 2f) safeUiState = latestPrevUi
                             change.consume()
                         } else if (kotlin.math.abs(totalDy) > touchSlop * 1.5f &&
                             kotlin.math.abs(totalDy) > kotlin.math.abs(totalDx) * 1.5f
@@ -9094,8 +9156,26 @@ fun CalendarContent(
                     val shortSwipeDistance = w * 0.16f
                     val shortSwipeVelocity = 160f
                     monthSettleJob = scope.launch {
-                        when {
-                            off < -w / 2f || velocityX < -flingThreshold || (off < -shortSwipeDistance && velocityX < -shortSwipeVelocity) -> {
+                        val commitNext = off < -w / 2f || velocityX < -flingThreshold || (off < -shortSwipeDistance && velocityX < -shortSwipeVelocity)
+                        val commitPrev = off > w / 2f || velocityX > flingThreshold || (off > shortSwipeDistance && velocityX > shortSwipeVelocity)
+                        if (weekMode && weekStartDay != null && (commitNext || commitPrev)) {
+                            // 切星期：選中日 ±7 日（例 13-19 右滑去 6-12），唔係切月同一日
+                            val parts = latestSafeMonthKey.split("-")
+                            val target = CalendarWeekMath.shiftWeeks(
+                                parts[0].toInt(), parts[1].toInt(), weekStartDay,
+                                if (commitNext) 1 else -1
+                            )
+                            pendingWeekTarget[0] = target
+                            androidx.compose.animation.core.animate(monthSwipeOffsetPx, if (commitNext) -w else w, animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f)) { v, _ -> monthSwipeOffsetPx = v }
+                            applyWeekShift(target)
+                            pendingWeekTarget[0] = null
+                            monthSwipeOffsetPx = 0f
+                            swipeWeekMode = false
+                        } else if (weekMode) {
+                            androidx.compose.animation.core.animate(monthSwipeOffsetPx, 0f, animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f)) { v, _ -> monthSwipeOffsetPx = v }
+                            swipeWeekMode = false
+                        } else when {
+                            commitNext -> {
                                 pendingMonthTarget[0] = shiftMonthKey(latestSafeMonthKey, 1)
                                 androidx.compose.animation.core.animate(monthSwipeOffsetPx, -w, animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f)) { v, _ -> monthSwipeOffsetPx = v }
                                 monthDirection = 1
@@ -9112,7 +9192,7 @@ fun CalendarContent(
                                 monthSwipeOffsetPx = 0f
                                 latestOnMonthChange(targetKey)
                             }
-                            off > w / 2f || velocityX > flingThreshold || (off > shortSwipeDistance && velocityX > shortSwipeVelocity) -> {
+                            commitPrev -> {
                                 pendingMonthTarget[0] = shiftMonthKey(latestSafeMonthKey, -1)
                                 androidx.compose.animation.core.animate(monthSwipeOffsetPx, w, animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f)) { v, _ -> monthSwipeOffsetPx = v }
                                 monthDirection = -1
@@ -9174,7 +9254,7 @@ fun CalendarContent(
                                     titleRoll.animateTo(0f, tween(280, easing = FastOutSlowInEasing))
                                 }
                             }
-                            val titleShiftPx = if (monthSwipeWidthPx > 0f)
+                            val titleShiftPx = if (!swipeWeekMode && monthSwipeWidthPx > 0f)
                                 monthSwipeOffsetPx / monthSwipeWidthPx * titleStepPx else 0f
                             for (delta in -1..1) {
                                 val key = shiftMonthKey(safeMonthKey, delta)
@@ -9562,8 +9642,52 @@ fun CalendarContent(
                                 .onSizeChanged { monthSwipeWidthPx = it.width.toFloat() }
                                 .then(monthSwipeGesture)
                         ) {
+                            // 一行星期狀態：相鄰星期預覽（上／下星期嗰行跟住手指入嚟）
+                            if (swipeWeekMode && monthSwipeOffsetPx != 0f && monthSwipeWidthPx > 0f && selectedDay != null) {
+                                val deltaWeeks = if (monthSwipeOffsetPx < 0f) 1 else -1
+                                val target = CalendarWeekMath.shiftWeeks(year, month, selectedDay!!, deltaWeeks)
+                                val tCal = Calendar.getInstance().apply {
+                                    set(target.year, target.month - 1, 1)
+                                    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                                    set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                                }
+                                val tOffset = tCal.get(Calendar.DAY_OF_WEEK) - 1
+                                val tDays = tCal.getActualMaximum(Calendar.DAY_OF_MONTH)
+                                val tUi = when (target.monthKey) {
+                                    safeMonthKey -> safeUiState
+                                    prevCalendarUi.monthKey -> prevCalendarUi
+                                    nextCalendarUi.monthKey -> nextCalendarUi
+                                    else -> calendarUiLocalCache[target.monthKey] ?: CalendarUiState()
+                                }
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .offset {
+                                            IntOffset(
+                                                (monthSwipeOffsetPx + if (monthSwipeOffsetPx < 0f) monthSwipeWidthPx else -monthSwipeWidthPx).roundToInt(),
+                                                0
+                                            )
+                                        }
+                                ) {
+                                    CalendarRow(
+                                        rowIdx = CalendarWeekMath.rowIndexInMonth(target),
+                                        firstDayOffset = tOffset,
+                                        daysInMonth = tDays,
+                                        today = today,
+                                        isCurrentMonth = target.monthKey == todayKey,
+                                        recordsByDay = tUi.recordsByDay,
+                                        displayMode = displayMode,
+                                        maxAbsNet = tUi.maxAbsNet,
+                                        selectedDay = target.day,
+                                        selectedCol = CalendarWeekMath.colIndex(target),
+                                        animateValues = false,
+                                        heightFraction = 1f,
+                                        onCellClick = { _, _ -> }
+                                    )
+                                }
+                            }
                             // 相鄰月份預覽（預載數據，滑動時即刻顯示）
-                            if (monthSwipeOffsetPx != 0f && monthSwipeWidthPx > 0f) {
+                            if (!swipeWeekMode && monthSwipeOffsetPx != 0f && monthSwipeWidthPx > 0f) {
                                 val previewKey = shiftMonthKey(safeMonthKey, if (monthSwipeOffsetPx < 0f) 1 else -1)
                                 val previewUi = if (monthSwipeOffsetPx < 0f) nextCalendarUi else prevCalendarUi
                                 val pParts = previewKey.split("-")
