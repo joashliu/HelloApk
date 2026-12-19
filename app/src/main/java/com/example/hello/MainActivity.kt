@@ -2442,9 +2442,14 @@ private fun RepaymentReminderBanner(
             val latestItem by rememberUpdatedState(item)
             val bannerCopy = formatRepayBannerCopy(item)
 
+            // ★ 73.0：背景 Column 延伸上狀態欄同步閃，但內容行加返
+            // statusBarsPadding，文字/icon/關閉掣坐喺狀態欄下面唔重疊；
+            // 橫額總高 = 狀態欄 inset + 內容行，下面 TopStats 照排唔被遮；
+            // 隱藏/關閉時 AnimatedVisibility 收埋成行，唔留空位。
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .statusBarsPadding()
                     .padding(end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
