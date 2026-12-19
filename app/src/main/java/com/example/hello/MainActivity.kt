@@ -1222,9 +1222,10 @@ private const val INT_PART  = "(?:\\d+|[$CN_INT_CHARS]+)"
 private const val FRAC_PART = "(?:\\d+|[$CN_FRAC_CHARS]+|半)"
 // 把半角点、全角点、中文句号、间隔号、顿号、口语「個/个/點/点」都算作小数点
 private const val DOT_CHARS = "[.．。·・個个點点、]"
-private const val HALF_UNIT_OPT = "[個个蚊元塊块]?"
-private const val CURRENCY_OPT = "(?:块钱|塊錢|港幣|港元|(?i:dollars?|hkd)|[蚊元塊块圓圆钱錢币幣])?"
-private const val CURRENCY_REQ = "(?:块钱|塊錢|港幣|港元|(?i:dollars?|hkd)|[蚊元塊块圓圆钱錢币幣])"
+// ASR 將「蚊」聽錯做「分」（唐記包點20分），分當蚊咁解析
+private const val HALF_UNIT_OPT = "[個个蚊元塊块分]?"
+private const val CURRENCY_OPT = "(?:块钱|塊錢|港幣|港元|(?i:dollars?|hkd)|[蚊元塊块圓圆钱錢币幣分])?"
+private const val CURRENCY_REQ = "(?:块钱|塊錢|港幣|港元|(?i:dollars?|hkd)|[蚊元塊块圓圆钱錢币幣分])"
 
 private val SEP_NORMALIZE_REGEX by lazy {
     val cnNum = "[$CN_INT_CHARS$CN_FRAC_CHARS]"

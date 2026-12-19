@@ -32,6 +32,15 @@ class VoiceParseTest {
         check("咖啡3-15蚊", "咖啡", 35.0)
     }
 
+    @Test fun fenHeardInsteadOfMan() {
+        // ASR 將「唐記包點 20 蚊」聽錯做「唐記包點20分」，分等於蚊
+        check("唐記包點20分", "唐記包點", 20.0)
+        check("唐記包點 20 分", "唐記包點", 20.0)
+        check("唐記包點二十分", "唐記包點", 20.0)
+        check("20分唐記包點", "唐記包點", 20.0)
+        check("松屋7-11分", "松屋", 71.0)
+    }
+
     @Test fun shopNameWithDashKept() {
         check("7-11 71蚊", "7-11", 71.0)
     }
