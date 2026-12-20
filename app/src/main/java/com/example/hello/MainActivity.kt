@@ -111,6 +111,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.draw.drawWithContent
@@ -6231,11 +6232,15 @@ fun LedgerContent(
                     .fillMaxWidth()
                     .onGloballyPositioned { headerTopInRoot = it.positionInRoot().y; headerHeightPx = it.size.height.toFloat() }
                     .drawBehind {
-                        // 列表喺最頂嗰陣唔畫模糊同白罩：上方內容本身要清晰，唔可以透出模糊副本
-                        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) return@drawBehind
-                        // 只喺頂部區最底一截畫列表模糊（項目碌上嚟嗰截），
-                        // 唔好成版畫，唔會拎咗七日支出嚟蒙
-                        val top = 0f
+                        // 73.4：唔再用 firstVisibleItemIndex==0 做 early-return。
+                        // 篩選模式收起由 filterCollapse 食滾動，列表可以停喺 index 0
+                        // 但項目已經碌入頂部資訊／chips／數據條背後，early-return
+                        // 令成段冇模糊，清晰圖標／名稱／金額透出（真機截圖）。
+                        // 成段頂部區（資訊＋chips＋數據條）同一種模糊、冇罅位，
+                        // 跟日期 Header 配方；頂部自己內容喺模糊層上面保持清晰。
+                        // 內容俾下面自訂 layout 上移（animatedH-fullH）嗰陣，
+                        // 模糊矩形要跟內容頂，唔好錨死 layout 頂留低上面一截冇模糊。
+                        val top = minOf(0f, size.height - headerFullHeightPx)
                         // 模糊只畫喺頂部區自己範圍入面，唔准向下伸出遮住日期 Header 同項目；
                         // 日期 Header 嗰段由置頂 overlay 用同一配方接住，唔留罅
                         val bottom = size.height
@@ -7074,7 +7079,17 @@ fun LedgerContent(
                             listBlurLayer.record { this@drawWithContent.drawContent() }
                             topBlurLayer.record { this@drawWithContent.drawContent() }
                             statusBlurLayer.record { this@drawWithContent.drawContent() }
-                            drawContent()
+                            if (filterMode) {
+                                // 73.4：篩選模式清晰列表唔准畫入頂部區
+                                // （資訊／chips／數據條）同狀態欄段，嗰段只准
+                                // 出模糊副本，圖標／名稱／金額蒙到認唔出。
+                                // 副本上面已錄全圖，裁剪只裁清晰實體，零偏離。
+                                val clipTop = (headerTopInRoot + headerHeightPx - listViewportTopInRoot)
+                                    .coerceIn(0f, size.height)
+                                clipRect(top = clipTop) { this@drawWithContent.drawContent() }
+                            } else {
+                                drawContent()
+                            }
                         },
                         contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = with(density) {
                             val measured = headerTopInRoot + headerHeightPx - rootTopInRoot + 8.dp.toPx()
@@ -7236,7 +7251,8 @@ fun LedgerContent(
                     .fillMaxWidth()
                     .height(topInsetDp)
                     .drawBehind {
-                        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) return@drawBehind
+                        // 73.4：同頂部區一樣唔 early-return，狀態欄段同頂部區
+                        // 連貫一種模糊，唔留罅位斷層
                         statusBlurLayer.renderEffect = getCachedBlurEffect(96) // 72.8 蒙到讀唔出字
                         with(drawContext.canvas) {
                             saveLayer(
