@@ -5036,7 +5036,16 @@ fun FloatingNavBar(
                     val downX = down.position.x
                     val pid = down.id
                     isPressed = true
-                    fingerNormX = ((downX - (animatedOffset + tabWidthPx / 2f)) /
+                    // ★ 㩒落第一下（單擊／長㩒都一樣）膠囊即刻移去㩒嗰格，
+                    // 唔等放手、唔等長㩒判定：就算膠囊仲喺舊格脹縮緊，
+                    // 目標即刻轉去新格，脹縮跟住移動中嘅膠囊，唔會停喺舊格做完先郁。
+                    val downIndex = (downX / tabWidthPx).toInt().coerceIn(0, latestSize - 1)
+                    bubbleOffset = downIndex * tabWidthPx
+                    // 唔同格㩒落即通知切頁；同格唔喺㩒落通知，
+                    // 免拖走膠囊之前先觸發記帳頁滾到頂，同格通知留返放手。
+                    val notifiedOnDown = downIndex != latestSel
+                    if (notifiedOnDown) latestOnChange(downIndex)
+                    fingerNormX = ((downX - (downIndex * tabWidthPx + tabWidthPx / 2f)) /
                         (tabWidthPx / 2f)).coerceIn(-1f, 1f)
                     var dx = 0f; var dragged = false
                     while (true) {
@@ -5045,8 +5054,9 @@ fun FloatingNavBar(
                         if (c == null || !c.pressed) {
                             if (!dragged) {
                                 val i = (downX / tabWidthPx).toInt().coerceIn(0, latestSize - 1)
-                                // 再撳同一個 Tab 都要通知（記帳頁用嚟滾到頂）
-                                latestOnChange(i)
+                                // 再撳同一個 Tab 都要通知（記帳頁用嚟滾到頂）；
+                                // 唔同格㩒落嗰下已經通知咗，放手唔好重複通知。
+                                if (!notifiedOnDown) latestOnChange(i)
                                 bubbleOffset = i * tabWidthPx
                             } else {
                                 val i = (bubbleOffset / tabWidthPx).roundToInt().coerceIn(0, latestSize - 1)
