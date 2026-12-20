@@ -7586,6 +7586,39 @@ fun TopStats(
                     }
                 }
             }
+
+            // 縮細模式欄間分隔線：每行三欄之間一截細細短短、淺淺色嘅豎線，
+            // 跟縮細進度淡入；展開模式進度 0，完全唔畫，唔影響其他模式
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        val p = progressProvider().coerceIn(0f, 1f)
+                        if (p <= 0.01f || activeBlocks.size < 2) return@drawBehind
+                        val cGapX = 8.dp.toPx()
+                        val cGapY = 8.dp.toPx()
+                        val cRowH = 34.dp.toPx()
+                        val itemW = (size.width - cGapX * 2) / 3f
+                        val lineH = 14.dp.toPx()
+                        val lineColor = Color(0xFF9CA3AF).copy(alpha = 0.35f * p)
+                        activeBlocks.chunked(3).forEachIndexed { rIdx, rowBlocks ->
+                            if (rowBlocks.size < 2) return@forEachIndexed
+                            val rowContentW = itemW * rowBlocks.size + cGapX * (rowBlocks.size - 1)
+                            val startX = ((size.width - rowContentW) / 2f).coerceAtLeast(0f)
+                            val cy = (cRowH + cGapY) * rIdx + cRowH / 2f
+                            for (cIdx in 0 until rowBlocks.size - 1) {
+                                val x = startX + itemW * (cIdx + 1) + cGapX * cIdx + cGapX / 2f
+                                drawLine(
+                                    color = lineColor,
+                                    start = androidx.compose.ui.geometry.Offset(x, cy - lineH / 2f),
+                                    end = androidx.compose.ui.geometry.Offset(x, cy + lineH / 2f),
+                                    strokeWidth = 1.dp.toPx(),
+                                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                                )
+                            }
+                        }
+                    }
+            )
         }
     }
 }
