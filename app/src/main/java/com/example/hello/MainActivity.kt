@@ -10673,6 +10673,7 @@ private fun Modifier.keyboardPressClickable(
 // 鍵盤面板專用灰：比 SURFACE_ELEVATED (0xFFE9E9EF) 淺一級；只用喺鍵盤，唔影響其他頁
 private val KEYBOARD_GREY = Color(0xFFF2F2F7)
 
+@OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun LedgerKeyboardPanel(
     state: KeyboardState, onStateChange: (KeyboardState) -> Unit,
