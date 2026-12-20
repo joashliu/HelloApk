@@ -28,7 +28,6 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.LocalIndication
 import android.app.Application
 import android.app.DatePickerDialog
 import android.app.NotificationChannel
@@ -11928,54 +11927,44 @@ fun LedgerKeyboardPanel(
 
             Spacer(Modifier.height(10.dp))
 
-            CompositionLocalProvider(LocalIndication provides null) {
             Row(Modifier.fillMaxWidth().height(58.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val dismissSrc = remember { MutableInteractionSource() }
-                val dismissPressed by dismissSrc.collectIsPressedAsState()
-                val dismissScale by animateFloatAsState(
-                    if (dismissPressed) 0.96f else 1f,
-                    spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-                    label = "kbDismissPress")
-                Button(
-                    onClick = onDismiss, shape = RoundedCornerShape(14.dp),
-                    interactionSource = dismissSrc,
+                Surface(
                     modifier = Modifier.weight(1f).fillMaxHeight()
-                        .graphicsLayer { scaleX = dismissScale; scaleY = dismissScale },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = KEYBOARD_GREY, contentColor = TEXT_PRIMARY)
+                        .clip(RoundedCornerShape(14.dp))
+                        .keyboardPressClickable { onDismiss() },
+                    shape = RoundedCornerShape(14.dp), color = KEYBOARD_GREY
                 ) {
-                    Icon(Icons.Default.KeyboardArrowDown, null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("收起", fontSize = 15.sp)
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.KeyboardArrowDown, null, modifier = Modifier.size(20.dp), tint = TEXT_PRIMARY)
+                        Spacer(Modifier.width(4.dp))
+                        Text("收起", fontSize = 15.sp, color = TEXT_PRIMARY)
+                    }
                 }
-                val nextSrc = remember { MutableInteractionSource() }
-                val nextPressed by nextSrc.collectIsPressedAsState()
                 val nextEnabled = state.amountText.isNotEmpty() && state.amountText != "0"
-                val nextScale by animateFloatAsState(
-                    if (nextPressed && nextEnabled) 0.96f else 1f,
-                    spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-                    label = "kbNextPress")
-                Button(
-                    onClick = { if (state.noteText.isBlank()) onNext() else onConfirm() },
-                    shape = RoundedCornerShape(14.dp),
-                    interactionSource = nextSrc,
+                Surface(
                     modifier = Modifier.weight(2f).fillMaxHeight()
-                        .graphicsLayer { scaleX = nextScale; scaleY = nextScale },
-                    enabled = nextEnabled,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = BRAND_PRIMARY, contentColor = Color(0xFFFDFDFD),
-                        disabledContainerColor = KEYBOARD_GREY, disabledContentColor = TEXT_TERTIARY)
+                        .clip(RoundedCornerShape(14.dp))
+                        .keyboardPressClickable(enabled = nextEnabled) {
+                            if (state.noteText.isBlank()) onNext() else onConfirm()
+                        },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (nextEnabled) BRAND_PRIMARY else KEYBOARD_GREY
                 ) {
-                    Icon(Icons.Default.Check, null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(when {
-                        state.noteText.isBlank() -> "下一步"
-                        state.editingRecordId != null -> "更新"
-                        else -> "入帳"
-                    }, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Check, null, modifier = Modifier.size(20.dp),
+                            tint = if (nextEnabled) Color(0xFFFDFDFD) else TEXT_TERTIARY)
+                        Spacer(Modifier.width(4.dp))
+                        Text(when {
+                            state.noteText.isBlank() -> "下一步"
+                            state.editingRecordId != null -> "更新"
+                            else -> "入帳"
+                        }, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                            color = if (nextEnabled) Color(0xFFFDFDFD) else TEXT_TERTIARY)
+                    }
                 }
-            }
             }
         }
     }
