@@ -13,6 +13,7 @@ import androidx.activity.SystemBarStyle
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.activity.enableEdgeToEdge
@@ -3179,6 +3180,17 @@ LaunchedEffect(showKeyboard) {
         }
     }
     var rootHeightPx by remember { mutableFloatStateOf(0f) }
+    // ★ 73.1 頂部 inset 單一來源：還款吧出現時佢自己已食狀態欄高度
+    // （73.0 內容行 statusBarsPadding），四頁唔准再加一次，否則吧下面
+    // 空一節狀態欄咁高（2026-12-20 真機）。吧收埋先由頁面食返 inset，
+    // 用同吧 expand/shrink 一樣嘅 250ms 動畫同步，內容貼頂唔跳位。
+    val repayBannerActive = !repaymentBannerDismissed && repaymentReminder != null
+    val statusTopInsetDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val pageTopInsetDp by animateDpAsState(
+        targetValue = if (repayBannerActive) 0.dp else statusTopInsetDp,
+        animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
+        label = "pageTopInset"
+    )
     Box(Modifier.fillMaxSize().background(SURFACE_BG)
         .onSizeChanged { rootHeightPx = it.height.toFloat() }) {
 
@@ -3292,6 +3304,7 @@ LaunchedEffect(showKeyboard) {
                             onHideNote = { vm.hideQuickNote(it) },
                             onUnhideNote = { vm.unhideQuickNote(it) },
                             quickInputScrollToFirstTrigger = quickInputScrollToFirstTrigger,
+                            topInsetDp = pageTopInsetDp,
                             headerEnterFromHidden = headerEnterFromHidden,
                             onHeaderEnterConsumed = { headerEnterFromHidden = false }
                         )
@@ -3300,7 +3313,7 @@ LaunchedEffect(showKeyboard) {
 
                 // ===== Page 1: 比較 =====
                 if (1 in visitedPages) {
-                    Box(Modifier.fillMaxSize().statusBarsPadding().pageTransitionLayer(1)) {
+                    Box(Modifier.fillMaxSize().padding(top = pageTopInsetDp).pageTransitionLayer(1)) {
                         val compareMonthA by vm.compareMonthA.collectAsStateWithLifecycle()
                         val compareMonthB by vm.compareMonthB.collectAsStateWithLifecycle()
                         val compareUi by vm.compareUiState.collectAsStateWithLifecycle()
@@ -3328,7 +3341,7 @@ LaunchedEffect(showKeyboard) {
                 // ===== Page 2: 月曆 =====
                 if (2 in visitedPages) {
                     val active = currentPage == 2
-                    Box(Modifier.fillMaxSize().statusBarsPadding().pageTransitionLayer(2)) {
+                    Box(Modifier.fillMaxSize().padding(top = pageTopInsetDp).pageTransitionLayer(2)) {
                         val calendarMonthKey by vm.calendarMonthKey.collectAsStateWithLifecycle()
                         val calendarFilterCategory by vm.calendarFilterCategory.collectAsStateWithLifecycle()
                         val calendarUi by vm.calendarUiState.collectAsStateWithLifecycle()
@@ -3363,7 +3376,7 @@ LaunchedEffect(showKeyboard) {
 
                 // ===== Page 3: 透視 =====
                 if (3 in visitedPages) {
-                    Box(Modifier.fillMaxSize().statusBarsPadding().pageTransitionLayer(3)) {
+                    Box(Modifier.fillMaxSize().padding(top = pageTopInsetDp).pageTransitionLayer(3)) {
                         val pivotUi by vm.pivotUiState.collectAsStateWithLifecycle()
                         PivotContent(
                             pivotUi = pivotUi,
@@ -5372,6 +5385,8 @@ fun LedgerContent(
     /** 由其他頁 FAB 返嚟：首幀由隱藏狀態開始滑入 */
     headerEnterFromHidden: Boolean = false,
     onHeaderEnterConsumed: () -> Unit = {},
+    /** 73.1：頁頂 inset（還款吧出現時 0，貼住吧底；收埋時狀態欄高） */
+    topInsetDp: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val listState = rememberLazyListState()
 
@@ -6201,7 +6216,7 @@ fun LedgerContent(
             Column(
                 modifier = Modifier
                     .zIndex(1f)
-                    .statusBarsPadding()
+                    .padding(top = topInsetDp)
                     .fillMaxWidth()
                     .onGloballyPositioned { headerTopInRoot = it.positionInRoot().y; headerHeightPx = it.size.height.toFloat() }
                     .drawBehind {
@@ -7112,7 +7127,8 @@ fun LedgerContent(
                 LayerMath.livePinnedGeometry(nextRootY, pinRootY, headerHeightPxForBand, maxBandPx)
             }
             val bandFadeStart = LayerMath.pinnedBlurFadeStartFraction(maxBandPx, headerHeightPxForBand)
-            val statusInsetPxForPin = WindowInsets.statusBars.getTop(density)
+            // 73.1：下限跟實際頁頂 inset，吧出現時唔再加多次狀態欄高
+            val statusInsetPxForPin = with(density) { topInsetDp.toPx() }
             val pinnedStat = dayStats[pinnedKey] ?: DayStat(0.0, 0.0, false)
             Box(
                 modifier = Modifier
@@ -7199,13 +7215,15 @@ fun LedgerContent(
 
         // 狀態欄段：同頂部區同一模糊配方，畫喺列表上面，副本零偏離；
         // 列表喺最頂嗰陣唔畫，唔准有蒙層常駐
-        val statusInsetPx = WindowInsets.statusBars.getTop(density)
-        if (statusInsetPx > 0) {
+        // 73.1：狀態欄模糊段只喺頁面自己食 inset 嗰陣畫；還款吧出現時
+        // 吧背景已蓋住狀態欄，呢段高跟 topInsetDp 收去 0，唔蒙 TopStats
+        val statusInsetPx = with(density) { topInsetDp.toPx() }
+        if (statusInsetPx > 0f) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .fillMaxWidth()
-                    .height(with(density) { statusInsetPx.toDp() })
+                    .height(topInsetDp)
                     .drawBehind {
                         if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) return@drawBehind
                         statusBlurLayer.renderEffect = getCachedBlurEffect(96) // 72.8 蒙到讀唔出字
