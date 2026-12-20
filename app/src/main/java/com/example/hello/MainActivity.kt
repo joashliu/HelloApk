@@ -13346,8 +13346,9 @@ fun LiquidGlassSegmentedControl(
             ) {
                 labels.forEachIndexed { idx, label ->
                     val closeness = (1f - abs(animatedOffset / pitchPx - idx)).coerceIn(0f, 1f)
+                    // 非選中文字用近黑 TEXT_PRIMARY，唔用灰色（用戶 2026-12-20）
                     val tint = androidx.compose.ui.graphics.lerp(
-                        TEXT_SECONDARY, BRAND_PRIMARY_DARK, closeness
+                        TEXT_PRIMARY, BRAND_PRIMARY_DARK, closeness
                     )
                     Row(
                         Modifier.width(itemWidth).height(itemHeight),
@@ -13452,6 +13453,11 @@ fun LiquidGlassSegmentedControl(
                                 val downX = down.position.x
                                 val pid = down.id
                                 isPressed = true
+                                // 跟導航欄邏輯：一㩒落其他格，藥丸即刻跳過去並切換，唔等放手
+                                val downIndex = (downX / pitchPx).toInt()
+                                    .coerceIn(0, latestSize - 1)
+                                bubbleOffset = downIndex * pitchPx
+                                if (downIndex != latestSel) latestOnChange(downIndex)
                                 fingerNormX = ((downX - (animatedOffset + itemWidthPx / 2f)) /
                                     (itemWidthPx / 2f)).coerceIn(-1f, 1f)
                                 var dx = 0f; var dragged = false
@@ -13460,10 +13466,10 @@ fun LiquidGlassSegmentedControl(
                                     val c = e.changes.firstOrNull { it.id == pid }
                                     if (c == null || !c.pressed) {
                                         if (!dragged) {
+                                            // 㩒落嗰陣已經跳咗同切換咗，放手唔重複通知
                                             val i = (downX / pitchPx).toInt()
                                                 .coerceIn(0, latestSize - 1)
                                             bubbleOffset = i * pitchPx
-                                            if (i != latestSel) latestOnChange(i)
                                         } else {
                                             val i = (bubbleOffset / pitchPx).roundToInt()
                                                 .coerceIn(0, latestSize - 1)
