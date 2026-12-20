@@ -6306,7 +6306,7 @@ fun LedgerContent(
                         .onGloballyPositioned {
                             topStatsBottomInRoot = it.positionInRoot().y + it.size.height
                         }
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(34.dp)) // 同鍵盤面板 34dp 圓角一致（用戶手動調教）
                         .background(topBarBgColor)
                         .pointerInput(Unit) {
                             detectHorizontalDragGestures(
@@ -6891,7 +6891,7 @@ fun LedgerContent(
                     modeHeightProgressProvider = { modeHeightProgress.value },
                     modifier = Modifier.fillMaxWidth(),
                     quickInputCard = {
-                        Box(Modifier.clip(RoundedCornerShape(16.dp))) {
+                        Box(Modifier.clip(RoundedCornerShape(34.dp))) {
                         if (topNotes.isNotEmpty() || hiddenQuickNotes.isNotEmpty()) {
                             QuickInputSection(
                                 topNotes = topNotes,
@@ -12563,7 +12563,7 @@ fun QuickInputSection(
                     .fillMaxWidth()
                     // 圓角同背景放喺 layout 外層：裁切跟收起中嘅實際高度，
                     // 卡片底部圓角任何展開／收起狀態都保留，唔會俾內容切走
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(34.dp)) // 同鍵盤面板 34dp 圓角一致
                     .background(SURFACE_CARD.copy(alpha = 0.82f))
                     .layout { measurable, constraints ->
                         val fullH = animatedHeight.roundToPx().coerceAtLeast(0)
