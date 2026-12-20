@@ -10651,6 +10651,28 @@ private val KEYBOARD_ROWS = listOf(
 private val CHUNKED_CATEGORIES = CATEGORIES.chunked(2)
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
+// 鍵盤㩒落反饋：縮細少少、放手彈返；冇水波紋、唔變色；disabled 唔會有 pressed 狀態
+@Composable
+private fun Modifier.keyboardPressClickable(
+    enabled: Boolean = true,
+    pressedScale: Float = 0.96f,
+    onClick: () -> Unit
+): Modifier {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        if (pressed && enabled) pressedScale else 1f,
+        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "kbPress"
+    )
+    return graphicsLayer { scaleX = scale; scaleY = scale }
+        .clickable(interactionSource = src, indication = null, enabled = enabled) { onClick() }
+}
+
+// 鍵盤面板專用灰：比 SURFACE_ELEVATED (0xFFE9E9EF) 淺一級；只用喺鍵盤，唔影響其他頁
+private val KEYBOARD_GREY = Color(0xFFF2F2F7)
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun LedgerKeyboardPanel(
     state: KeyboardState, onStateChange: (KeyboardState) -> Unit,
@@ -10791,10 +10813,7 @@ fun LedgerKeyboardPanel(
                 Surface(
                     modifier = Modifier.weight(1.4f).fillMaxHeight()
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
+                        .keyboardPressClickable() {
                             val cal = Calendar.getInstance().apply { timeInMillis = state.timestamp }
                             DatePickerDialog(ctx, { _, y, m, d ->
                                 cal.set(Calendar.YEAR, y)
@@ -10805,7 +10824,7 @@ fun LedgerKeyboardPanel(
                                 cal.get(Calendar.DAY_OF_MONTH)).show()
                         },
                     shape = RoundedCornerShape(14.dp),
-                    color = SURFACE_ELEVATED
+                    color = KEYBOARD_GREY
                 ) {
                     Row(Modifier.fillMaxSize().padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -10819,10 +10838,7 @@ fun LedgerKeyboardPanel(
                 Surface(
                     modifier = Modifier.weight(1f).fillMaxHeight()
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
+                        .keyboardPressClickable() {
                             val cal = Calendar.getInstance().apply { timeInMillis = state.timestamp }
                             TimePickerDialog(ctx, { _, h, mi ->
                                 cal.set(Calendar.HOUR_OF_DAY, h)
@@ -10834,7 +10850,7 @@ fun LedgerKeyboardPanel(
                                 cal.get(Calendar.MINUTE), true).show()
                         },
                     shape = RoundedCornerShape(14.dp),
-                    color = SURFACE_ELEVATED
+                    color = KEYBOARD_GREY
                 ) {
                     Row(Modifier.fillMaxSize().padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -10860,7 +10876,7 @@ fun LedgerKeyboardPanel(
                         Text("乘車工具", fontSize = 13.sp, color = TEXT_SECONDARY, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.weight(1f))
 
-                        Surface(shape = RoundedCornerShape(12.dp), color = SURFACE_ELEVATED) {
+                        Surface(shape = RoundedCornerShape(12.dp), color = KEYBOARD_GREY) {
                             Row(Modifier.padding(4.dp)) {
                                 val isBus = state.noteText == "巴士"
 
@@ -10868,10 +10884,7 @@ fun LedgerKeyboardPanel(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(if (!isBus) BRAND_PRIMARY else Color.Transparent)
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null
-                                        ) {
+                                        .keyboardPressClickable() {
                                             onStateChange(state.copy(noteText = "地鐵", category = "交通", focusedField = "amount"))
                                         }
                                         .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -10884,10 +10897,7 @@ fun LedgerKeyboardPanel(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(if (isBus) BRAND_PRIMARY else Color.Transparent)
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null
-                                        ) {
+                                        .keyboardPressClickable() {
                                             onStateChange(state.copy(noteText = "巴士", category = "交通", focusedField = "amount"))
                                         }
                                         .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -10910,17 +10920,14 @@ fun LedgerKeyboardPanel(
                     Row(Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically) {
-                        Surface(shape = RoundedCornerShape(12.dp), color = SURFACE_ELEVATED) {
+                        Surface(shape = RoundedCornerShape(12.dp), color = KEYBOARD_GREY) {
                             Row(Modifier.padding(4.dp)) {
                                 val isHKD = state.currency == "HKD"
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(if (isHKD) BRAND_PRIMARY else Color.Transparent)
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null
-                                        ) { onStateChange(state.copy(currency = "HKD", focusedField = "amount")) }
+                                        .keyboardPressClickable() { onStateChange(state.copy(currency = "HKD", focusedField = "amount")) }
                                         .padding(horizontal = 16.dp, vertical = 6.dp)
                                 ) {
                                     Text("HKD", fontSize = 13.sp, fontWeight = FontWeight.Bold,
@@ -10930,10 +10937,7 @@ fun LedgerKeyboardPanel(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(if (!isHKD) BRAND_PRIMARY else Color.Transparent)
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null
-                                        ) { onStateChange(state.copy(currency = "JPY", focusedField = "amount")) }
+                                        .keyboardPressClickable() { onStateChange(state.copy(currency = "JPY", focusedField = "amount")) }
                                         .padding(horizontal = 16.dp, vertical = 6.dp)
                                 ) {
                                     Text("JPY", fontSize = 13.sp, fontWeight = FontWeight.Bold,
@@ -10954,14 +10958,11 @@ fun LedgerKeyboardPanel(
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(
                                             if (state.focusedField == "rate") BRAND_PRIMARY_LIGHT
-                                            else SURFACE_ELEVATED)
+                                            else KEYBOARD_GREY)
                                         .border(1.dp,
                                             if (state.focusedField == "rate") BRAND_PRIMARY else Color.Transparent,
                                             RoundedCornerShape(8.dp))
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null
-                                        ) {
+                                        .keyboardPressClickable() {
                                             clearNoteFocusSafely()
                                             selectRateOnInput = true
                                             val cur = latestState
@@ -10999,7 +11000,7 @@ fun LedgerKeyboardPanel(
             }
 
             Surface(Modifier.fillMaxWidth().height(76.dp),
-                shape = RoundedCornerShape(16.dp), color = SURFACE_ELEVATED) {
+                shape = RoundedCornerShape(16.dp), color = KEYBOARD_GREY) {
                 Box(
                     Modifier.fillMaxSize()
                         .clip(RoundedCornerShape(16.dp))
@@ -11007,10 +11008,7 @@ fun LedgerKeyboardPanel(
                             if (state.focusedField == "amount" && state.currency == "JPY") BRAND_PRIMARY_LIGHT
                             else Color.Transparent,
                             RoundedCornerShape(16.dp))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
+                        .keyboardPressClickable() {
                             clearNoteFocusSafely()
                             onStateChange(state.copy(focusedField = "amount", editingNote = false))
                         }
@@ -11045,10 +11043,7 @@ fun LedgerKeyboardPanel(
                             modifier = Modifier
                                 .size(32.dp)
                                 .clip(CircleShape)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {
+                                .keyboardPressClickable() {
                                     onStateChange(state.copy(amountText = "", selectAmountOnInput = false, focusedField = "amount"))
                                 },
                             contentAlignment = Alignment.Center
@@ -11402,7 +11397,7 @@ fun LedgerKeyboardPanel(
                             Modifier
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(SURFACE_ELEVATED)
+                                .background(KEYBOARD_GREY)
                                 .padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -11494,10 +11489,7 @@ fun LedgerKeyboardPanel(
                                     tint = TEXT_SECONDARY,
                                     modifier = Modifier
                                         .size(18.dp)
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null
-                                        ) {
+                                        .keyboardPressClickable() {
                                             tfValue = TextFieldValue("")
                                             onStateChange(state.copy(noteText = "", editingNote = true))
                                             runCatching { focusReq.requestFocus() }
@@ -11512,8 +11504,8 @@ fun LedgerKeyboardPanel(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(SURFACE_ELEVATED)
-                                .clickable { onStateChange(state.copy(editingNote = true)) }
+                                .background(KEYBOARD_GREY)
+                                .keyboardPressClickable { onStateChange(state.copy(editingNote = true)) }
                                 .padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -11582,8 +11574,8 @@ fun LedgerKeyboardPanel(
                             .onGloballyPositioned { buttonCoordsHolder[0] = it }
                             .graphicsLayer { alpha = oldChipAlpha.value }
                             .clip(catChipShape)
-                            .background(SURFACE_ELEVATED)
-                            .clickable {
+                            .background(KEYBOARD_GREY)
+                            .keyboardPressClickable {
                                 if (flyingCat != null) {
                                     val pending = flyingCat!!
                                     flyingCat = null
@@ -11706,13 +11698,10 @@ fun LedgerKeyboardPanel(
                                                             .clip(catChipShape)
                                                             .background(
                                                                 if (sel) (s?.fgColor ?: BRAND_PRIMARY)
-                                                                else (s?.bgColor ?: SURFACE_ELEVATED)
+                                                                else (s?.bgColor ?: KEYBOARD_GREY)
                                                             )
-                                                            .clickable(
-                                                                interactionSource = remember { MutableInteractionSource() },
-                                                                indication = null
-                                                            ) {
-                                                                if (flyingCat != null) return@clickable
+                                                            .keyboardPressClickable() {
+                                                                if (flyingCat != null) return@keyboardPressClickable
                                                                 val cCoords = chipCoordsMap[cat]?.takeIf { it.isAttached }
                                                                 val bCoords = buttonCoordsHolder[0]?.takeIf { it.isAttached }
                                                                 if (cCoords != null && bCoords != null) {
@@ -11886,8 +11875,8 @@ fun LedgerKeyboardPanel(
 
                                     val flyStyle = CATEGORY_STYLES[activeCat]
                                     val startBg = if (flyingWasSelected) (flyStyle?.fgColor ?: BRAND_PRIMARY)
-                                                  else (flyStyle?.bgColor ?: SURFACE_ELEVATED)
-                                    val curBg = androidx.compose.ui.graphics.lerp(startBg, SURFACE_ELEVATED, pClamped)
+                                                  else (flyStyle?.bgColor ?: KEYBOARD_GREY)
+                                    val curBg = androidx.compose.ui.graphics.lerp(startBg, KEYBOARD_GREY, pClamped)
                                     val startIconTint = if (flyingWasSelected) Color(0xFFFDFDFD)
                                                         else (flyStyle?.fgColor ?: TEXT_PRIMARY)
                                     val curIconTint = androidx.compose.ui.graphics.lerp(
@@ -11940,31 +11929,41 @@ fun LedgerKeyboardPanel(
 
             Row(Modifier.fillMaxWidth().height(58.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onDismiss, shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SURFACE_ELEVATED, contentColor = TEXT_PRIMARY)
+                Surface(
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                        .clip(RoundedCornerShape(14.dp))
+                        .keyboardPressClickable { onDismiss() },
+                    shape = RoundedCornerShape(14.dp), color = KEYBOARD_GREY
                 ) {
-                    Icon(Icons.Default.KeyboardArrowDown, null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("收起", fontSize = 15.sp)
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.KeyboardArrowDown, null, modifier = Modifier.size(20.dp), tint = TEXT_PRIMARY)
+                        Spacer(Modifier.width(4.dp))
+                        Text("收起", fontSize = 15.sp, color = TEXT_PRIMARY)
+                    }
                 }
-                Button(
-                    onClick = { if (state.noteText.isBlank()) onNext() else onConfirm() },
+                val nextEnabled = state.amountText.isNotEmpty() && state.amountText != "0"
+                Surface(
+                    modifier = Modifier.weight(2f).fillMaxHeight()
+                        .clip(RoundedCornerShape(14.dp))
+                        .keyboardPressClickable(enabled = nextEnabled) {
+                            if (state.noteText.isBlank()) onNext() else onConfirm()
+                        },
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(2f).fillMaxHeight(),
-                    enabled = state.amountText.isNotEmpty() && state.amountText != "0",
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = BRAND_PRIMARY, contentColor = Color(0xFFFDFDFD))
+                    color = if (nextEnabled) BRAND_PRIMARY else KEYBOARD_GREY
                 ) {
-                    Icon(Icons.Default.Check, null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(when {
-                        state.noteText.isBlank() -> "下一步"
-                        state.editingRecordId != null -> "更新"
-                        else -> "入帳"
-                    }, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Check, null, modifier = Modifier.size(20.dp),
+                            tint = if (nextEnabled) Color(0xFFFDFDFD) else TEXT_TERTIARY)
+                        Spacer(Modifier.width(4.dp))
+                        Text(when {
+                            state.noteText.isBlank() -> "下一步"
+                            state.editingRecordId != null -> "更新"
+                            else -> "入帳"
+                        }, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                            color = if (nextEnabled) Color(0xFFFDFDFD) else TEXT_TERTIARY)
+                    }
                 }
             }
         }
@@ -11978,9 +11977,7 @@ fun KeyboardKey(label: String, onClick: () -> Unit, modifier: Modifier = Modifie
     val scale by animateFloatAsState(if (pressed) 0.94f else 1f,
         spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "ks")
-    val bg by animateColorAsState(if (pressed) BRAND_PRIMARY_LIGHT else SURFACE_ELEVATED,
-        spring(stiffness = Spring.StiffnessMedium), label = "kb")
-    Box(modifier.clip(RoundedCornerShape(14.dp)).background(bg)
+    Box(modifier.clip(RoundedCornerShape(14.dp)).background(KEYBOARD_GREY)
         .graphicsLayer { scaleX = scale; scaleY = scale }
         .clickable(interactionSource = src, indication = null) { onClick() },
         contentAlignment = Alignment.Center) {
