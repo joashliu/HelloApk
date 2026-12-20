@@ -1222,9 +1222,10 @@ private const val INT_PART  = "(?:\\d+|[$CN_INT_CHARS]+)"
 // 关键修复：小数部分必须包含阿拉伯数字 \d+，否则 1.37 会匹配不到小数而被截成 1. + 37
 private const val FRAC_PART = "(?:\\d+|[$CN_FRAC_CHARS]+|半)"
 // 把半角点、全角点、中文句号、间隔号、顿号、口语「個/个/點/点」都算作小数点
-private const val DOT_CHARS = "[.．。·・個个點点、]"
+// ASR 將「三個九」聽錯做「三角九」，角等於個
+private const val DOT_CHARS = "[.．。·・個个角點点、]"
 // ASR 將「蚊」聽錯做「分」（唐記包點20分），分當蚊咁解析
-private const val HALF_UNIT_OPT = "[個个蚊元塊块分]?"
+private const val HALF_UNIT_OPT = "[個个角蚊元塊块分]?"
 private const val CURRENCY_OPT = "(?:块钱|塊錢|港幣|港元|(?i:dollars?|hkd)|[蚊元塊块圓圆钱錢币幣分])?"
 private const val CURRENCY_REQ = "(?:块钱|塊錢|港幣|港元|(?i:dollars?|hkd)|[蚊元塊块圓圆钱錢币幣分])"
 
@@ -1251,7 +1252,7 @@ private val TRAILING_HALF by lazy {
     Regex("^(.*?)[\\s，,、]*(?<![\\d.])($INT_PART)\\s*$HALF_UNIT_OPT\\s*半\\s*$CURRENCY_OPT\$")
 }
 private val TRAILING_INT by lazy {
-    Regex("^(.*?)[\\s，,、]*(?<![\\d.])($INT_PART)\\s*[個个]?$CURRENCY_OPT\$")
+    Regex("^(.*?)[\\s，,、]*(?<![\\d.])($INT_PART)\\s*[個个角]?$CURRENCY_OPT\$")
 }
 
 // ASR 將「七十一蚊」寫成「7-11蚊」（七=7、十一=11）、「七一蚊」寫成「7-1蚊」：
@@ -1401,7 +1402,7 @@ fun parseVoiceLedgerInput(raw: String): Pair<String, Double?> {
             val amt = parseAmount(m.groupValues[1], "半")
             if (amt != null && amt > 0) return "" to amt
         }
-    Regex("^($INT_PART)\\s*[個个]?$CURRENCY_OPT\$")
+    Regex("^($INT_PART)\\s*[個个角]?$CURRENCY_OPT\$")
         .find(normalized)?.let { m ->
             val amt = parseAmount(m.groupValues[1], null)
             if (amt != null && amt > 0 && normalized != "衫" && normalized != "耳") return "" to amt

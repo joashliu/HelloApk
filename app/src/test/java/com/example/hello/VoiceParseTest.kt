@@ -41,6 +41,15 @@ class VoiceParseTest {
         check("松屋7-11分", "松屋", 71.0)
     }
 
+    @Test fun gokHeardInsteadOfGo() {
+        // ASR 將「地鐵三個九」聽錯做「地鐵三角九」，角等於個，即 $3.9
+        check("地鐵三角九", "地鐵", 3.9)
+        check("地鐵三個九", "地鐵", 3.9)
+        check("地鐵3角9", "地鐵", 3.9)
+        check("三角九地鐵", "地鐵", 3.9)
+        check("地鐵三角半", "地鐵", 3.5)
+    }
+
     @Test fun shopNameWithDashKept() {
         check("7-11 71蚊", "7-11", 71.0)
     }
