@@ -226,6 +226,7 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.tanh
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.window.Dialog
@@ -4840,6 +4841,17 @@ fun FloatingNavBar(
         animationSpec = if (isDragging) snap() else spring(dampingRatio = 0.55f, stiffness = 380f),
         label = "navBarStretch"
     )
+    // ★ 上下拖拉高：底邊固定、頂邊向上伸，係欄本身高度變高，唔係成條浮移。
+    // 向上最多高 14dp、向下最多矮 6dp，tanh 阻尼拉得越遠阻力越大；
+    // 跟手 snap 零 delay，放手 spring 彈返原本高度。
+    var pullExtraTargetPx by remember { mutableFloatStateOf(0f) }
+    var isPullingVertical by remember { mutableStateOf(false) }
+    val barExtraPx by animateFloatAsState(
+        targetValue = pullExtraTargetPx,
+        animationSpec = if (isPullingVertical) snap()
+            else spring(dampingRatio = 0.45f, stiffness = 360f),
+        label = "navBarPullHeight"
+    )
 
     LaunchedEffect(selectedIndex) { if (!isDragging) bubbleOffset = selectedIndex * tabWidthPx }
     val animatedOffset by animateFloatAsState(
@@ -4900,18 +4912,37 @@ fun FloatingNavBar(
                 translationX = barStretch * 6.dp.toPx()
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f - 0.5f * barStretch, 0.5f)
             }
-            // 玻璃膠囊（同月曆右上 Toggle 一樣）：半透明漸變 + 高光邊框，唔 clip 藥丸
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.62f), Color.White.copy(alpha = 0.38f))
-                ), RoundedCornerShape(NAV_HEIGHT / 2)
-            )
-            .border(1.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(NAV_HEIGHT / 2))
+            // 玻璃膠囊背景：底邊固定，頂邊跟 barExtraPx 向上伸（高度變高）；
+            // 用 drawBehind 畫出 layout 頂以上，layout 本身唔郁，觸控座標穩定。
+            .drawBehind {
+                val extra = barExtraPx
+                val topLeft = Offset(0f, -extra)
+                val bgSize = androidx.compose.ui.geometry.Size(size.width, size.height + extra)
+                val corner = CornerRadius((NAV_HEIGHT / 2).toPx(), (NAV_HEIGHT / 2).toPx())
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.62f), Color.White.copy(alpha = 0.38f)),
+                        startY = -extra, endY = size.height
+                    ),
+                    topLeft = topLeft, size = bgSize, cornerRadius = corner
+                )
+                val strokePx = 1.dp.toPx()
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.85f),
+                    topLeft = Offset(topLeft.x + strokePx / 2f, topLeft.y + strokePx / 2f),
+                    size = androidx.compose.ui.geometry.Size(
+                        bgSize.width - strokePx, bgSize.height - strokePx
+                    ),
+                    cornerRadius = corner, style = Stroke(strokePx)
+                )
+            }
     ) {
         // z1：icon/文字行。錄兩份 layer：一份正常畫，一份畀藥丸折射
         // （唔可以同一 layer 又 plain 畫又加 renderEffect，會互相污染）。
         Row(
-            Modifier.fillMaxSize().drawWithContent {
+            Modifier.fillMaxSize()
+                .offset { IntOffset(0, -(barExtraPx / 2f).roundToInt()) }
+                .drawWithContent {
                 navContentLayer.record { this@drawWithContent.drawContent() }
                 navLensLayer.record { this@drawWithContent.drawContent() }
                 drawLayer(navContentLayer)
@@ -4942,8 +4973,10 @@ fun FloatingNavBar(
         val press = pressProgress
         Box(
             Modifier
-                .offset { IntOffset(animatedOffset.roundToInt(), 0) }
-                .width(tabWidthDp).fillMaxHeight().padding(horizontal = 4.dp, vertical = 4.dp)
+                .offset { IntOffset(animatedOffset.roundToInt(), -barExtraPx.roundToInt()) }
+                .width(tabWidthDp)
+                .height(NAV_HEIGHT + with(density) { barExtraPx.toDp() })
+                .padding(horizontal = 4.dp, vertical = 4.dp)
                 .graphicsLayer {
                     scaleX = LiquidGlassMath.pillScaleX(press, squash.value)
                     scaleY = LiquidGlassMath.pillScaleY(press, squash.value)
@@ -4972,7 +5005,7 @@ fun FloatingNavBar(
                         // withTransform lambda 冇 Density receiver，dp 要喺外面轉 px
                         val pillPadPx = 4.dp.toPx()
                         if (lensShader != null && strength > 0.01f) {
-                            lensShader.setFloatUniform("size", pillInnerWidthPx, pillInnerHeightPx)
+                            lensShader.setFloatUniform("size", pillInnerWidthPx, pillInnerHeightPx + barExtraPx)
                             lensShader.setFloatUniform(
                                 "center",
                                 LiquidGlassMath.lensCenterX(animatedOffset, pillPadPx, pillInnerWidthPx),
@@ -4990,7 +5023,7 @@ fun FloatingNavBar(
                         withTransform({
                             translate(
                                 -(animatedOffset + pillPadPx),
-                                -pillPadPx
+                                barExtraPx / 2f - pillPadPx
                             )
                         }) {
                             drawLayer(navLensLayer)
@@ -5049,7 +5082,7 @@ fun FloatingNavBar(
                     if (notifiedOnDown) latestOnChange(downIndex)
                     fingerNormX = ((downX - (downIndex * tabWidthPx + tabWidthPx / 2f)) /
                         (tabWidthPx / 2f)).coerceIn(-1f, 1f)
-                    var dx = 0f; var dragged = false
+                    var dx = 0f; var dy = 0f; var dragged = false
                     while (true) {
                         val e = awaitPointerEvent()
                         val c = e.changes.firstOrNull { it.id == pid }
@@ -5066,6 +5099,8 @@ fun FloatingNavBar(
                                 if (i != latestSel) latestOnChange(i)
                             }
                             stretchTarget = 0f
+                            pullExtraTargetPx = 0f
+                            isPullingVertical = false
                             isDragging = false
                             isPressed = false
                             break
@@ -5073,10 +5108,25 @@ fun FloatingNavBar(
                         fingerNormX = ((c.position.x - (animatedOffset + tabWidthPx / 2f)) /
                             (tabWidthPx / 2f)).coerceIn(-1f, 1f)
                         val d = c.positionChange().x; dx += d
+                        dy += c.positionChange().y
+                        // 上下拖：手指離開條欄範圍都照跟（pointer 仲追蹤緊），
+                        // 高度跟手變、tanh 阻尼封頂；純上下拖唔觸發切頁/滾頂。
+                        if (abs(dy) > vc.touchSlop) {
+                            if (!isPullingVertical) { isPullingVertical = true; dragged = true }
+                            val rawUpPx = -dy
+                            pullExtraTargetPx = if (rawUpPx >= 0f) {
+                                with(density) { 14.dp.toPx() } *
+                                    tanh(rawUpPx / with(density) { 70.dp.toPx() })
+                            } else {
+                                -with(density) { 6.dp.toPx() } *
+                                    tanh(-rawUpPx / with(density) { 50.dp.toPx() })
+                            }
+                            c.consume()
+                        }
                         if (!dragged && abs(dx) > vc.touchSlop) {
                             dragged = true; isDragging = true; dragStartOffset = bubbleOffset
                         }
-                        if (dragged) {
+                        if (isDragging) {
                             bubbleOffset = (bubbleOffset + d).coerceIn(0f, maxOffset)
                             stretchTarget = ((bubbleOffset - dragStartOffset) / (tabWidthPx * 1.5f)).coerceIn(-1f, 1f)
                             c.consume()
