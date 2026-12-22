@@ -6236,6 +6236,22 @@ fun LedgerContent(
     val listBlurLayer = rememberGraphicsLayer()
     val topBlurLayer = rememberGraphicsLayer()
     val statusBlurLayer = rememberGraphicsLayer()
+    // 73.8：置頂帶頂單一計算來源（offset / liveGeometry / 模糊對位 / 清晰列表裁剪共用）
+    val statusInsetPxForPin = with(density) { topInsetDp.toPx() }
+    val computePinnedBandTop: (PinnedHeaderState) -> Float = { state ->
+        val freshPinRootY = if (filterMode) {
+            headerTopInRoot + headerHeightPx
+        } else {
+            topStatsBottomInRoot + with(density) { 3.dp.toPx() }
+        }
+        val minPinRootY = rootTopInRoot +
+            statusInsetPxForPin +
+            with(density) { 42.dp.toPx() }
+        maxOf(
+            LayerMath.clampedPinRootY(state.pinRootY, freshPinRootY),
+            if (filterMode) 0f else minPinRootY
+        )
+    }
     Box(Modifier.fillMaxSize().onGloballyPositioned { rootTopInRoot = it.positionInRoot().y }) {
         Column(Modifier.fillMaxSize()) {
             NotificationAccessGuide(context = LocalContext.current)
@@ -7126,20 +7142,50 @@ fun LedgerContent(
                         modifier = Modifier.fillMaxSize()
                             .onGloballyPositioned { listViewportTopInRoot = it.positionInRoot().y }
                             .drawWithContent {
-                            listBlurLayer.record { this@drawWithContent.drawContent() }
-                            topBlurLayer.record { this@drawWithContent.drawContent() }
-                            statusBlurLayer.record { this@drawWithContent.drawContent() }
-                            if (filterMode) {
-                                // 73.4：篩選模式清晰列表唔准畫入頂部區
-                                // （資訊／chips／數據條）同狀態欄段，嗰段只准
-                                // 出模糊副本，圖標／名稱／金額蒙到認唔出。
-                                // 副本上面已錄全圖，裁剪只裁清晰實體，零偏離。
-                                val clipTop = (headerTopInRoot + headerHeightPx - listViewportTopInRoot)
-                                    .coerceIn(0f, size.height)
-                                clipRect(top = clipTop) { this@drawWithContent.drawContent() }
-                            } else {
-                                drawContent()
+                            // 73.8：模糊副本先墊實 SURFACE_BG，避免卡片之間嘅透明罅位
+                            // 經 Gaussian Blur 稀釋邊緣透明度、令後面清晰項目透出
+                            listBlurLayer.record {
+                                drawRect(SURFACE_BG)
+                                this@drawWithContent.drawContent()
                             }
+                            topBlurLayer.record {
+                                drawRect(SURFACE_BG)
+                                this@drawWithContent.drawContent()
+                            }
+                            statusBlurLayer.record {
+                                drawRect(SURFACE_BG)
+                                this@drawWithContent.drawContent()
+                            }
+                            // 73.8：記帳頁同篩選頁統一裁剪清晰列表，
+                            // 頂部區同置頂日期 Header 後面只准出模糊副本，
+                            // 唔會再因為清晰實體疊喺半透明遮罩後面而依然清晰；
+                            // Header 下面 28dp 淡出段保留清晰列表做平滑過渡，
+                            // 推走緊嘅下一個新 Header 全程唔會被裁。
+                            val headerBottomInRoot = headerTopInRoot + headerHeightPx
+                            val pinnedForClip = pinnedState
+                            val clipBottomInRoot = if (pinnedForClip == null) {
+                                headerBottomInRoot
+                            } else {
+                                val headerH = LayerMath.HEADER_HEIGHT_DP.dp.toPx()
+                                val maxBand = LayerMath.PINNED_BAND_HEIGHT_DP.dp.toPx()
+                                val bandTop = computePinnedBandTop(pinnedForClip)
+                                val nextHeaderIndex = headerEntries.firstOrNull { it.value > pinnedForClip.index }?.value
+                                val info = listState.layoutInfo
+                                val nextVisible = if (nextHeaderIndex != null) {
+                                    info.visibleItemsInfo.firstOrNull { it.index == nextHeaderIndex }
+                                } else null
+                                val nextRootY = if (nextVisible != null) {
+                                    LayerMath.itemRootY(listViewportTopInRoot, info.beforeContentPadding, nextVisible.offset)
+                                } else null
+                                val bandH = LayerMath.pinnedBandHeightPx(nextRootY, bandTop, maxBand)
+                                maxOf(
+                                    headerBottomInRoot,
+                                    LayerMath.pinnedHeaderClipBottomInRoot(bandTop, bandH, headerH)
+                                )
+                            }
+                            val clipTop = (clipBottomInRoot - listViewportTopInRoot)
+                                .coerceIn(0f, size.height)
+                            clipRect(top = clipTop) { this@drawWithContent.drawContent() }
                         },
                         contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = with(density) {
                             val measured = headerTopInRoot + headerHeightPx - rootTopInRoot + 8.dp.toPx()
@@ -7182,7 +7228,6 @@ fun LedgerContent(
         val pinned = pinnedState
         if (pinned != null) {
             val pinnedKey = pinned.key
-            val pinRootY = pinned.pinRootY
             val headerHeightPxForBand = with(density) { LayerMath.HEADER_HEIGHT_DP.dp.toPx() }
             val maxBandPx = with(density) { LayerMath.PINNED_BAND_HEIGHT_DP.dp.toPx() }
             // ★ 72.8：帶高同 push 唔再用 composition 快照，改喺 layout 階段
@@ -7193,6 +7238,7 @@ fun LedgerContent(
             // Header 完整停喺 TopStats 底，唔縮細、唔穿入。
             val nextHeaderIndex = headerEntries.firstOrNull { it.value > pinned.index }?.value
             val liveGeometry = {
+                val bandTop = computePinnedBandTop(pinned)
                 val info = listState.layoutInfo
                 val nextVisible = if (nextHeaderIndex != null) {
                     info.visibleItemsInfo.firstOrNull { it.index == nextHeaderIndex }
@@ -7200,11 +7246,8 @@ fun LedgerContent(
                 val nextRootY = if (nextVisible != null) {
                     LayerMath.itemRootY(listViewportTopInRoot, info.beforeContentPadding, nextVisible.offset)
                 } else null
-                LayerMath.livePinnedGeometry(nextRootY, pinRootY, headerHeightPxForBand, maxBandPx)
+                LayerMath.livePinnedGeometry(nextRootY, bandTop, headerHeightPxForBand, maxBandPx)
             }
-            val bandFadeStart = LayerMath.pinnedBlurFadeStartFraction(maxBandPx, headerHeightPxForBand)
-            // 73.1：下限跟實際頁頂 inset，吧出現時唔再加多次狀態欄高
-            val statusInsetPxForPin = with(density) { topInsetDp.toPx() }
             val pinnedStat = dayStats[pinnedKey] ?: DayStat(0.0, 0.0, false)
             Box(
                 modifier = Modifier
@@ -7225,50 +7268,47 @@ fun LedgerContent(
                         // 量度更新嗰幀都唔准穿入統計／圖表區。
                         // 再加下限：量度未更新嗰幀 topStatsBottom 可能係舊細值，
                         // 帶頂唔准高過狀態欄底加縮細 chips 高度，唔准攝入 chips 行。
-                        val freshPinRootY = if (filterMode) {
-                            headerTopInRoot + headerHeightPx
-                        } else {
-                            topStatsBottomInRoot + with(density) { 3.dp.toPx() }
-                        }
-                        val minPinRootY = rootTopInRoot +
-                            statusInsetPxForPin +
-                            with(density) { 42.dp.toPx() }
-                        val bandTop = maxOf(
-                            LayerMath.clampedPinRootY(pinRootY, freshPinRootY),
-                            if (filterMode) 0f else minPinRootY
-                        )
+                        val bandTop = computePinnedBandTop(pinned)
                         IntOffset(0, (bandTop - rootTopInRoot).roundToInt())
                     }
                     .clipToBounds()
                     .drawBehind {
-                        listBlurLayer.renderEffect = getCachedBlurEffect(96) // 72.8 蒙到讀唔出字
-                        with(drawContext.canvas) {
-                            saveLayer(
-                                androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
-                                androidx.compose.ui.graphics.Paint()
-                            )
-                            withTransform({
-                                // 副本同實體零偏離：帶頂喺 pinRootY，視口頂喺 listViewportTopInRoot
-                                translate(0f, LayerMath.blurCopyTranslateY(listViewportTopInRoot, pinRootY))
-                            }) {
-                                drawLayer(listBlurLayer)
+                        // 73.8：淡出位置用實際帶高 size.height 計（推走縮短時全濃到帶底），
+                        // 副本平移對準 bandTop，唔用可能過時嘅 pinRootY
+                        val bandTop = computePinnedBandTop(pinned)
+                        val bandFadeStart = LayerMath.pinnedBlurFadeStartFraction(size.height, headerHeightPxForBand)
+                        val blur = getCachedBlurEffect(96) // 72.8 蒙到讀唔出字
+                        if (blur != null) {
+                            listBlurLayer.renderEffect = blur
+                            with(drawContext.canvas) {
+                                saveLayer(
+                                    androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
+                                    androidx.compose.ui.graphics.Paint()
+                                )
+                                withTransform({
+                                    // 副本同實體零偏離：帶頂喺 bandTop，視口頂喺 listViewportTopInRoot
+                                    translate(0f, LayerMath.blurCopyTranslateY(listViewportTopInRoot, bandTop))
+                                }) {
+                                    drawLayer(listBlurLayer)
+                                }
+                                // 模糊全濃只到 Header 底（60/88），淡出喺 Header 下面先開始，
+                                // 唔准淡入 Header 本身令佢變模糊
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        0f to Color.Black,
+                                        bandFadeStart to Color.Black,
+                                        1f to Color.Transparent
+                                    ),
+                                    blendMode = BlendMode.DstIn
+                                )
+                                restore()
                             }
-                            // 模糊全濃只到 Header 底（60/88），淡出喺 Header 下面先開始，
-                            // 唔准淡入 Header 本身令佢變模糊
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    0f to Color.Black,
-                                    bandFadeStart to Color.Black,
-                                    1f to Color.Transparent
-                                ),
-                                blendMode = BlendMode.DstIn
-                            )
-                            restore()
                         }
+                        val overlayAlpha = if (blur != null) 0.68f else 0.92f
                         drawRect(
                             brush = Brush.verticalGradient(
-                                0f to SURFACE_BG.copy(alpha = 0.68f),
-                                bandFadeStart to SURFACE_BG.copy(alpha = 0.68f),
+                                0f to SURFACE_BG.copy(alpha = overlayAlpha),
+                                bandFadeStart to SURFACE_BG.copy(alpha = overlayAlpha),
                                 1f to SURFACE_BG.copy(alpha = 0f)
                             )
                         )
