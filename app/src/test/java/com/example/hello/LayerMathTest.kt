@@ -258,4 +258,32 @@ class LayerMathTest {
         g = LayerMath.livePinnedGeometry(pin + headerH + 50f, pin, headerH, maxBand)
         assertEquals(0f, g.second, 0.001f)
     }
+
+    @Test
+    fun pinnedHeaderClipBottom_clipsHeaderOnlyAndNeverNextHeader() {
+        val bandTop = 300f
+        val headerH = 180f
+        val maxBand = 264f
+        // 靜止：只裁到置頂 Header 底（480），保留 28dp 淡出段畀模糊層過渡
+        assertEquals(
+            bandTop + headerH,
+            LayerMath.pinnedHeaderClipBottomInRoot(bandTop, maxBand, headerH),
+            0.001f
+        )
+        // 新 Header 進入淡出段（bandH 220 > 180）：仍然只裁到 Header 底
+        assertEquals(
+            bandTop + headerH,
+            LayerMath.pinnedHeaderClipBottomInRoot(bandTop, 220f, headerH),
+            0.001f
+        )
+        // 推走緊（bandH 90 < 180）：跟新 Header 頂走，唔裁新 Header
+        assertEquals(
+            bandTop + 90f,
+            LayerMath.pinnedHeaderClipBottomInRoot(bandTop, 90f, headerH),
+            0.001f
+        )
+        // 帶高 0 或負數：退回帶頂
+        assertEquals(bandTop, LayerMath.pinnedHeaderClipBottomInRoot(bandTop, 0f, headerH), 0.001f)
+        assertEquals(bandTop, LayerMath.pinnedHeaderClipBottomInRoot(bandTop, -10f, headerH), 0.001f)
+    }
 }

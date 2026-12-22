@@ -142,6 +142,18 @@ object LayerMath {
         return (headerHeightPx / bandHeightPx).coerceIn(0f, 1f)
     }
 
+    /**
+     * 清晰列表裁剪下界（root 座標）：置頂日期 Header 覆蓋範圍（頂到 Header 底，
+     * 推走時跟實際帶高收細）只准出模糊副本，清晰實體唔准畫入去透出。
+     * Header 下面嘅 28dp 淡出段保留清晰列表，畀模糊層平滑淡出到清晰；
+     * 推走時帶高細過 Header 高，裁剪邊跟新 Header 頂走，唔會裁到新 Header。
+     */
+    fun pinnedHeaderClipBottomInRoot(
+        bandTopInRoot: Float,
+        bandHeightPx: Float,
+        headerHeightPx: Float
+    ): Float = bandTopInRoot + minOf(bandHeightPx.coerceAtLeast(0f), headerHeightPx.coerceAtLeast(0f))
+
     /** 置頂模糊帶高度（dp）：Header 60dp 加下面 28dp 淡出段。 */
     const val PINNED_BAND_HEIGHT_DP = 88f
 
