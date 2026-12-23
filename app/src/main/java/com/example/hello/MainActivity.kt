@@ -1532,8 +1532,7 @@ fun formatMonthLabel(ym: String): String {
 fun formatDateHeader(dateKey: String): String {
     val info = parseDateHeader(dateKey) ?: return dateKey
     val wk = "週${info.weekdayChar}"
-    val base = "${info.year}年${info.month}月${info.day}日 $wk"
-    return if (info.dayTag != null) "$base ${info.dayTag}" else base
+    return "${info.year}年${info.month}月${info.day}日 $wk"
 }
 
 fun parseDateHeader(dateKey: String): DateHeaderInfo? {
@@ -1560,10 +1559,11 @@ fun parseDateHeader(dateKey: String): DateHeaderInfo? {
     val tag = when {
         diff == -1 -> "明日"
         diff == -2 -> "後日"
-        diff < -2 -> null
+        diff < -2 -> "${-diff}日後"
         diff == 0 -> "今日"
         diff == 1 -> "琴日"
         diff == 2 -> "前日"
+        diff > 2 -> "${diff}日前"
         else -> null
     }
     return DateHeaderInfo(y, mo, d, weekdayChar, isWeekend, tag)
@@ -12243,9 +12243,7 @@ fun DayHeader(
     val incStr = if (income > 0) "+$${formatAmountNoDecimal(income)}" else ""
     val expStr = if (expense > 0) "-$${formatAmountNoDecimal(expense)}" else ""
     val isToday = parsed?.dayTag == "今日"
-    val relativeTag = parsed?.dayTag?.takeIf {
-        it in listOf("今日", "琴日", "前日", "明日", "後日")
-    }
+    val relativeTag = parsed?.dayTag
     val tagBgColor = if (isToday) BRAND_PRIMARY_LIGHT else SURFACE_ELEVATED
     val tagFgColor = if (isToday) BRAND_PRIMARY_DARK else TEXT_SECONDARY
     val showYearBadge = parsed != null && parsed.year != currentYear
