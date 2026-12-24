@@ -35,6 +35,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.TimePickerDialog
 import android.content.Context
+import android.content.res.Configuration
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -2552,6 +2553,76 @@ private fun RepaymentReminderBanner(
     }
 }
 
+// =========================================================
+//  ★ 73.11 橫屏最佳化（Joash 指定：導航欄放右手邊）
+//  橫屏高度最矜貴：導航搬去右邊直欄，底部唔再食高度，
+//  右手拇指順手㩒到；內容用盡剩餘闊度（超闊螢幕限
+//  920dp 置中，唔拉伸難讀）；鍵盤限寬 680dp、限高，
+//  避開右欄；FAB／篩選列貼底。直向完全唔郁，模糊／
+//  層次／藥丸邏輯照舊；旋轉唔重置（Manifest configChanges）。
+// =========================================================
+@Composable
+private fun rememberIsLandscapeWide(): Boolean {
+    val cfg = LocalConfiguration.current
+    return cfg.orientation == Configuration.ORIENTATION_LANDSCAPE && cfg.screenWidthDp >= 600
+}
+
+@Composable
+private fun LandscapeNavRail(
+    items: List<NavItem>,
+    selectedIndex: Int,
+    onIndexChange: (Int) -> Unit,
+    keyboardProgressProvider: () -> Float,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .width(88.dp)
+            .fillMaxHeight()
+            .graphicsLayer {
+                val p = keyboardProgressProvider()
+                alpha = (1f - p * 2.5f).coerceIn(0f, 1f)
+                val sc = 1f - 0.08f * p
+                scaleX = sc; scaleY = sc
+                translationX = p * 40.dp.toPx()
+            }
+            .padding(end = 12.dp, top = 16.dp, bottom = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .width(72.dp)
+                .clip(RoundedCornerShape(36.dp))
+                .background(Color.White.copy(alpha = 0.55f))
+                .border(1.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(36.dp))
+                .padding(vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items.forEachIndexed { idx, item ->
+                val sel = idx == selectedIndex
+                val tint = if (sel) BRAND_PRIMARY_DARK else Color(0xFF636366)
+                Box(
+                    modifier = Modifier
+                        .width(60.dp)
+                        .height(62.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(if (sel) Color.White.copy(alpha = 0.85f) else Color.Transparent)
+                        .keyboardPressClickable { onIndexChange(idx) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.height(2.dp))
+                        Text(item.label, fontSize = 11.sp, color = tint,
+                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium)
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)   // 🟢 加呢行（PullToRefreshBox 係 experimental）
 @Composable
 fun MainApp(
@@ -3194,10 +3265,12 @@ LaunchedEffect(showKeyboard) {
         animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
         label = "pageTopInset"
     )
+    val isLandscapeWide = rememberIsLandscapeWide()
     Box(Modifier.fillMaxSize().background(SURFACE_BG)
         .onSizeChanged { rootHeightPx = it.height.toFloat() }) {
 
-        Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).fillMaxHeight()) {
             // ===== 全局最頂到期還錢提示條 =====
             RepaymentReminderBanner(
                 info = repaymentReminder,
@@ -3236,7 +3309,7 @@ LaunchedEffect(showKeyboard) {
 
                 // ===== Page 0: 記帳 =====
                 if (0 in visitedPages) {
-                    Box(Modifier.fillMaxSize().pageTransitionLayer(0)) {
+                    Box(Modifier.widthIn(max = 920.dp).fillMaxHeight().align(Alignment.TopCenter).pageTransitionLayer(0)) {
                         LedgerContent(
                             isFirstShow = !ledgerHasBeenShownOnce,
                             loading = ui.loading,
@@ -3316,7 +3389,7 @@ LaunchedEffect(showKeyboard) {
 
                 // ===== Page 1: 比較 =====
                 if (1 in visitedPages) {
-                    Box(Modifier.fillMaxSize().padding(top = pageTopInsetDp).pageTransitionLayer(1)) {
+                    Box(Modifier.widthIn(max = 920.dp).fillMaxHeight().align(Alignment.TopCenter).padding(top = pageTopInsetDp).pageTransitionLayer(1)) {
                         val compareMonthA by vm.compareMonthA.collectAsStateWithLifecycle()
                         val compareMonthB by vm.compareMonthB.collectAsStateWithLifecycle()
                         val compareUi by vm.compareUiState.collectAsStateWithLifecycle()
@@ -3344,7 +3417,7 @@ LaunchedEffect(showKeyboard) {
                 // ===== Page 2: 月曆 =====
                 if (2 in visitedPages) {
                     val active = currentPage == 2
-                    Box(Modifier.fillMaxSize().padding(top = pageTopInsetDp).pageTransitionLayer(2)) {
+                    Box(Modifier.widthIn(max = 920.dp).fillMaxHeight().align(Alignment.TopCenter).padding(top = pageTopInsetDp).pageTransitionLayer(2)) {
                         val calendarMonthKey by vm.calendarMonthKey.collectAsStateWithLifecycle()
                         val calendarFilterCategory by vm.calendarFilterCategory.collectAsStateWithLifecycle()
                         val calendarUi by vm.calendarUiState.collectAsStateWithLifecycle()
@@ -3379,7 +3452,7 @@ LaunchedEffect(showKeyboard) {
 
                 // ===== Page 3: 透視 =====
                 if (3 in visitedPages) {
-                    Box(Modifier.fillMaxSize().padding(top = pageTopInsetDp).pageTransitionLayer(3)) {
+                    Box(Modifier.widthIn(max = 920.dp).fillMaxHeight().align(Alignment.TopCenter).padding(top = pageTopInsetDp).pageTransitionLayer(3)) {
                         val pivotUi by vm.pivotUiState.collectAsStateWithLifecycle()
                         PivotContent(
                             pivotUi = pivotUi,
@@ -3390,7 +3463,19 @@ LaunchedEffect(showKeyboard) {
                 }
                 }   // 🟢 閉合內層 Box(Modifier.fillMaxSize())
             }       // 🟢 閉合 PullToRefreshBox
-        }
+        }   // 閉合內容 Column
+            if (isLandscapeWide) {
+                LandscapeNavRail(
+                    items = MAIN_NAV_ITEMS,
+                    selectedIndex = currentPage,
+                    onIndexChange = { idx ->
+                        if (idx == 0 && currentPage == 0) scrollToTopTrigger++
+                        switchToPage(idx, fabVertical = false)
+                    },
+                    keyboardProgressProvider = keyboardProgressProvider
+                )
+            }
+        }   // 閉合 Row（內容 + 橫屏右直欄）
 
         AnimatedVisibility(
             visible = showUndoToast,
@@ -3407,7 +3492,7 @@ LaunchedEffect(showKeyboard) {
             ) + fadeOut(tween(200)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 88.dp)
+                .padding(bottom = if (isLandscapeWide) 88.dp else NAV_HEIGHT + NAV_BOTTOM_PADDING + 88.dp)
                 .padding(horizontal = 20.dp)
         ) {
             Box(
@@ -3451,6 +3536,8 @@ LaunchedEffect(showKeyboard) {
         }
 
         // 導航欄上下漸變模糊帶：內容去到導航欄後面會矇，上下邊淡出唔生硬
+        // 橫屏導航已搬右直欄，底部模糊帶同底欄唔出，高度畀返內容
+        if (!isLandscapeWide) {
         val navBlurOffsetPx = with(LocalDensity.current) { 8.dp.toPx() }
         Box(
             Modifier
@@ -3520,6 +3607,7 @@ LaunchedEffect(showKeyboard) {
                 modifier = Modifier
             )
         }
+        }   // 閉合 if (!isLandscapeWide) 底欄
 
         KeyboardAndFabLayer(
             showKeyboard = showKeyboard,
@@ -4076,7 +4164,9 @@ private fun BoxScope.KeyboardAndFabLayer(
     // 系統鍵盤一開始收起就會即刻變 false（唔使等鍵盤完全消失）
     val imeTargetOpen = (imeTargetBottomPx - navBottomPx) > 0
     // 令搜尋框同 FAB 落到導航欄上方就自然停低，唔會先跌到貼底再瞬移彈返上嚟
-    val restChromePad = NAV_HEIGHT + NAV_BOTTOM_PADDING + 12.dp
+    val isLandscapeWideKb = rememberIsLandscapeWide()
+    // 橫屏導航喺右直欄，FAB／篩選列貼底 12dp 就夠，唔使預留底欄高度
+    val restChromePad = if (isLandscapeWideKb) 12.dp else NAV_HEIGHT + NAV_BOTTOM_PADDING + 12.dp
     val bottomChromePad = (restChromePad - imeLiftDp).coerceAtLeast(8.dp)
 
     // 系統鍵盤一開始收起就清走焦點，避免殘留游標同拖慢消失時機
@@ -4131,7 +4221,8 @@ private fun BoxScope.KeyboardAndFabLayer(
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .fillMaxWidth()
-            .padding(bottom = imeLiftDp)
+            // 橫屏避開右直欄：FAB／篩選列／鍵盤成層向左收 88dp，唔疊導航
+            .padding(bottom = imeLiftDp, end = if (isLandscapeWideKb) 88.dp else 0.dp)
     ) {
         // [1] 頂部篩選器列
         Row(
@@ -4706,9 +4797,13 @@ private fun AnimatedKeyboardLayer(
     val fabCenterFromPanelBottomDp =
         fabBottomPadding.value + 28f - (baseBottom + extraBottomPadding).value
 
+    val isLandscapeWidePanel = rememberIsLandscapeWide()
+    val panelMaxHeight = (LocalConfiguration.current.screenHeightDp - 20).dp
     Box(modifier = modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .then(if (isLandscapeWidePanel) Modifier.widthIn(max = 680.dp) else Modifier)
                 .fillMaxWidth()
                 .padding(
                     bottom = baseBottom + extraBottomPadding,
@@ -4771,6 +4866,7 @@ private fun AnimatedKeyboardLayer(
                     showKeyboard = showKeyboard,
                     imeOpen = imeOpen,
                     modifier = Modifier.fillMaxWidth()
+                        .then(if (isLandscapeWidePanel) Modifier.heightIn(max = panelMaxHeight) else Modifier)
                 )
             }
 
