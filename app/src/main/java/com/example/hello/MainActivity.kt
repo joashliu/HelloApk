@@ -7126,8 +7126,9 @@ fun LedgerContent(
                                 onHideNote = onHideNote,
                                 onUnhideNote = onUnhideNote,
                                 scrollToFirstTrigger = quickInputScrollToFirstTrigger,
-                                onVerticalDrag = quickInputDrag,
-                                onVerticalFling = quickInputFling
+                                // 只限橫屏：豎屏保持原樣，唔加上下滑轉交
+                                onVerticalDrag = if (rememberIsLandscapeWide()) quickInputDrag else { _ -> },
+                                onVerticalFling = if (rememberIsLandscapeWide()) quickInputFling else { _ -> }
                             )
                         }
                         }
@@ -12784,7 +12785,10 @@ fun QuickInputSection(
         // 方向判斷：detectVerticalDragGestures 只認上下（過 touch slop 先觸發），
         // 橫滑照舊畀 HorizontalPager 換頁，㩒 chip／長按唔受影響；
         // 上下滑跟手 1:1 轉交列表（收起快速輸入＋滾列表）
-        .pointerInput(onVerticalDrag, onVerticalFling) {
+        .then(
+            // 只限橫屏加上下滑偵測；豎屏完全原樣，連手勢都唔加
+            if (!rememberIsLandscapeWide()) Modifier
+            else Modifier.pointerInput(onVerticalDrag, onVerticalFling) {
             val velocityTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
             detectVerticalDragGestures(
                 onDragStart = { offset ->
@@ -12804,7 +12808,8 @@ fun QuickInputSection(
                 },
                 onDragCancel = { }
             )
-        }
+            }
+        )
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val contentWidthPx = with(density) { (maxWidth - 28.dp).toPx() }
