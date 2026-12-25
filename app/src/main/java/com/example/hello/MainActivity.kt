@@ -4310,6 +4310,8 @@ private fun BoxScope.KeyboardAndFabLayer(
 
             Surface(
                 modifier = Modifier
+                    // ★ 73.15 橫屏篩選掣放 FAB 上便（直屏原位）
+                    .offset(y = if (isLandscapeWideKb) (-64).dp else 0.dp)
                     .size(44.dp)
                     .pointerInput(filterModeOn, currentPage) {
                         detectTapGestures(onTap = { onFilterButtonTap() })
@@ -9824,6 +9826,12 @@ fun CalendarContent(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(SURFACE_BG)) {
+        // ★ 73.15 橫屏詳情右邊：默認唔顯示，click 日期先動畫讓出右半，
+        // bar 可左右拉調整（0.3–0.7，默認平均 0.5）
+        var detailFrac by remember { mutableFloatStateOf(0.5f) }
+        val detailAnim by animateFloatAsState(
+            targetValue = if (isLandscapeCal && selectedDay != null) detailFrac else 0f,
+            animationSpec = spring(dampingRatio = 0.9f, stiffness = 320f), label = "calDetailFrac")
         val containerHeightPx = constraints.maxHeight.toFloat()
         val bottomLimitPx = containerHeightPx - fabTopPaddingPx
 
@@ -9831,12 +9839,12 @@ fun CalendarContent(
             Modifier.fillMaxSize().then(
                 // ★ 73.13 橫屏月曆左欄設計：左 148dp 放類別堆疊＋Toggle＋資訊，
                 // 右 76dp 留畀 FAB，格仔用晒中間垂直空間；直屏唔改
-                if (isLandscapeCal) Modifier.padding(start = 148.dp, end = 76.dp)
+                if (isLandscapeCal) Modifier.padding(start = 148.dp, end = 76.dp + maxWidth * detailAnim)
                 else Modifier
             )
         ) {
-            // ===== 月份導航 =====
-            Box(Modifier.fillMaxWidth().background(SURFACE_BG).zIndex(30f).padding(horizontal = 10.dp, vertical = 10.dp)) {
+            // ===== 月份導航（橫屏搬左欄，格仔頂到最頂）=====
+            if (!isLandscapeCal) Box(Modifier.fillMaxWidth().background(SURFACE_BG).zIndex(30f).padding(horizontal = 10.dp, vertical = 10.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         onClick = { monthDirection = -1; onMonthChange(shiftMonthKey(currentMonthKey, -1)) },
@@ -10177,7 +10185,7 @@ fun CalendarContent(
 
                 // ===== 日曆 + 當日明細 =====
                 Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
-                    val p = if (selectedDay != null) collapseP.coerceIn(0f, 1f) else 0f
+                    val p = if (selectedDay != null && !isLandscapeCal) collapseP.coerceIn(0f, 1f) else 0f
                     val selRow = if (selectedDay != null) {
                         ((firstDayOffset + selectedDay!! - 1) / 7).coerceIn(0, (totalRows - 1).coerceAtLeast(0))
                     } else {
@@ -10403,8 +10411,8 @@ fun CalendarContent(
                             }
                         }
 
-                        // 當日明細
-                        if (selectedDay != null) {
+                        // 當日明細（橫屏改右邊 panel，見下）
+                        if (selectedDay != null && !isLandscapeCal) {
                             Column(
                                 Modifier
                                     .fillMaxWidth()
@@ -10502,6 +10510,52 @@ fun CalendarContent(
             }
         }
 
+        if (isLandscapeCal && detailAnim > 0.01f && selectedDay != null) {
+            Row(
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+                    .padding(end = 76.dp, top = 8.dp, bottom = 12.dp)
+                    .width(maxWidth * detailAnim)
+            ) {
+                // 可拉 bar：左右拉實時調整格仔／詳情闊度
+                Box(
+                    Modifier.width(18.dp).fillMaxHeight()
+                        .pointerInput(Unit) {
+                            detectHorizontalDragGestures { change, drag ->
+                                change.consume()
+                                val totalPx = with(density) { maxWidth.toPx() }
+                                if (totalPx > 0f) detailFrac = (detailFrac - drag / totalPx).coerceIn(0.3f, 0.7f)
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(Modifier.width(4.dp).height(56.dp).clip(RoundedCornerShape(2.dp))
+                        .background(TEXT_TERTIARY.copy(alpha = 0.45f)))
+                }
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp))
+                        .background(SURFACE_CARD)
+                ) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        DayDetailPanel(
+                            dateKey = "$year-${pad2(month)}-${pad2(cachedSelectedDay)}",
+                            records = recordsByDay[cachedSelectedDay] ?: emptyList(),
+                            expandedId = detailExpandedId,
+                            onExpandChange = { detailExpandedId = it },
+                            onCopy = onCopyClick, onEdit = onEditClick,
+                            onFilter = onFilterClick, onDelete = onDeleteClick,
+                            onChangeIcon = onChangeIconClick,
+                            onDismiss = { selectedDay = null },
+                            deletingIds = deletingIds, justAddedIds = justAddedIds,
+                            onFanMenuStart = handleFanStartCal,
+                            onFanMenuDrag = handleFanDragCal,
+                            onFanMenuEnd = handleFanEndCal,
+                            activeFanRecord = activeFanRecord
+                        )
+                    }
+                }
+            }
+        }
+
         FanMenuOverlay(
             progressProvider = { fanMenuProgressCal.value },
             centerProvider = { fanMenuCenterState.value },
@@ -10512,8 +10566,26 @@ fun CalendarContent(
             var calDeckExpanded by remember { mutableStateOf(false) }
             Column(
                 Modifier.align(Alignment.TopStart).width(140.dp)
-                    .fillMaxHeight().padding(start = 8.dp, top = 72.dp, bottom = 12.dp)
+                    .fillMaxHeight().padding(start = 8.dp, top = 8.dp, bottom = 12.dp)
             ) {
+                // ★ 73.15 月份拍齊左欄頂，格仔頂到最頂
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(onClick = { monthDirection = -1; onMonthChange(shiftMonthKey(currentMonthKey, -1)) },
+                        modifier = Modifier.size(28.dp), shape = CircleShape, color = SURFACE_CARD,
+                        border = BorderStroke(0.5.dp, DIVIDER_COLOR)) {
+                        Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronLeft, "上個月", tint = TEXT_PRIMARY, modifier = Modifier.size(18.dp)) }
+                    }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("${year}年", fontSize = 10.sp, color = TEXT_SECONDARY)
+                        Text("${month}月", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = TEXT_PRIMARY)
+                    }
+                    Surface(onClick = { monthDirection = 1; onMonthChange(shiftMonthKey(currentMonthKey, 1)) },
+                        modifier = Modifier.size(28.dp), shape = CircleShape, color = SURFACE_CARD,
+                        border = BorderStroke(0.5.dp, DIVIDER_COLOR)) {
+                        Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronRight, "下個月", tint = TEXT_PRIMARY, modifier = Modifier.size(18.dp)) }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
                 // 類別真堆疊：已選最面，後面露邊；㩒落展開揀
                 val deckKeys = listOf<String?>(null) + visibleCategories
                 Box(Modifier.fillMaxWidth().height(48.dp)) {
