@@ -10709,6 +10709,7 @@ fun CalendarContent(
         }
 
         if (isLandscapeCal && detailOpened && detailAnim > 0.01f && selectedDay != null) {
+            val containerWidthPx = with(density) { maxWidth.toPx() }
             Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight()
                 .padding(end = 12.dp, top = 8.dp, bottom = 12.dp)
                 .width(maxWidth * detailAnim)) {
@@ -10716,7 +10717,6 @@ fun CalendarContent(
                     // ★ 73.16 bar 絕對跟手：pointerInput 固定 key，唔好用 detailAnim
                     // 做 key——拖緊每幀 detailAnim 變、重組取消手勢，畫少少就斷。
                     // 比例用成個容器闊度計，手指移幾多、bar 移幾多，1:1。
-                    val containerWidthPx = with(density) { maxWidth.toPx() }
                     Box(Modifier.width(24.dp).fillMaxHeight()
                         .pointerInput(Unit) {
                             detectHorizontalDragGestures(
