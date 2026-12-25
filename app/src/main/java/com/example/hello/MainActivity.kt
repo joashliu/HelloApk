@@ -2562,6 +2562,9 @@ private fun RepaymentReminderBanner(
 //  層次／藥丸邏輯照舊；旋轉唔重置（Manifest configChanges）。
 // =========================================================
 @Composable
+// ★ 73.15 FAB 滾動隱藏：向下滾即時跟手向下消失，向上滾即顯示
+object FabScrollState { var hidePx by mutableFloatStateOf(0f) }
+
 private fun rememberIsLandscapeWide(): Boolean {
     val cfg = LocalConfiguration.current
     return cfg.orientation == Configuration.ORIENTATION_LANDSCAPE && cfg.screenWidthDp >= 600
@@ -3276,7 +3279,16 @@ LaunchedEffect(showKeyboard) {
     Box(Modifier.fillMaxSize().background(SURFACE_BG)
         .onSizeChanged { rootHeightPx = it.height.toFloat() }) {
 
-        Row(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize().nestedScroll(remember {
+            object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                override fun onPostScroll(consumed: Offset, available: Offset,
+                    source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+                    // consumed.y<0 向下滾內容（睇下面）→ FAB 向下隱藏；>0 即顯示
+                    FabScrollState.hidePx = (FabScrollState.hidePx - consumed.y).coerceIn(0f, 160f)
+                    return Offset.Zero
+                }
+            }
+        })) {
         Column(Modifier.weight(1f).fillMaxHeight().padding(start = landscapeStartPadDp)) {
             // ===== 全局最頂到期還錢提示條 =====
             RepaymentReminderBanner(
@@ -4311,7 +4323,7 @@ private fun BoxScope.KeyboardAndFabLayer(
             Surface(
                 modifier = Modifier
                     // ★ 73.15 橫屏篩選掣放 FAB 上便（直屏原位）
-                    .offset(y = if (isLandscapeWideKb) (-64).dp else 0.dp)
+                    .offset(y = (if (isLandscapeWideKb) (-64).dp else 0.dp) + with(LocalDensity.current) { FabScrollState.hidePx.toDp() })
                     .size(44.dp)
                     .pointerInput(filterModeOn, currentPage) {
                         detectTapGestures(onTap = { onFilterButtonTap() })
@@ -4676,7 +4688,8 @@ private fun AnimatedFabLayer(
         modifier = modifier
             .padding(bottom = bottomPadding, end = 20.dp)
             .graphicsLayer {
-                alpha = fadeAlpha
+                alpha = fadeAlpha * (1f - (FabScrollState.hidePx / 160f).coerceIn(0f, 1f))
+                translationY = FabScrollState.hidePx
                 scaleX = expandScale
                 scaleY = expandScale
                 transformOrigin = TransformOrigin(1f, 1f)
@@ -9839,7 +9852,7 @@ fun CalendarContent(
             Modifier.fillMaxSize().then(
                 // ★ 73.13 橫屏月曆左欄設計：左 148dp 放類別堆疊＋Toggle＋資訊，
                 // 右 76dp 留畀 FAB，格仔用晒中間垂直空間；直屏唔改
-                if (isLandscapeCal) Modifier.padding(start = 148.dp, end = 76.dp + maxWidth * detailAnim)
+                if (isLandscapeCal) Modifier.padding(start = 148.dp, end = 12.dp + maxWidth * detailAnim)
                 else Modifier
             )
         ) {
@@ -10513,7 +10526,7 @@ fun CalendarContent(
         if (isLandscapeCal && detailAnim > 0.01f && selectedDay != null) {
             Row(
                 Modifier.align(Alignment.CenterEnd).fillMaxHeight()
-                    .padding(end = 76.dp, top = 8.dp, bottom = 12.dp)
+                    .padding(end = 12.dp, top = 8.dp, bottom = 12.dp)
                     .width(maxWidth * detailAnim)
             ) {
                 // 可拉 bar：左右拉實時調整格仔／詳情闊度
@@ -14940,7 +14953,6 @@ fun CompareContent(
                         Spacer(Modifier.height(8.dp))
                     }
                     Spacer(Modifier.weight(1f))
-                    Spacer(Modifier.height(64.dp))
                 }
             }
             }
@@ -15210,7 +15222,7 @@ fun PivotContent(
                 .then(
                     // ★ 73.13 橫屏透視左欄：年份/總計/類別搬左欄，
                     // 表格用盡高度，右留 FAB 位；直屏原樣
-                    if (isLandscapePivot) Modifier.padding(start = 104.dp, end = 60.dp)
+                    if (isLandscapePivot) Modifier.padding(start = 104.dp, end = 12.dp)
                     else Modifier
                 )
                 .padding(
