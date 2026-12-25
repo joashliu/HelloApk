@@ -2725,7 +2725,9 @@ private fun LandscapeNavRail(
                             } else navLensLayer.renderEffect = null
                             // 藥丸左上=(10dp,14dp+offset)，layer 原點=(0,10dp)：
                             // 平移 (-10dp, -(4dp+offset)) 令副本同原 icon 零偏離
-                            withTransform({ translate(-10.dp.toPx(), -(4.dp.toPx() + animatedOffset)) }) {
+                            val lensTx = -10.dp.toPx()
+                            val lensTy = -(4.dp.toPx() + animatedOffset)
+                            withTransform({ translate(lensTx, lensTy) }) {
                                 drawLayer(navLensLayer)
                             }
                         }
@@ -10040,8 +10042,37 @@ fun CalendarContent(
         // bar 可左右拉調整（0.3–0.7，默認平均 0.5）
         val detailFracState = remember { mutableFloatStateOf(0.5f) }
         var detailFrac by detailFracState
-        val maxDetailFrac = 0.7f
-        val minDetailFrac = 0.3f
+        // ★ 73.17 bar 下限：左邊格仔最窄都要每格金額完整顯示。
+        // 按今個月最長金額字串（日淨額＋每筆金額，11sp Black 最大字）
+        // 實測文字闊度計每格最小闊，再推詳情比例上限，拉 bar 唔可以
+        // 窄過呢個下限。格內 padding 4dp＋邊框＋4dp 安全邊。
+        val longestAmountText = remember(recordsByDay) {
+            var longest = "-999"
+            for (entry in recordsByDay) { val recs = entry.value
+                var inc = 0.0; var exp = 0.0
+                for (r in recs) {
+                    if (r.category == INCOME_CATEGORY) inc += r.amount else exp += r.amount
+                    val t = compactAmount(if (r.category == INCOME_CATEGORY) r.amount else -r.amount)
+                    if (t.length > longest.length) longest = t
+                }
+                val netText = compactAmount(inc - exp)
+                if (netText.length > longest.length) longest = netText
+            }
+            longest
+        }
+        // 11sp Black 每字約 7dp（數字/負號/K/M），加 padding 安全邊
+        val minCellWidthDp = (longestAmountText.length * 7 + 10).dp
+        // 格仔區最小闊 = 7 格 + 6x6dp 間距 + 兩邊 3dp padding
+        val minGridWidthDp = minCellWidthDp * 7f + 42.dp
+        // 詳情比例上限：容器 - 左欄148 - 右邊12 - 格仔最小闊
+        val maxDetailFrac = if (maxWidth > 0.dp)
+            ((maxWidth - 160.dp - minGridWidthDp).value / maxWidth.value).coerceIn(0.15f, 0.7f)
+        else 0.7f
+        val minDetailFrac = minOf(0.3f, maxDetailFrac)
+        LaunchedEffect(maxDetailFrac) {
+            if (detailFracState.floatValue > maxDetailFrac)
+                detailFracState.floatValue = maxDetailFrac
+        }
         val detailOpenedState = remember { mutableStateOf(false) }
         var detailOpened by detailOpenedState
         val detailAnim by animateFloatAsState(
@@ -13472,7 +13503,8 @@ fun QuickInputSection(
                                     fontWeight = FontWeight.Bold,
                                     color = if (travelModeOn) Color(0xFF10B981) else BRAND_PRIMARY_DARK,
                                     // ★ 移除字體默認 Padding，防止內部裁切
-                                                        modifier = Modifier
+                                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                                    modifier = Modifier
                                         .layout { measurable, constraints ->
                                             // ★ 加大文字高度到 18.dp，確保字腳唔會被裁切
                                             val h = (18.dp * actionTextAlphaProvider()).roundToPx()
@@ -13510,7 +13542,8 @@ fun QuickInputSection(
                                     fontWeight = FontWeight.Bold,
                                     color = BRAND_PRIMARY_DARK,
                                     // ★ 移除字體默認 Padding
-                                                        modifier = Modifier
+                                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                                    modifier = Modifier
                                         .layout { measurable, constraints ->
                                             // ★ 加大文字高度到 18.dp，確保字腳唔會被裁切
                                             val h = (18.dp * actionTextAlphaProvider()).roundToPx()
@@ -13915,8 +13948,12 @@ fun CalendarDayCell(
     val barRatioState = remember(targetBarRatio) { mutableFloatStateOf(targetBarRatio) }
     val barColorState = remember(net >= 0) { mutableStateOf(if (net >= 0) CELL_BAR_POS else CELL_BAR_NEG) }
 
-    val cellCompact = true
-    val cellVeryCompact = false
+    // ★ 73.17 動態格高：高度夠正常闊高，唔夠就壓扁（收窄日期同金額
+    // 距離、細字、去 font padding），金額永遠完整顯示唔畀格底 cut。
+    val cellDensity = LocalDensity.current
+    var cellHeightDp by remember { mutableStateOf(52.dp) }
+    val cellCompact = cellHeightDp < 46.dp
+    val cellVeryCompact = cellHeightDp < 36.dp
     val borderWidth = if (isSelected) 2.dp else 0.5.dp
     val borderColor = if (isSelected) BRAND_PRIMARY else DIVIDER_COLOR
     val elevation = if (hasRecords || isToday || isSelected) 1.dp else 0.dp
@@ -13924,6 +13961,7 @@ fun CalendarDayCell(
     Box(
         Modifier
             .fillMaxSize()
+            .onSizeChanged { cellHeightDp = with(cellDensity) { it.height.toDp() } }
             .graphicsLayer {
                 val s = selectionScaleState.value
                 scaleX = s
@@ -13966,6 +14004,7 @@ fun CalendarDayCell(
                 "$day",
                 fontSize = if (cellVeryCompact) 11.sp else if (cellCompact) 12.sp else 13.sp,
                 lineHeight = if (cellVeryCompact) 12.sp else if (cellCompact) 13.sp else 14.sp,
+                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
                 fontWeight = FontWeight.Black,
                 color = if (isToday || isSelected) BRAND_PRIMARY_DARK else TEXT_PRIMARY,
                 textAlign = TextAlign.Center,
