@@ -10523,52 +10523,6 @@ fun CalendarContent(
             }
         }
 
-        if (isLandscapeCal && detailAnim > 0.01f && selectedDay != null) {
-            Row(
-                Modifier.align(Alignment.CenterEnd).fillMaxHeight()
-                    .padding(end = 12.dp, top = 8.dp, bottom = 12.dp)
-                    .width(maxWidth * detailAnim)
-            ) {
-                // 可拉 bar：左右拉實時調整格仔／詳情闊度
-                Box(
-                    Modifier.width(18.dp).fillMaxHeight()
-                        .pointerInput(Unit) {
-                            detectHorizontalDragGestures { change, drag ->
-                                change.consume()
-                                val totalPx = with(density) { maxWidth.toPx() }
-                                if (totalPx > 0f) detailFrac = (detailFrac - drag / totalPx).coerceIn(0.3f, 0.7f)
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(Modifier.width(4.dp).height(56.dp).clip(RoundedCornerShape(2.dp))
-                        .background(TEXT_TERTIARY.copy(alpha = 0.45f)))
-                }
-                Box(
-                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp))
-                        .background(SURFACE_CARD)
-                ) {
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                        DayDetailPanel(
-                            dateKey = "$year-${pad2(month)}-${pad2(cachedSelectedDay)}",
-                            records = recordsByDay[cachedSelectedDay] ?: emptyList(),
-                            expandedId = detailExpandedId,
-                            onExpandChange = { detailExpandedId = it },
-                            onCopy = onCopyClick, onEdit = onEditClick,
-                            onFilter = onFilterClick, onDelete = onDeleteClick,
-                            onChangeIcon = onChangeIconClick,
-                            onDismiss = { selectedDay = null },
-                            deletingIds = deletingIds, justAddedIds = justAddedIds,
-                            onFanMenuStart = handleFanStartCal,
-                            onFanMenuDrag = handleFanDragCal,
-                            onFanMenuEnd = handleFanEndCal,
-                            activeFanRecord = activeFanRecord
-                        )
-                    }
-                }
-            }
-        }
-
         FanMenuOverlay(
             progressProvider = { fanMenuProgressCal.value },
             centerProvider = { fanMenuCenterState.value },
