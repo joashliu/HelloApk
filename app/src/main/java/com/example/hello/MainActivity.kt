@@ -10603,14 +10603,24 @@ fun CalendarContent(
                         }
                     }
                 }
-                if (calDeckExpanded) {
+                // ★ 73.15 堆疊展開流暢動畫（跟篩選頁一樣 expand+fade spring）
+                androidx.compose.animation.AnimatedVisibility(
+                    modifier = Modifier.weight(1f, fill = false),
+                    visible = calDeckExpanded,
+                    enter = androidx.compose.animation.expandVertically(
+                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 320f),
+                        expandFrom = Alignment.Top) + fadeIn(tween(220)),
+                    exit = androidx.compose.animation.shrinkVertically(
+                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
+                        shrinkTowards = Alignment.Top) + fadeOut(tween(160))
+                ) {
                     // ★ 73.15 橫屏閃退修：Column 入面 verticalScroll 冇 weight
                     // 會以無限高度量度，Compose 直接 throw
                     // "Vertically scrollable component was measured with an
                     // infinity maximum height constraints"——㩒開堆疊即閃。
                     // weight(1f, fill=false) 畀佢有限高度，內容少就縮細。
                     Column(
-                        Modifier.fillMaxWidth().weight(1f, fill = false)
+                        Modifier.fillMaxWidth()
                             .verticalScroll(rememberScrollState())
                     ) {
                         deckKeys.forEach { cat ->
