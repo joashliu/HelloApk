@@ -3266,11 +3266,18 @@ LaunchedEffect(showKeyboard) {
         label = "pageTopInset"
     )
     val isLandscapeWide = rememberIsLandscapeWide()
+    // ★ 73.12 橫屏左邊 padding：避開左邊鏡頭 cutout（safeDrawing 含
+    // cutout／系統欄），再加 16dp 呼吸感，元素唔貼邊唔畀鏡頭遮。
+    // 直屏 0，完全唔郁；成個內容 Column 一齊移，模糊層跟住移零偏離。
+    val landscapeStartPadDp = if (isLandscapeWide) {
+        WindowInsets.safeDrawing.asPaddingValues()
+            .calculateLeftPadding(androidx.compose.ui.platform.LocalLayoutDirection.current) + 16.dp
+    } else 0.dp
     Box(Modifier.fillMaxSize().background(SURFACE_BG)
         .onSizeChanged { rootHeightPx = it.height.toFloat() }) {
 
         Row(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).fillMaxHeight()) {
+        Column(Modifier.weight(1f).fillMaxHeight().padding(start = landscapeStartPadDp)) {
             // ===== 全局最頂到期還錢提示條 =====
             RepaymentReminderBanner(
                 info = repaymentReminder,
@@ -7028,6 +7035,39 @@ fun LedgerContent(
             if (remainder != 0f) listState.dispatchRawDelta(remainder)
         }
     }
+    // ★ 73.12 快速輸入區上下滑：跟手 1:1 先收起／展開快速輸入，
+    // 餘量轉交列表滾動（同列表自己滾、nestedScroll 同一套邏輯）；
+    // 向下滑列表唔喺頂就直接滾返列表，唔中途彈出快速輸入
+    val quickInputDrag: (Float) -> Unit = { dragAmount ->
+        val listAtTop = listState.firstVisibleItemIndex == 0 &&
+            listState.firstVisibleItemScrollOffset == 0
+        if (dragAmount > 0f && !listAtTop) {
+            listState.dispatchRawDelta(-dragAmount)
+        } else {
+            val next = (quickInputCollapseOffset - dragAmount)
+                .coerceIn(0f, latestMaxCollapsePx)
+            val consumed = quickInputCollapseOffset - next
+            quickInputCollapseOffset = next
+            val remainder = dragAmount - consumed
+            if (remainder != 0f) listState.dispatchRawDelta(-remainder)
+        }
+    }
+    val quickInputFling: (Float) -> Unit = { velocityY ->
+        scope.launch {
+            val decay = androidx.compose.animation.core.exponentialDecay<Float>(
+                frictionMultiplier = 1.2f
+            )
+            var last = 0f
+            Animatable(0f).animateDecay(
+                initialVelocity = velocityY,
+                animationSpec = decay
+            ) {
+                val delta = value - last
+                last = value
+                quickInputDrag(delta)
+            }
+        }
+    }
     val filterElementFling: (Float) -> Unit = { velocityY ->
         scope.launch {
             val decay = androidx.compose.animation.core.exponentialDecay<Float>(
@@ -7085,7 +7125,9 @@ fun LedgerContent(
                                 hiddenQuickNotes = hiddenQuickNotes,
                                 onHideNote = onHideNote,
                                 onUnhideNote = onUnhideNote,
-                                scrollToFirstTrigger = quickInputScrollToFirstTrigger
+                                scrollToFirstTrigger = quickInputScrollToFirstTrigger,
+                                onVerticalDrag = quickInputDrag,
+                                onVerticalFling = quickInputFling
                             )
                         }
                         }
@@ -10415,6 +10457,10 @@ fun CalendarContent(
             touchProvider = { fanMenuTouchState.value }
         )
 
+        // ★ 73.12 橫屏淨留全局最底 FAB：頁內 FAB 直屏同全局重疊，
+        // 橫屏全局移到底、頁內留喺舊位變兩個，橫屏隱藏頁內嗰個
+        // （比較／月曆／透視三頁同一處理）
+        if (!rememberIsLandscapeWide()) {
         FloatingActionButton(
             onClick = onAddClick,
             shape = CircleShape,
@@ -10425,6 +10471,7 @@ fun CalendarContent(
                 .padding(end = 20.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 12.dp)
         ) {
             Icon(Icons.Default.Add, "新增")
+        }
         }
     }
 }
@@ -12605,6 +12652,10 @@ fun QuickInputSection(
     onHideNote: (String) -> Unit = {},
     onUnhideNote: (String) -> Unit = {},
     scrollToFirstTrigger: Int = 0,
+    // ★ 73.12 上下滑轉交外層列表：橫屏快速輸入佔大半版，
+    // 喺 chips 區上下滑要帶動成個列表，唔好畀橫滑 Pager 食晒
+    onVerticalDrag: (Float) -> Unit = {},
+    onVerticalFling: (Float) -> Unit = {},
 ) {
     // ★ 旅遊模式狀態（獨立檔案＋同步 commit，殺 App 重開都會 keep 住）
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -12669,7 +12720,32 @@ fun QuickInputSection(
     val textMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
     val textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium)
 
-    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 0.dp)) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 0.dp)
+        // 方向判斷：detectVerticalDragGestures 只認上下（過 touch slop 先觸發），
+        // 橫滑照舊畀 HorizontalPager 換頁，㩒 chip／長按唔受影響；
+        // 上下滑跟手 1:1 轉交列表（收起快速輸入＋滾列表）
+        .pointerInput(onVerticalDrag, onVerticalFling) {
+            val velocityTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+            detectVerticalDragGestures(
+                onDragStart = { offset ->
+                    velocityTracker.resetTracking()
+                    velocityTracker.addPosition(
+                        android.os.SystemClock.uptimeMillis(), offset
+                    )
+                },
+                onVerticalDrag = { change, dragAmount ->
+                    change.consume()
+                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                    onVerticalDrag(dragAmount)
+                },
+                onDragEnd = {
+                    val vy = velocityTracker.calculateVelocity().y
+                    if (kotlin.math.abs(vy) > 400f) onVerticalFling(vy)
+                },
+                onDragCancel = { }
+            )
+        }
+    ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val contentWidthPx = with(density) { (maxWidth - 28.dp).toPx() }
 
@@ -14533,6 +14609,10 @@ fun CompareContent(
             }
         }
 
+        // ★ 73.12 橫屏淨留全局最底 FAB：頁內 FAB 直屏同全局重疊，
+        // 橫屏全局移到底、頁內留喺舊位變兩個，橫屏隱藏頁內嗰個
+        // （比較／月曆／透視三頁同一處理）
+        if (!rememberIsLandscapeWide()) {
         FloatingActionButton(
             onClick = onAddClick,
             shape = CircleShape,
@@ -14543,6 +14623,7 @@ fun CompareContent(
                 .padding(end = 20.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 12.dp)
         ) {
             Icon(Icons.Default.Add, "新增")
+        }
         }
     }
 }
@@ -15046,6 +15127,10 @@ fun PivotContent(
             }
         }
 
+        // ★ 73.12 橫屏淨留全局最底 FAB：頁內 FAB 直屏同全局重疊，
+        // 橫屏全局移到底、頁內留喺舊位變兩個，橫屏隱藏頁內嗰個
+        // （比較／月曆／透視三頁同一處理）
+        if (!rememberIsLandscapeWide()) {
         FloatingActionButton(
             onClick = onAddClick,
             shape = CircleShape,
@@ -15056,6 +15141,7 @@ fun PivotContent(
                 .padding(end = 20.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 12.dp)
         ) {
             Icon(Icons.Default.Add, "新增")
+        }
         }
     }
 }
