@@ -4322,8 +4322,15 @@ private fun BoxScope.KeyboardAndFabLayer(
 
             Surface(
                 modifier = Modifier
-                    // ★ 73.15 橫屏篩選掣放 FAB 上便（直屏原位）
+                    // ★ 73.16 橫屏篩選掣放正 FAB 上便：同 FAB 同一垂直中線
+                    // FAB 中心離右邊 20+28=48dp；篩選 44dp，右邊距要 26dp
+                    // （Row end 16 + spacedBy 10 + spacer 0），下面 spacer 橫屏歸零達成
                     .offset(y = (if (isLandscapeWideKb) (-64).dp else 0.dp) + with(LocalDensity.current) { FabScrollState.hidePx.toDp() })
+                    .graphicsLayer {
+                        // 橫屏跟 FAB 一齊淡出隱藏（直屏原樣）
+                        alpha = if (isLandscapeWideKb)
+                            (1f - (FabScrollState.hidePx / 160f).coerceIn(0f, 1f)) else 1f
+                    }
                     .size(44.dp)
                     .pointerInput(filterModeOn, currentPage) {
                         detectTapGestures(onTap = { onFilterButtonTap() })
@@ -4342,7 +4349,8 @@ private fun BoxScope.KeyboardAndFabLayer(
                 }
             }
 
-            Spacer(modifier = Modifier.width(60.dp))
+            // 橫屏 spacer 歸零：篩選掣中線正正對齊 FAB 中線；直屏保留 60dp 原位
+            Spacer(modifier = Modifier.width(if (isLandscapeWideKb) 0.dp else 60.dp))
         }
 
         // [2] 實體鍵盤面板層 (底層) —— 使用 Initial Pass 攔截垂直拖曳，完全跟手且不影響按鍵點擊
