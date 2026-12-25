@@ -9370,10 +9370,10 @@ fun CalendarContent(
     // 唔使滾動先睇晒下面格仔。可用高度 = 螢幕高 - 標題行 - 星期行 - 邊距；
     // 豎屏 scale=1 完全唔改。詳情展開時照舊收起剩選中嗰行。
     val landscapeGridScale = if (!isLandscapeCal || totalRows <= 0) 1f else {
-        val availDp = (configurationCal.screenHeightDp - 76 - 32 - 16).coerceAtLeast(120)
+        val availDp = (configurationCal.screenHeightDp - 64 - 32 - 8).coerceAtLeast(120)
         val targetRowDp = (availDp - 6 * (totalRows - 1)) / totalRows.toFloat()
         val baseRowDp = with(density) { (rowHeightsPx.average().toFloat()).toDp().value }
-        if (baseRowDp > 0f) (targetRowDp / baseRowDp).coerceIn(0.45f, 1f) else 1f
+        if (baseRowDp > 0f) (targetRowDp / baseRowDp).coerceIn(0.45f, 1.8f) else 1f
     }
 
     val fullGridHeightPx = remember(rowHeightsPx, totalRows, gridSpacingPx) {
@@ -9831,7 +9831,14 @@ fun CalendarContent(
         val containerHeightPx = constraints.maxHeight.toFloat()
         val bottomLimitPx = containerHeightPx - fabTopPaddingPx
 
-        Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().then(
+                // ★ 73.13 橫屏月曆左欄設計：左 148dp 放類別堆疊＋Toggle＋資訊，
+                // 右 76dp 留畀 FAB，格仔用晒中間垂直空間；直屏唔改
+                if (isLandscapeCal) Modifier.padding(start = 148.dp, end = 76.dp)
+                else Modifier
+            )
+        ) {
             // ===== 月份導航 =====
             Box(Modifier.fillMaxWidth().background(SURFACE_BG).zIndex(30f).padding(horizontal = 10.dp, vertical = 10.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -9887,67 +9894,8 @@ fun CalendarContent(
                         onClick = { monthDirection = 1; onMonthChange(shiftMonthKey(currentMonthKey, 1)) },
                         modifier = Modifier.size(32.dp), shape = CircleShape, color = SURFACE_CARD, border = BorderStroke(0.5.dp, DIVIDER_COLOR)
                     ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronRight, "下個月", tint = TEXT_PRIMARY, modifier = Modifier.size(20.dp)) } }
-                    if (isLandscapeCal) {
-                        // ★ 73.12 橫屏月曆重新設計：類別堆疊卡＋三個頂部資訊
-                        // 塞入月份標題同 Toggle 中間空位，下便唔再食兩行高度，
-                        // 月曆格有返多啲高度。直屏照舊。
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            // 類別堆疊卡：好似篩選頁 deck 咁重疊堆放，
-                            // 已選嗰張喺最面完整顯示，其餘露邊；橫滑睇晒
-                            val deckKeys = listOf<String?>(null) + visibleCategories
-                            Box(
-                                Modifier.fillMaxWidth().height(36.dp)
-                                    .horizontalScroll(rememberScrollState())
-                            ) {
-                                Box(Modifier.width((84 + (deckKeys.size - 1).coerceAtLeast(0) * 52).dp).height(36.dp)) {
-                                    deckKeys.forEachIndexed { idx, cat ->
-                                        val sel = filterCategory == cat
-                                        Box(
-                                            Modifier
-                                                .offset(x = (idx * 52).dp)
-                                                .width(84.dp).height(36.dp)
-                                                .zIndex(if (sel) 10f else idx.toFloat())
-                                        ) {
-                                            CalendarFilterChip(
-                                                modifier = Modifier.fillMaxSize(),
-                                                selected = sel,
-                                                label = cat ?: "全部",
-                                                onClick = {
-                                                    onFilterCategoryChange(if (sel) null else cat)
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            // 三個頂部資訊壓成一行細字，唔再佔一行大卡
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                Text(
-                                    "總計 $${formatAmountNoDecimal(abs(totalNet))}",
-                                    fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                                    color = if (totalNet >= 0) COLOR_INCOME else COLOR_EXPENSE,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    "平均每項 $${formatAmountNoDecimal(avgPerItem)}",
-                                    fontSize = 12.sp, color = TEXT_SECONDARY, maxLines = 1
-                                )
-                                Text(
-                                    "日均支出 $${formatAmountNoDecimal(avgPerDay)}",
-                                    fontSize = 12.sp, color = TEXT_SECONDARY, maxLines = 1
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(12.dp))
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-                    SegmentedModeControl(displayMode = displayMode, onModeChange = { displayMode = it })
+                    Spacer(Modifier.weight(1f))
+                    if (!isLandscapeCal)                     SegmentedModeControl(displayMode = displayMode, onModeChange = { displayMode = it })
                 }
             }
 
@@ -10563,6 +10511,95 @@ fun CalendarContent(
             centerProvider = { fanMenuCenterState.value },
             touchProvider = { fanMenuTouchState.value }
         )
+
+        if (isLandscapeCal) {
+            var calDeckExpanded by remember { mutableStateOf(false) }
+            Column(
+                Modifier.align(Alignment.TopStart).width(140.dp)
+                    .fillMaxHeight().padding(start = 8.dp, top = 72.dp, bottom = 12.dp)
+            ) {
+                // 類別真堆疊：已選最面，後面露邊；㩒落展開揀
+                val deckKeys = listOf<String?>(null) + visibleCategories
+                Box(Modifier.fillMaxWidth().height(48.dp)) {
+                    deckKeys.take(4).forEachIndexed { i, cat ->
+                        Box(
+                            Modifier.offset(x = (i * 4).dp, y = (i * 4).dp)
+                                .width(124.dp).zIndex((4 - i).toFloat())
+                        ) {
+                            CalendarFilterChip(
+                                modifier = Modifier.fillMaxWidth(),
+                                selected = i == 0,
+                                label = if (i == 0) (filterCategory ?: "全部") else (cat ?: "全部"),
+                                onClick = { calDeckExpanded = !calDeckExpanded }
+                            )
+                        }
+                    }
+                }
+                if (calDeckExpanded) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        deckKeys.forEach { cat ->
+                            CalendarFilterChip(
+                                modifier = Modifier.fillMaxWidth(),
+                                selected = filterCategory == cat,
+                                label = cat ?: "全部",
+                                onClick = {
+                                    onFilterCategoryChange(cat)
+                                    calDeckExpanded = false
+                                }
+                            )
+                            Spacer(Modifier.height(6.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                // 金額／項目／圖標 Toggle 直向放左欄
+                SEGMENTED_MODES.forEach { (label, icon, mode) ->
+                    val selected = displayMode == mode
+                    Surface(
+                        onClick = { displayMode = mode },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) BRAND_PRIMARY else SURFACE_CARD,
+                        border = if (selected) null
+                        else BorderStroke(0.5.dp, DIVIDER_COLOR),
+                        modifier = Modifier.fillMaxWidth().height(40.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                icon, label,
+                                tint = if (selected) Color(0xFFFDFDFD) else TEXT_SECONDARY,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                label, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                color = if (selected) Color(0xFFFDFDFD) else TEXT_SECONDARY
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "總計 $${formatAmountNoDecimal(abs(totalNet))}",
+                    fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    color = if (totalNet >= 0) COLOR_INCOME else COLOR_EXPENSE
+                )
+                Text(
+                    "平均每項 $${formatAmountNoDecimal(avgPerItem)}",
+                    fontSize = 12.sp, color = TEXT_SECONDARY
+                )
+                Text(
+                    "日均支出 $${formatAmountNoDecimal(avgPerDay)}",
+                    fontSize = 12.sp, color = TEXT_SECONDARY
+                )
+            }
+        }
 
         // ★ 73.12 橫屏淨留全局最底 FAB：頁內 FAB 直屏同全局重疊，
         // 橫屏全局移到底、頁內留喺舊位變兩個，橫屏隱藏頁內嗰個
@@ -13458,7 +13495,7 @@ fun CalendarRow(
     val horizontalPad = 3.dp
 
     val baseRowHeight = contentHeight + verticalPad * 2
-    val frac = heightFraction.coerceIn(0f, 1f)
+    val frac = heightFraction.coerceIn(0f, 2f)
     val rowHeight = baseRowHeight * frac
 
     val todayDayOfMonth = remember(today) { today.get(Calendar.DAY_OF_MONTH) }
@@ -13471,7 +13508,7 @@ fun CalendarRow(
             .fillMaxWidth()
             .height(rowHeight)
             .clipToBounds()
-            .graphicsLayer { alpha = frac }
+            .graphicsLayer { alpha = frac.coerceAtMost(1f) }
             .padding(horizontal = horizontalPad),
         horizontalArrangement = Arrangement.spacedBy(spacing),
         verticalAlignment = Alignment.CenterVertically
