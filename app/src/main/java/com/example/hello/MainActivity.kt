@@ -10969,22 +10969,7 @@ fun CalendarContent(
             }
         }
 
-        // ★ 73.12 橫屏淨留全局最底 FAB：頁內 FAB 直屏同全局重疊，
-        // 橫屏全局移到底、頁內留喺舊位變兩個，橫屏隱藏頁內嗰個
-        // （比較／月曆／透視三頁同一處理）
-        if (!rememberIsLandscapeWide()) {
-        FloatingActionButton(
-            onClick = onAddClick,
-            shape = CircleShape,
-            containerColor = BRAND_PRIMARY,
-            contentColor = Color(0xFFFDFDFD),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 12.dp)
-        ) {
-            Icon(Icons.Default.Add, "新增")
-        }
-        }
+        // ★ 73.17 頁內 FAB 完全拎走：只留全局一粒，唔再雙重假印
     }
 }
 
@@ -15209,22 +15194,7 @@ fun CompareContent(
             }
         }
 
-        // ★ 73.12 橫屏淨留全局最底 FAB：頁內 FAB 直屏同全局重疊，
-        // 橫屏全局移到底、頁內留喺舊位變兩個，橫屏隱藏頁內嗰個
-        // （比較／月曆／透視三頁同一處理）
-        if (!rememberIsLandscapeWide()) {
-        FloatingActionButton(
-            onClick = onAddClick,
-            shape = CircleShape,
-            containerColor = BRAND_PRIMARY,
-            contentColor = Color(0xFFFDFDFD),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 12.dp)
-        ) {
-            Icon(Icons.Default.Add, "新增")
-        }
-        }
+        // ★ 73.17 頁內 FAB 完全拎走：只留全局一粒，唔再雙重假印
     }
 }
 
@@ -15804,22 +15774,7 @@ fun PivotContent(
             }
         }
 
-        // ★ 73.12 橫屏淨留全局最底 FAB：頁內 FAB 直屏同全局重疊，
-        // 橫屏全局移到底、頁內留喺舊位變兩個，橫屏隱藏頁內嗰個
-        // （比較／月曆／透視三頁同一處理）
-        if (!rememberIsLandscapeWide()) {
-        FloatingActionButton(
-            onClick = onAddClick,
-            shape = CircleShape,
-            containerColor = BRAND_PRIMARY,
-            contentColor = Color(0xFFFDFDFD),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 12.dp)
-        ) {
-            Icon(Icons.Default.Add, "新增")
-        }
-        }
+        // ★ 73.17 頁內 FAB 完全拎走：只留全局一粒，唔再雙重假印
     }
 }
 
