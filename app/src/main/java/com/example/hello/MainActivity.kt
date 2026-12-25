@@ -4430,6 +4430,8 @@ private fun BoxScope.KeyboardAndFabLayer(
     Box(
         modifier = Modifier
             .align(Alignment.BottomCenter)
+            // 73.18：FAB／篩選成層 z30 高過導航欄模糊遮罩，永遠唔畀遮
+            .zIndex(30f)
             .fillMaxWidth()
             // 橫屏避開右直欄：FAB／篩選列／鍵盤成層向左收 88dp，唔疊導航
             .padding(bottom = imeLiftDp, end = if (isLandscapeWideKb) 88.dp else 0.dp)
