@@ -10618,7 +10618,6 @@ fun CalendarContent(
                 }
                 // ★ 73.15 堆疊展開流暢動畫（跟篩選頁一樣 expand+fade spring）
                 androidx.compose.animation.AnimatedVisibility(
-                    modifier = Modifier.weight(1f, fill = false),
                     visible = calDeckExpanded,
                     enter = androidx.compose.animation.expandVertically(
                         animationSpec = spring(dampingRatio = 0.9f, stiffness = 320f),
@@ -10633,7 +10632,7 @@ fun CalendarContent(
                     // infinity maximum height constraints"——㩒開堆疊即閃。
                     // weight(1f, fill=false) 畀佢有限高度，內容少就縮細。
                     Column(
-                        Modifier.fillMaxWidth()
+                        Modifier.fillMaxWidth().heightIn(max = 180.dp)
                             .verticalScroll(rememberScrollState())
                     ) {
                         deckKeys.forEach { cat ->
