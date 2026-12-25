@@ -12826,34 +12826,67 @@ fun QuickInputSection(
 
     val textMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
     val textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    // ★ 73.13：callback 用 rememberUpdatedState，pointerInput key 固定。
+    // 73.12 將每幀新 lambda 做 key，重組即重啟偵測、取消進行中手勢，
+    // 滑少少就停，要不停再滑——「好難滑」主因。
+    val latestQuickDrag by rememberUpdatedState(onVerticalDrag)
+    val latestQuickFling by rememberUpdatedState(onVerticalFling)
+    val isLandscapeWide = rememberIsLandscapeWide()
 
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 0.dp)
-        // 方向判斷：detectVerticalDragGestures 只認上下（過 touch slop 先觸發），
-        // 橫滑照舊畀 HorizontalPager 換頁，㩒 chip／長按唔受影響；
-        // 上下滑跟手 1:1 轉交列表（收起快速輸入＋滾列表）
         .then(
-            // 只限橫屏加上下滑偵測；豎屏完全原樣，連手勢都唔加
-            if (!rememberIsLandscapeWide()) Modifier
-            else Modifier.pointerInput(onVerticalDrag, onVerticalFling) {
-            val velocityTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
-            detectVerticalDragGestures(
-                onDragStart = { offset ->
-                    velocityTracker.resetTracking()
-                    velocityTracker.addPosition(
-                        android.os.SystemClock.uptimeMillis(), offset
+            // 只限橫屏；豎屏完全原樣，連手勢都唔加。
+            // 橫屏快速輸入係唯一滑動位：Initial pass 搶先方向鎖，
+            // 低門檻（約 6dp）一認上下即 consume 轉交列表跟手 1:1，
+            // 連鎖定前累積距離一併交，唔食距離；橫向先鎖就放手畀
+            // HorizontalPager 換頁；唔郁／㩒／長按唔 consume，chip 照常。
+            if (!isLandscapeWide) Modifier
+            else Modifier.pointerInput(Unit) {
+                val lockPx = minOf(viewConfiguration.touchSlop * 0.35f, 6.dp.toPx())
+                awaitEachGesture {
+                    val down = awaitFirstDown(
+                        requireUnconsumed = false,
+                        pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
                     )
-                },
-                onVerticalDrag = { change, dragAmount ->
-                    change.consume()
-                    velocityTracker.addPosition(change.uptimeMillis, change.position)
-                    onVerticalDrag(dragAmount)
-                },
-                onDragEnd = {
-                    val vy = velocityTracker.calculateVelocity().y
-                    if (kotlin.math.abs(vy) > 400f) onVerticalFling(vy)
-                },
-                onDragCancel = { }
-            )
+                    val velocityTracker =
+                        androidx.compose.ui.input.pointer.util.VelocityTracker()
+                    velocityTracker.addPosition(down.uptimeMillis, down.position)
+                    var lockedVertical = false
+                    var aborted = false
+                    while (true) {
+                        val event = awaitPointerEvent(
+                            androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                        )
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                            ?: break
+                        if (!change.pressed) {
+                            if (lockedVertical) {
+                                change.consume()
+                                val vy = velocityTracker.calculateVelocity().y
+                                if (kotlin.math.abs(vy) > 300f) latestQuickFling(vy)
+                            }
+                            break
+                        }
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        if (lockedVertical) {
+                            val dy = change.positionChange().y
+                            change.consume()
+                            if (dy != 0f) latestQuickDrag(dy)
+                        } else if (!aborted) {
+                            val total = change.position - down.position
+                            val adx = kotlin.math.abs(total.x)
+                            val ady = kotlin.math.abs(total.y)
+                            when {
+                                ady > lockPx && ady > adx * 1.15f -> {
+                                    lockedVertical = true
+                                    change.consume()
+                                    if (total.y != 0f) latestQuickDrag(total.y)
+                                }
+                                adx > lockPx && adx >= ady -> aborted = true
+                            }
+                        }
+                    }
+                }
             }
         )
     ) {
