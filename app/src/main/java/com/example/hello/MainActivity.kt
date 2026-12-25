@@ -9579,13 +9579,16 @@ fun CalendarContent(
     // ★ 73.12 橫屏月曆一版塞晒所有格仔：按可用高度除行數自適應每格高度，
     // 唔使滾動先睇晒下面格仔。可用高度 = 螢幕高 - 標題行 - 星期行 - 邊距；
     // 豎屏 scale=1 完全唔改。詳情展開時照舊收起剩選中嗰行。
-    val landscapeGridScale = if (!isLandscapeCal || totalRows <= 0) 1f else {
-        // ★ 73.16 再收窄：扣埋還款橫額／狀態欄／星期行／底邊距，
-        // 用最高嗰行做基準（唔用平均），成個月一版睇晒、底行唔切
-        val availDp = (configurationCal.screenHeightDp - 64 - 32 - 8 - 48).coerceAtLeast(100)
-        val targetRowDp = (availDp - 6 * (totalRows - 1)) / totalRows.toFloat()
-        val baseRowDp = with(density) { (rowHeightsPx.maxOrNull() ?: 0f).toDp().value }
-        if (baseRowDp > 0f) (targetRowDp / baseRowDp).coerceIn(0.35f, 1.8f) else 1f
+    // 73.19 Joash 明講：淨金額模式先一版塞晒唔使滑；項目/圖標模式
+    // 格仔自然高度完整展開，唔逼埋，允許上下滑動睇更多日期
+    val landscapeGridScale = if (!isLandscapeCal || totalRows <= 0 || displayMode != 0) 1f else {
+        // ★ 73.19 底邊距再減少、格仔再貼底：淨扣星期行32＋頂部安全24＋底4，
+        // 唔再預留還款橫額／大底邊距；用最高行做基準，成個月一版睇晒、底行唔切
+        val availDp = (configurationCal.screenHeightDp - 32 - 24 - 4).coerceAtLeast(100)
+        // 73.19 項目模式：按全部行總高分配（唔用最高行平均），
+        // 高行分多啲、低行分少啲，總高用晒可用高度貼底，內容唔 cut
+        val totalBaseDp = with(density) { rowHeightsPx.sum().toDp().value } + 6f * (totalRows - 1)
+        if (totalBaseDp > 0f) (availDp / totalBaseDp).coerceIn(0.35f, 1.8f) else 1f
     }
 
     val fullGridHeightPx = remember(rowHeightsPx, totalRows, gridSpacingPx) {
@@ -10453,12 +10456,18 @@ fun CalendarContent(
                         if (rowBottom > maxGridForDetail) rowBottom - maxGridForDetail else 0f
                     } else 0f
 
-                    val splitGridScrollState = rememberScrollState(initial = requiredBaseScroll.roundToInt())
+                    val splitGridScrollState = rememberScrollState(initial = if (isLandscapeCal) 0 else requiredBaseScroll.roundToInt())
                     // ★ 73.16 橫屏詳情打開照顯示晒成個月格仔，唔跟直屏收剩一行星期：
                     // 格高 = 縮放後全格高度，唔受 maxGridForDetail 上限截斷
                     val visibleGridH = if (isLandscapeCal) {
                         val spacingTotal = gridSpacingPx * (totalRows - 1).coerceAtLeast(0)
-                        (fullGridHeightPx - spacingTotal) * landscapeGridScale + spacingTotal
+                        val naturalH = (fullGridHeightPx - spacingTotal) * landscapeGridScale + spacingTotal
+                        if (displayMode == 0) naturalH else {
+                            // 項目/圖標：容器高用晒做可視區，超出上下滑
+                            val availH = (containerHeightPx - headerHeightPx -
+                                with(density) { 28.dp.toPx() }).coerceAtLeast(0f)
+                            minOf(naturalH, availH)
+                        }
                     } else ((fullGridHeightPx - collapseRange * p).coerceAtLeast(selRowH)).coerceAtMost(maxGridForDetail)
                     // 切月時格仔行數變（5/6 行），當日詳情跟住上下移動要有動畫：
                     // 快彈簧即時跟手、唔慢半拍（stiffness 900）；拖緊詳情／收起動畫進行中就 snap
@@ -10507,7 +10516,7 @@ fun CalendarContent(
                         }
 
                         // 日曆
-                        val needsSplitGridScroll = !isLandscapeCal && fullGridHeightPx > visibleGridH + 1f
+                        val needsSplitGridScroll = fullGridHeightPx * landscapeGridScale > visibleGridH + 1f
                         LaunchedEffect(needsSplitGridScroll) {
                             if (!needsSplitGridScroll && splitGridScrollState.value != 0) {
                                 splitGridScrollState.scrollTo(0)
@@ -10617,7 +10626,7 @@ fun CalendarContent(
                                         enabled = p < 0.01f && needsSplitGridScroll
                                     )
                                     .offset { IntOffset(monthSwipeOffsetPx.roundToInt(), correction.roundToInt()) }
-                                    .padding(bottom = if (needsSplitGridScroll) 88.dp else 0.dp)
+                                    .padding(bottom = if (!needsSplitGridScroll) 0.dp else if (isLandscapeCal) 12.dp else 88.dp)
                             ) {
                                 for (rowIdx in 0 until totalRows) {
                                     val isSel = selectedDay != null && rowIdx == selRow
@@ -13885,7 +13894,8 @@ fun CalendarRow(
                         displayMode = displayMode,
                         maxAbsNet = maxAbsNet,
                         onClick = onClick,
-                        animateValues = animateValues
+                        animateValues = animateValues,
+                        contentScale = frac
                     )
                 }
             }
@@ -13904,6 +13914,7 @@ fun CalendarDayCell(
     day: Int, isToday: Boolean, isSelected: Boolean,
     records: List<Record>, displayMode: Int, maxAbsNet: Double, onClick: () -> Unit,
     animateValues: Boolean = false,
+    contentScale: Float = 1f,
 ) {
     val hasRecords = records.isNotEmpty()
 
@@ -14047,13 +14058,13 @@ fun CalendarDayCell(
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .height(if (cellCompact) 13.dp else 16.dp)
+                                    .height(((if (cellCompact) 13f else 16f) * contentScale.coerceIn(0.55f, 1.4f)).dp)
                                     .padding(horizontal = 2.dp)
                             ) {
                                 FadedText(
                                     text = summaryText,
                                     color = TEXT_PRIMARY,
-                                    fontSize = 9.sp,
+                                    fontSize = (9f * contentScale.coerceIn(0.7f, 1.25f)).sp,
                                     fontWeight = FontWeight.Medium,
                                     fadeWidth = 6.dp,
                                     modifier = Modifier.weight(1f).alignByBaseline()
@@ -14062,7 +14073,7 @@ fun CalendarDayCell(
                                     Spacer(Modifier.width(4.dp))
                                     Text(
                                         text = summary.compactNet,
-                                        fontSize = 9.sp,
+                                        fontSize = (9f * contentScale.coerceIn(0.7f, 1.25f)).sp,
                                         lineHeight = 11.sp,
                                         color = if (net >= 0) COLOR_INCOME else COLOR_EXPENSE,
                                         fontWeight = FontWeight.Bold,
@@ -14075,11 +14086,11 @@ fun CalendarDayCell(
                         }
                     } else {
                         summary.sortedAsc.forEach { r ->
-                            Row(Modifier.fillMaxWidth().height(if (cellCompact) 13.dp else 16.dp)) {
+                            Row(Modifier.fillMaxWidth().height(((if (cellCompact) 13f else 16f) * contentScale.coerceIn(0.55f, 1.4f)).dp)) {
                                 FadedText(
                                     text = r.note.ifBlank { "(無)" },
                                     color = TEXT_PRIMARY,
-                                    fontSize = 9.sp,
+                                    fontSize = (9f * contentScale.coerceIn(0.7f, 1.25f)).sp,
                                     fontWeight = FontWeight.Medium,
                                     fadeWidth = 6.dp,
                                     modifier = Modifier.weight(1f).alignByBaseline()
@@ -14091,7 +14102,7 @@ fun CalendarDayCell(
                                 }
                                 Text(
                                     text = compactRecAmt,
-                                    fontSize = 9.sp,
+                                    fontSize = (9f * contentScale.coerceIn(0.7f, 1.25f)).sp,
                                     lineHeight = 11.sp,
                                     color = amountColor(r.category),
                                     fontWeight = FontWeight.Bold,
@@ -14109,7 +14120,7 @@ fun CalendarDayCell(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .height(if (cellCompact) 14.dp else 18.dp)
+                                .height(((if (cellCompact) 14f else 18f) * contentScale.coerceIn(0.55f, 1.4f)).dp)
                                 .padding(horizontal = 1.dp),
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
@@ -14694,7 +14705,7 @@ fun CompareValueCell(
     }
 }
 
-// 73.18 比較頁開關：同時顯示/隱藏百分比同餘額
+// 73.19 比較頁開關：同時顯示/隱藏收入、百分比同餘額
 @Composable
 fun PctBalanceToggle(selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
@@ -14707,7 +14718,7 @@ fun PctBalanceToggle(selected: Boolean, onClick: () -> Unit, modifier: Modifier 
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 Icons.Default.Percent,
-                contentDescription = if (selected) "隱藏百分比同餘額" else "顯示百分比同餘額",
+                contentDescription = if (selected) "隱藏收入、百分比同餘額" else "顯示收入、百分比同餘額",
                 tint = if (selected) Color(0xFFFDFDFD) else TEXT_SECONDARY,
                 modifier = Modifier.size(22.dp)
             )
@@ -14745,7 +14756,7 @@ fun CompareContent(
     val monthlyKeysThisYear = compareUi.monthlyKeysThisYear
     // false = 兩個月對比；true = 一次顯示全年各月欄
     var showAllMonths by rememberSaveable { mutableStateOf(false) }
-    // 73.18：百分比＋餘額同時顯示/隱藏，fraction 驅動表格流暢收放
+    // 73.19：收入＋百分比＋餘額同時顯示/隱藏，fraction 驅動表格流暢收放
     var showPctBalance by rememberSaveable { mutableStateOf(true) }
     val pctFraction by animateFloatAsState(
         targetValue = if (showPctBalance) 1f else 0f,
@@ -14821,7 +14832,7 @@ fun CompareContent(
                     containerPadding = 4.dp,
                     fontSize = 14.sp
                 )
-                // 右上角空位：百分比＋餘額開關
+                // 右上角空位：收入＋百分比＋餘額開關
                 PctBalanceToggle(
                     selected = showPctBalance,
                     onClick = { showPctBalance = !showPctBalance },
@@ -14904,8 +14915,13 @@ fun CompareContent(
                                         val dividerThickness = 0.5.dp
                                         val totalDividerHeight =
                                             dividerThickness * (rowCount - 1).coerceAtLeast(0)
+                                        // 73.19 收入行跟開關收放：有效行數隨 fraction 變，
+                                        // 其他行高度順住流暢重分，唔跳
+                                        val hasIncomeRow = INCOME_CATEGORY in displayCategories
+                                        val effectiveRowCount =
+                                            (rowCount - if (hasIncomeRow) (1f - pctFraction) else 0f).coerceAtLeast(1f)
                                         val rowHeight =
-                                            ((maxHeight - totalDividerHeight) / rowCount).coerceAtLeast(if (isLandscapeCompare) 22.dp else 44.dp)
+                                            ((maxHeight - totalDividerHeight) / effectiveRowCount).coerceAtLeast(if (isLandscapeCompare) 22.dp else 44.dp)
                                         LazyColumn(Modifier.fillMaxSize(), userScrollEnabled = false) {
                                             itemsIndexed(displayCategories, key = { _, c -> c }) { idx, cat ->
                                                 val amtA = sumLocal(cat, selectedMonthA)
@@ -14923,6 +14939,13 @@ fun CompareContent(
                                                 Column(
                                                     Modifier
                                                         .fillMaxWidth()
+                                                        .then(
+                                                            if (isIncome) Modifier
+                                                                .height(rowHeight * pctFraction)
+                                                                .clip(RoundedCornerShape(10.dp))
+                                                                .alpha(pctFraction)
+                                                            else Modifier
+                                                        )
                                                         .animateItem(
                                                             fadeInSpec = tween(250),
                                                             fadeOutSpec = tween(200),
@@ -15051,8 +15074,12 @@ fun CompareContent(
                                     BoxWithConstraints(Modifier.fillMaxSize()) {
                                         val rowCount = displayCategories.size
                                         val dividerThickness = 0.5.dp
+                                        // 73.19 全年收入行一樣跟開關收放，行高流暢重分
+                                        val hasIncomeRow = INCOME_CATEGORY in displayCategories
+                                        val effectiveRowCount =
+                                            (rowCount - if (hasIncomeRow) (1f - pctFraction) else 0f).coerceAtLeast(1f)
                                         val rowHeight =
-                                            ((maxHeight - dividerThickness * (rowCount - 1).coerceAtLeast(0)) / rowCount)
+                                            ((maxHeight - dividerThickness * (rowCount - 1).coerceAtLeast(0)) / effectiveRowCount)
                                                 .coerceAtLeast(if (isLandscapeCompare) 22.dp else 40.dp)
                                         LazyColumn(Modifier.fillMaxSize(), userScrollEnabled = false) {
                                             itemsIndexed(displayCategories, key = { _, c -> "y_$c" }) { idx, cat ->
@@ -15061,6 +15088,13 @@ fun CompareContent(
                                                 Column(
                                                     Modifier
                                                         .fillMaxWidth()
+                                                        .then(
+                                                            if (isIncome) Modifier
+                                                                .height(rowHeight * pctFraction)
+                                                                .clip(RoundedCornerShape(10.dp))
+                                                                .alpha(pctFraction)
+                                                            else Modifier
+                                                        )
                                                         .animateItem(
                                                             fadeInSpec = tween(250),
                                                             fadeOutSpec = tween(200),
@@ -15240,7 +15274,7 @@ fun CompareContent(
                         }
                         Spacer(Modifier.height(8.dp))
                     }
-                    // 橫屏右欄：百分比＋餘額開關，跟上面兩個掣同欄
+                    // 橫屏右欄：收入＋百分比＋餘額開關，跟上面兩個掣同欄
                     PctBalanceToggle(
                         selected = showPctBalance,
                         onClick = { showPctBalance = !showPctBalance },
