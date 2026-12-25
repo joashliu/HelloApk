@@ -10229,7 +10229,12 @@ fun CalendarContent(
                     } else 0f
 
                     val splitGridScrollState = rememberScrollState(initial = requiredBaseScroll.roundToInt())
-                    val visibleGridH = ((fullGridHeightPx - collapseRange * p).coerceAtLeast(selRowH)).coerceAtMost(maxGridForDetail)
+                    // ★ 73.16 橫屏詳情打開照顯示晒成個月格仔，唔跟直屏收剩一行星期：
+                    // 格高 = 縮放後全格高度，唔受 maxGridForDetail 上限截斷
+                    val visibleGridH = if (isLandscapeCal) {
+                        val spacingTotal = gridSpacingPx * (totalRows - 1).coerceAtLeast(0)
+                        (fullGridHeightPx - spacingTotal) * landscapeGridScale + spacingTotal
+                    } else ((fullGridHeightPx - collapseRange * p).coerceAtLeast(selRowH)).coerceAtMost(maxGridForDetail)
                     // 切月時格仔行數變（5/6 行），當日詳情跟住上下移動要有動畫：
                     // 快彈簧即時跟手、唔慢半拍（stiffness 900）；拖緊詳情／收起動畫進行中就 snap
                     // 跟手指同 collapseP 1:1，唔好加多一層滯後
@@ -10277,7 +10282,7 @@ fun CalendarContent(
                         }
 
                         // 日曆
-                        val needsSplitGridScroll = fullGridHeightPx > visibleGridH + 1f
+                        val needsSplitGridScroll = !isLandscapeCal && fullGridHeightPx > visibleGridH + 1f
                         LaunchedEffect(needsSplitGridScroll) {
                             if (!needsSplitGridScroll && splitGridScrollState.value != 0) {
                                 splitGridScrollState.scrollTo(0)
@@ -10541,14 +10546,21 @@ fun CalendarContent(
                 .padding(end = 12.dp, top = 8.dp, bottom = 12.dp)
                 .width(maxWidth * detailAnim)) {
                 Row(Modifier.fillMaxSize()) {
-                    Box(Modifier.width(18.dp).fillMaxHeight()
-                        .pointerInput(detailAnim) {
-                            detectHorizontalDragGestures { change, drag ->
-                                change.consume()
-                                val totalPx = size.width.toFloat() / detailAnim.coerceAtLeast(0.01f) * 18f
-                                if (totalPx > 0f) detailFracState.floatValue =
-                                    (detailFracState.floatValue - drag / totalPx).coerceIn(0.3f, 0.7f)
-                            }
+                    // ★ 73.16 bar 絕對跟手：pointerInput 固定 key，唔好用 detailAnim
+                    // 做 key——拖緊每幀 detailAnim 變、重組取消手勢，畫少少就斷。
+                    // 比例用成個容器闊度計，手指移幾多、bar 移幾多，1:1。
+                    val containerWidthPx = with(density) { maxWidth.toPx() }
+                    Box(Modifier.width(24.dp).fillMaxHeight()
+                        .pointerInput(Unit) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { it.consume() },
+                                onHorizontalDrag = { change, drag ->
+                                    change.consume()
+                                    if (containerWidthPx > 0f) detailFracState.floatValue =
+                                        (detailFracState.floatValue - drag / containerWidthPx)
+                                            .coerceIn(0.3f, 0.7f)
+                                }
+                            )
                         }, contentAlignment = Alignment.Center) {
                         Box(Modifier.width(4.dp).height(56.dp).clip(RoundedCornerShape(2.dp))
                             .background(TEXT_TERTIARY.copy(alpha = 0.45f)))
