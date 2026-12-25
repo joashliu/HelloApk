@@ -8580,29 +8580,15 @@ fun WeeklyExpenseChart(
         data.maxOfOrNull { it.amount }?.coerceAtLeast(0.0001) ?: 0.0001
     }
     val totalAmount = remember(data) { data.sumOf { it.amount } }
-    // ★ 73.12 左邊數字軸 nice scale：按最高 bar 取整到 1/2/5×10^n，
-    // 上中下三個數（軸頂／一半／0），唔出怪數；bar 按軸頂縮放對齊
-    val axisMax = remember(maxAmount) {
-        if (maxAmount <= 0.001) 100.0 else {
-            val exp = kotlin.math.floor(kotlin.math.log10(maxAmount))
-            val base = Math.pow(10.0, exp)
-            val frac = maxAmount / base
-            val nice = when {
-                frac <= 1.0 -> 1.0
-                frac <= 2.0 -> 2.0
-                frac <= 5.0 -> 5.0
-                else -> 10.0
-            }
-            nice * base
-        }
-    }
+    // ★ 73.14 柱高永遠按 7 日最大支出嗰條設為最高（頂滿），其他按比例；
+    // 左邊數字軸頂＝最大支出實際數值、中間一半、底 0，同柱頂對齊
+    val axisMax = if (maxAmount <= 0.001) 100.0 else maxAmount
     fun axisLabel(v: Double): String = when {
         v >= 1000 -> {
-            val k = v / 1000.0
+            val k = kotlin.math.round(v / 100.0) / 10.0
             if (k == k.toInt().toDouble()) "${k.toInt()}K" else "${k}K"
         }
-        v == v.toInt().toDouble() -> v.toInt().toString()
-        else -> v.toString()
+        else -> kotlin.math.round(v).toInt().toString()
     }
 
     // 滾動偏移：只反映「用戶手動滾動」造成的裁切
