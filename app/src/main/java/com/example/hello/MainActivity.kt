@@ -13964,6 +13964,12 @@ fun CalendarDayCell(
     val barRatioState = remember(targetBarRatio) { mutableFloatStateOf(targetBarRatio) }
     val barColorState = remember(net >= 0) { mutableStateOf(if (net >= 0) CELL_BAR_POS else CELL_BAR_NEG) }
 
+    // ★ 73.17 動態格高：高度夠正常闊高，唔夠就壓扁（收窄日期同金額
+    // 距離、細字、去 font padding），金額永遠完整顯示唔畀格底 cut。
+    val cellDensity = LocalDensity.current
+    var cellHeightDp by remember { mutableStateOf(52.dp) }
+    val cellCompact = cellHeightDp < 46.dp
+    val cellVeryCompact = cellHeightDp < 36.dp
     val borderWidth = if (isSelected) 2.dp else 0.5.dp
     val borderColor = if (isSelected) BRAND_PRIMARY else DIVIDER_COLOR
     val elevation = if (hasRecords || isToday || isSelected) 1.dp else 0.dp
@@ -13971,6 +13977,7 @@ fun CalendarDayCell(
     Box(
         Modifier
             .fillMaxSize()
+            .onSizeChanged { cellHeightDp = with(cellDensity) { it.height.toDp() } }
             .graphicsLayer {
                 val s = selectionScaleState.value
                 scaleX = s
@@ -14005,21 +14012,22 @@ fun CalendarDayCell(
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(horizontal = 2.dp, vertical = 3.dp),
+                .padding(horizontal = 2.dp, vertical = if (cellCompact) 1.dp else 3.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Top
         ) {
             Text(
                 "$day",
-                fontSize = 13.sp,
-                lineHeight = 14.sp,
+                fontSize = if (cellVeryCompact) 11.sp else if (cellCompact) 12.sp else 13.sp,
+                lineHeight = if (cellVeryCompact) 12.sp else if (cellCompact) 13.sp else 14.sp,
+                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
                 fontWeight = FontWeight.Black,
                 color = if (isToday || isSelected) BRAND_PRIMARY_DARK else TEXT_PRIMARY,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(if (cellVeryCompact) 1.dp else if (cellCompact) 2.dp else 5.dp))
 
             when (displayMode) {
                 0 -> {
@@ -14031,7 +14039,7 @@ fun CalendarDayCell(
                             AnimatedAmount(
                                 text = summary.compactNet,
                                 color = if (net >= 0) COLOR_INCOME else COLOR_EXPENSE,
-                                fontSize = 11.sp,
+                                fontSize = if (cellVeryCompact) 10.sp else 11.sp,
                                 fontWeight = FontWeight.Black,
                                 animateChanges = false
                             )
@@ -14050,7 +14058,7 @@ fun CalendarDayCell(
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .height(16.dp)
+                                    .height(if (cellCompact) 13.dp else 16.dp)
                                     .padding(horizontal = 2.dp)
                             ) {
                                 FadedText(
@@ -14078,7 +14086,7 @@ fun CalendarDayCell(
                         }
                     } else {
                         summary.sortedAsc.forEach { r ->
-                            Row(Modifier.fillMaxWidth().height(16.dp)) {
+                            Row(Modifier.fillMaxWidth().height(if (cellCompact) 13.dp else 16.dp)) {
                                 FadedText(
                                     text = r.note.ifBlank { "(無)" },
                                     color = TEXT_PRIMARY,
@@ -14112,7 +14120,7 @@ fun CalendarDayCell(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .height(18.dp)
+                                .height(if (cellCompact) 14.dp else 18.dp)
                                 .padding(horizontal = 1.dp),
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
