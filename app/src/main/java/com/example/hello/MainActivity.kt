@@ -7537,6 +7537,53 @@ fun LedgerContent(
                     0.70f to SURFACE_BG.copy(alpha = 0.45f), 0.88f to SURFACE_BG.copy(alpha = 0.88f), 1.00f to SURFACE_BG
                 )))
         )
+        if (isLandscapeCal && detailOpened && detailAnim > 0.01f && selectedDay != null) {
+            Row(
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+                    .padding(end = 12.dp, top = 8.dp, bottom = 12.dp)
+                    .width(maxWidth * detailAnim)
+            ) {
+                // 可拉 bar：左右拉實時調整格仔／詳情闊度
+                Box(
+                    Modifier.width(18.dp).fillMaxHeight()
+                        .pointerInput(Unit) {
+                            detectHorizontalDragGestures { change, drag ->
+                                change.consume()
+                                val totalPx = with(density) { maxWidth.toPx() }
+                                if (totalPx > 0f) detailFrac = (detailFrac - drag / totalPx).coerceIn(0.3f, 0.7f)
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(Modifier.width(4.dp).height(56.dp).clip(RoundedCornerShape(2.dp))
+                        .background(TEXT_TERTIARY.copy(alpha = 0.45f)))
+                }
+                Box(
+                    Modifier.width((maxWidth * detailAnim - 18.dp).coerceAtLeast(0.dp)).fillMaxHeight().clip(RoundedCornerShape(12.dp))
+                        .background(SURFACE_CARD)
+                ) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        DayDetailPanel(
+                            dateKey = "$year-${pad2(month)}-${pad2(cachedSelectedDay)}",
+                            records = recordsByDay[cachedSelectedDay] ?: emptyList(),
+                            expandedId = detailExpandedId,
+                            onExpandChange = { detailExpandedId = it },
+                            onCopy = onCopyClick, onEdit = onEditClick,
+                            onFilter = onFilterClick, onDelete = onDeleteClick,
+                            onChangeIcon = onChangeIconClick,
+                            onDismiss = { detailOpened = false; selectedDay = null },
+                            deletingIds = deletingIds, justAddedIds = justAddedIds,
+                            onFanMenuStart = handleFanStartCal,
+                            onFanMenuDrag = handleFanDragCal,
+                            onFanMenuEnd = handleFanEndCal,
+                            activeFanRecord = activeFanRecord
+                        )
+                    }
+                }
+            }
+        }
+
+
         FanMenuOverlay(progressProvider = { fanMenuProgress.value }, centerProvider = { fanMenuCenterState.value }, touchProvider = { fanMenuTouchState.value })
     }
 }
@@ -9842,8 +9889,9 @@ fun CalendarContent(
         // ★ 73.15 橫屏詳情右邊：默認唔顯示，click 日期先動畫讓出右半，
         // bar 可左右拉調整（0.3–0.7，默認平均 0.5）
         var detailFrac by remember { mutableFloatStateOf(0.5f) }
+        var detailOpened by remember { mutableStateOf(false) }
         val detailAnim by animateFloatAsState(
-            targetValue = if (isLandscapeCal && selectedDay != null) detailFrac else 0f,
+            targetValue = if (isLandscapeCal && detailOpened && selectedDay != null) detailFrac else 0f,
             animationSpec = spring(dampingRatio = 0.9f, stiffness = 320f), label = "calDetailFrac")
         val containerHeightPx = constraints.maxHeight.toFloat()
         val bottomLimitPx = containerHeightPx - fabTopPaddingPx
@@ -10102,7 +10150,7 @@ fun CalendarContent(
                                         onCellClick = { day, col ->
                                             val rowOfDay = ((firstDayOffset + day - 1) / 7)
                                                 .coerceIn(0, (totalRows - 1).coerceAtLeast(0))
-                                            selectedDay = day
+                                            selectedDay = day; detailOpened = true
                                             selectedRowIdx = rowOfDay
                                             selectedColIdx = col
                                             cachedSelectedDay = day
@@ -10404,7 +10452,7 @@ fun CalendarContent(
                                                     else -> animateCollapseTo(1f)
                                                 }
                                             } else {
-                                                selectedDay = day
+                                                selectedDay = day; detailOpened = true
                                                 selectedRowIdx = rowOfDay
                                                 selectedColIdx = col
                                                 cachedSelectedDay = day
