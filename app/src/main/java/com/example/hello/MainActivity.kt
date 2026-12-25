@@ -10057,10 +10057,10 @@ fun CalendarContent(
             with(density) { wPx.toDp() } + 10.dp
         }
         // 格仔區最小闊 = 7 格 + 6x6dp 間距 + 兩邊 3dp padding
-        val minGridWidthDp = minCellWidthDp * 7 + 42.dp
+        val minGridWidthDp = minCellWidthDp * 7f + 42.dp
         // 詳情比例上限：容器 - 左欄148 - 右邊12 - 格仔最小闊
         val maxDetailFrac = if (maxWidth > 0.dp)
-            ((maxWidth - 160.dp - minGridWidthDp) / maxWidth).coerceIn(0.15f, 0.7f)
+            ((maxWidth - 160.dp - minGridWidthDp).value / maxWidth.value).coerceIn(0.15f, 0.7f)
         else 0.7f
         val minDetailFrac = minOf(0.3f, maxDetailFrac)
         LaunchedEffect(maxDetailFrac) {
