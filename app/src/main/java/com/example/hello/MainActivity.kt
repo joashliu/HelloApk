@@ -9331,6 +9331,16 @@ fun CalendarContent(
         heights
     }
 
+    // ★ 73.12 橫屏月曆一版塞晒所有格仔：按可用高度除行數自適應每格高度，
+    // 唔使滾動先睇晒下面格仔。可用高度 = 螢幕高 - 標題行 - 星期行 - 邊距；
+    // 豎屏 scale=1 完全唔改。詳情展開時照舊收起剩選中嗰行。
+    val landscapeGridScale = if (!isLandscapeCal || totalRows <= 0) 1f else {
+        val availDp = (configurationCal.screenHeightDp - 76 - 32 - 16).coerceAtLeast(120)
+        val targetRowDp = (availDp - 6 * (totalRows - 1)) / totalRows.toFloat()
+        val baseRowDp = with(density) { (rowHeightsPx.average().toFloat()).toDp().value }
+        if (baseRowDp > 0f) (targetRowDp / baseRowDp).coerceIn(0.45f, 1f) else 1f
+    }
+
     val fullGridHeightPx = remember(rowHeightsPx, totalRows, gridSpacingPx) {
         if (totalRows <= 0) 0f
         else rowHeightsPx.sum() + gridSpacingPx * (totalRows - 1).coerceAtLeast(0)
@@ -9918,7 +9928,8 @@ fun CalendarContent(
                         (NAV_HEIGHT + NAV_BOTTOM_PADDING + 16.dp).toPx()
                     }
                     var naturalContentHeightPx by remember { mutableFloatStateOf(0f) }
-                    val needsBodyScroll = naturalContentHeightPx > (viewportHeightPx - safeBottomClearancePx + 1f)
+                    val needsBodyScroll = !isLandscapeCal &&
+                        naturalContentHeightPx > (viewportHeightPx - safeBottomClearancePx + 1f)
 
                     LaunchedEffect(needsBodyScroll) {
                         if (!needsBodyScroll && bodyScrollState.value != 0) {
@@ -10055,7 +10066,7 @@ fun CalendarContent(
                                                 selectedDay = null,
                                                 selectedCol = null,
                                                 animateValues = false,
-                                                heightFraction = 1f,
+                                                heightFraction = landscapeGridScale,
                                                 onCellClick = { _, _ -> }
                                             )
                                             if (r < pRows - 1) Spacer(Modifier.height(6.dp))
@@ -10087,7 +10098,7 @@ fun CalendarContent(
                                         selectedDay = null,
                                         selectedCol = null,
                                         animateValues = animateValues,
-                                        heightFraction = 1f,
+                                        heightFraction = landscapeGridScale,
                                         onCellClick = { day, col ->
                                             val rowOfDay = ((firstDayOffset + day - 1) / 7)
                                                 .coerceIn(0, (totalRows - 1).coerceAtLeast(0))
@@ -10307,7 +10318,7 @@ fun CalendarContent(
                                         selectedDay = target.day,
                                         selectedCol = CalendarWeekMath.colIndex(target),
                                         animateValues = false,
-                                        heightFraction = 1f,
+                                        heightFraction = landscapeGridScale,
                                         onCellClick = { _, _ -> }
                                     )
                                 }
@@ -10348,7 +10359,7 @@ fun CalendarContent(
                                             selectedDay = null,
                                             selectedCol = null,
                                             animateValues = false,
-                                            heightFraction = 1f,
+                                            heightFraction = landscapeGridScale,
                                             onCellClick = { _, _ -> }
                                         )
                                         if (r < pRows - 1) Spacer(Modifier.height(6.dp))
@@ -10379,7 +10390,7 @@ fun CalendarContent(
                                         selectedDay = selectedDay,
                                         selectedCol = if (isSel) selectedColIdx else null,
                                         animateValues = animateValues,
-                                        heightFraction = 1f,
+                                        heightFraction = landscapeGridScale,
                                         onCellClick = { day, col ->
                                             val rowOfDay = ((firstDayOffset + day - 1) / 7)
                                                 .coerceIn(0, (totalRows - 1).coerceAtLeast(0))
