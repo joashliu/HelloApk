@@ -9580,9 +9580,9 @@ fun CalendarContent(
     // 唔使滾動先睇晒下面格仔。可用高度 = 螢幕高 - 標題行 - 星期行 - 邊距；
     // 豎屏 scale=1 完全唔改。詳情展開時照舊收起剩選中嗰行。
     val landscapeGridScale = if (!isLandscapeCal || totalRows <= 0) 1f else {
-        // ★ 73.16 再收窄：扣埋還款橫額／狀態欄／星期行／底邊距，
-        // 用最高嗰行做基準（唔用平均），成個月一版睇晒、底行唔切
-        val availDp = (configurationCal.screenHeightDp - 64 - 32 - 8 - 48).coerceAtLeast(100)
+        // ★ 73.19 底邊距再減少、格仔再貼底：淨扣星期行32＋頂部安全24＋底4，
+        // 唔再預留還款橫額／大底邊距；用最高行做基準，成個月一版睇晒、底行唔切
+        val availDp = (configurationCal.screenHeightDp - 32 - 24 - 4).coerceAtLeast(100)
         val targetRowDp = (availDp - 6 * (totalRows - 1)) / totalRows.toFloat()
         val baseRowDp = with(density) { (rowHeightsPx.maxOrNull() ?: 0f).toDp().value }
         if (baseRowDp > 0f) (targetRowDp / baseRowDp).coerceIn(0.35f, 1.8f) else 1f
