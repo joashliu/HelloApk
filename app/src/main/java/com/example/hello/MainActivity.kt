@@ -9583,9 +9583,10 @@ fun CalendarContent(
         // ★ 73.19 底邊距再減少、格仔再貼底：淨扣星期行32＋頂部安全24＋底4，
         // 唔再預留還款橫額／大底邊距；用最高行做基準，成個月一版睇晒、底行唔切
         val availDp = (configurationCal.screenHeightDp - 32 - 24 - 4).coerceAtLeast(100)
-        val targetRowDp = (availDp - 6 * (totalRows - 1)) / totalRows.toFloat()
-        val baseRowDp = with(density) { (rowHeightsPx.maxOrNull() ?: 0f).toDp().value }
-        if (baseRowDp > 0f) (targetRowDp / baseRowDp).coerceIn(0.35f, 1.8f) else 1f
+        // 73.19 項目模式：按全部行總高分配（唔用最高行平均），
+        // 高行分多啲、低行分少啲，總高用晒可用高度貼底，內容唔 cut
+        val totalBaseDp = with(density) { rowHeightsPx.sum().toDp().value } + 6f * (totalRows - 1)
+        if (totalBaseDp > 0f) (availDp / totalBaseDp).coerceIn(0.35f, 1.8f) else 1f
     }
 
     val fullGridHeightPx = remember(rowHeightsPx, totalRows, gridSpacingPx) {
@@ -13885,7 +13886,8 @@ fun CalendarRow(
                         displayMode = displayMode,
                         maxAbsNet = maxAbsNet,
                         onClick = onClick,
-                        animateValues = animateValues
+                        animateValues = animateValues,
+                        contentScale = frac
                     )
                 }
             }
@@ -13904,6 +13906,7 @@ fun CalendarDayCell(
     day: Int, isToday: Boolean, isSelected: Boolean,
     records: List<Record>, displayMode: Int, maxAbsNet: Double, onClick: () -> Unit,
     animateValues: Boolean = false,
+    contentScale: Float = 1f,
 ) {
     val hasRecords = records.isNotEmpty()
 
@@ -14047,13 +14050,13 @@ fun CalendarDayCell(
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .height(if (cellCompact) 13.dp else 16.dp)
+                                    .height(((if (cellCompact) 13f else 16f) * contentScale.coerceIn(0.55f, 1.4f)).dp)
                                     .padding(horizontal = 2.dp)
                             ) {
                                 FadedText(
                                     text = summaryText,
                                     color = TEXT_PRIMARY,
-                                    fontSize = 9.sp,
+                                    fontSize = (9f * contentScale.coerceIn(0.7f, 1.25f)).sp,
                                     fontWeight = FontWeight.Medium,
                                     fadeWidth = 6.dp,
                                     modifier = Modifier.weight(1f).alignByBaseline()
@@ -14062,7 +14065,7 @@ fun CalendarDayCell(
                                     Spacer(Modifier.width(4.dp))
                                     Text(
                                         text = summary.compactNet,
-                                        fontSize = 9.sp,
+                                        fontSize = (9f * contentScale.coerceIn(0.7f, 1.25f)).sp,
                                         lineHeight = 11.sp,
                                         color = if (net >= 0) COLOR_INCOME else COLOR_EXPENSE,
                                         fontWeight = FontWeight.Bold,
@@ -14075,11 +14078,11 @@ fun CalendarDayCell(
                         }
                     } else {
                         summary.sortedAsc.forEach { r ->
-                            Row(Modifier.fillMaxWidth().height(if (cellCompact) 13.dp else 16.dp)) {
+                            Row(Modifier.fillMaxWidth().height(((if (cellCompact) 13f else 16f) * contentScale.coerceIn(0.55f, 1.4f)).dp)) {
                                 FadedText(
                                     text = r.note.ifBlank { "(無)" },
                                     color = TEXT_PRIMARY,
-                                    fontSize = 9.sp,
+                                    fontSize = (9f * contentScale.coerceIn(0.7f, 1.25f)).sp,
                                     fontWeight = FontWeight.Medium,
                                     fadeWidth = 6.dp,
                                     modifier = Modifier.weight(1f).alignByBaseline()
@@ -14091,7 +14094,7 @@ fun CalendarDayCell(
                                 }
                                 Text(
                                     text = compactRecAmt,
-                                    fontSize = 9.sp,
+                                    fontSize = (9f * contentScale.coerceIn(0.7f, 1.25f)).sp,
                                     lineHeight = 11.sp,
                                     color = amountColor(r.category),
                                     fontWeight = FontWeight.Bold,
@@ -14109,7 +14112,7 @@ fun CalendarDayCell(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .height(if (cellCompact) 14.dp else 18.dp)
+                                .height(((if (cellCompact) 14f else 18f) * contentScale.coerceIn(0.55f, 1.4f)).dp)
                                 .padding(horizontal = 1.dp),
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
