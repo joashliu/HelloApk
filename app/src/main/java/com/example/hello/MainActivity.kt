@@ -10565,7 +10565,7 @@ fun CalendarContent(
         if (isLandscapeCal) {
             var calDeckExpanded by remember { mutableStateOf(false) }
             Column(
-                Modifier.align(Alignment.TopStart).width(140.dp)
+                Modifier.align(Alignment.TopStart).width(112.dp)
                     .fillMaxHeight().padding(start = 8.dp, top = 8.dp, bottom = 12.dp)
             ) {
                 // ★ 73.15 月份拍齊左欄頂，格仔頂到最頂
@@ -10638,35 +10638,65 @@ fun CalendarContent(
                     }
                 }
                 Spacer(Modifier.height(14.dp))
-                // 金額／項目／圖標 Toggle 直向放左欄
-                SEGMENTED_MODES.forEach { (label, icon, mode) ->
-                    val selected = displayMode == mode
-                    Surface(
-                        onClick = { displayMode = mode },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (selected) BRAND_PRIMARY else SURFACE_CARD,
-                        border = if (selected) null
-                        else BorderStroke(0.5.dp, DIVIDER_COLOR),
-                        modifier = Modifier.fillMaxWidth().height(40.dp)
-                    ) {
-                        Row(
-                            Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                // ★ 73.15 金額／項目／圖標 Toggle 同類別一樣堆疊卡，㩒開流暢展開
+                var modeDeckExpanded by remember { mutableStateOf(false) }
+                val orderedModes = SEGMENTED_MODES.sortedByDescending { it.third == displayMode }
+                Box(Modifier.fillMaxWidth().height(48.dp)) {
+                    orderedModes.take(3).forEachIndexed { i, (label, icon, mode) ->
+                        Surface(
+                            onClick = { modeDeckExpanded = !modeDeckExpanded },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (i == 0) BRAND_PRIMARY else SURFACE_CARD,
+                            border = if (i == 0) null else BorderStroke(0.5.dp, DIVIDER_COLOR),
+                            modifier = Modifier.offset(x = (i * 4).dp, y = (i * 4).dp)
+                                .width(124.dp).height(40.dp).zIndex((3 - i).toFloat())
                         ) {
-                            Icon(
-                                icon, label,
-                                tint = if (selected) Color(0xFFFDFDFD) else TEXT_SECONDARY,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                label, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                                color = if (selected) Color(0xFFFDFDFD) else TEXT_SECONDARY
-                            )
+                            Row(Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(icon, label,
+                                    tint = if (i == 0) Color(0xFFFDFDFD) else TEXT_SECONDARY,
+                                    modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                    color = if (i == 0) Color(0xFFFDFDFD) else TEXT_SECONDARY)
+                            }
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
                 }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = modeDeckExpanded,
+                    enter = androidx.compose.animation.expandVertically(
+                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 320f),
+                        expandFrom = Alignment.Top) + fadeIn(tween(220)),
+                    exit = androidx.compose.animation.shrinkVertically(
+                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
+                        shrinkTowards = Alignment.Top) + fadeOut(tween(160))
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        SEGMENTED_MODES.forEach { (label, icon, mode) ->
+                            val selected = displayMode == mode
+                            Surface(
+                                onClick = { displayMode = mode; modeDeckExpanded = false },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) BRAND_PRIMARY else SURFACE_CARD,
+                                border = if (selected) null else BorderStroke(0.5.dp, DIVIDER_COLOR),
+                                modifier = Modifier.fillMaxWidth().height(40.dp)
+                            ) {
+                                Row(Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(icon, label,
+                                        tint = if (selected) Color(0xFFFDFDFD) else TEXT_SECONDARY,
+                                        modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                        color = if (selected) Color(0xFFFDFDFD) else TEXT_SECONDARY)
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 Spacer(Modifier.weight(1f))
                 Text(
                     "總計 $${formatAmountNoDecimal(abs(totalNet))}",
@@ -15180,7 +15210,7 @@ fun PivotContent(
                 .then(
                     // ★ 73.13 橫屏透視左欄：年份/總計/類別搬左欄，
                     // 表格用盡高度，右留 FAB 位；直屏原樣
-                    if (isLandscapePivot) Modifier.padding(start = 132.dp, end = 60.dp)
+                    if (isLandscapePivot) Modifier.padding(start = 104.dp, end = 60.dp)
                     else Modifier
                 )
                 .padding(
