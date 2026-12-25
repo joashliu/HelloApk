@@ -10550,21 +10550,7 @@ fun CalendarContent(
                         .background(SURFACE_CARD)
                 ) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                        DayDetailPanel(
-                            dateKey = "$year-${pad2(month)}-${pad2(cachedSelectedDay)}",
-                            records = recordsByDay[cachedSelectedDay] ?: emptyList(),
-                            expandedId = detailExpandedId,
-                            onExpandChange = { detailExpandedId = it },
-                            onCopy = onCopyClick, onEdit = onEditClick,
-                            onFilter = onFilterClick, onDelete = onDeleteClick,
-                            onChangeIcon = onChangeIconClick,
-                            onDismiss = { detailOpened = false; selectedDay = null },
-                            deletingIds = deletingIds, justAddedIds = justAddedIds,
-                            onFanMenuStart = handleFanStartCal,
-                            onFanMenuDrag = handleFanDragCal,
-                            onFanMenuEnd = handleFanEndCal,
-                            activeFanRecord = activeFanRecord
-                        )
+                        Text("詳情")
                     }
                 }
             }
