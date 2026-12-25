@@ -1782,6 +1782,9 @@ fun FanMenuOverlay(
     Box(
         Modifier
             .fillMaxSize()
+            // 73.18：pie 永遠最 top（95 高過置頂日期 Header 90），
+            // 長按拖動時滑列表都唔准畀 Header 遮；只低過全屏彈窗 100/200
+            .zIndex(95f)
             .onGloballyPositioned { coords ->
                 boxPositionInRoot.value = coords.boundsInRoot().topLeft
             }
@@ -4427,6 +4430,8 @@ private fun BoxScope.KeyboardAndFabLayer(
     Box(
         modifier = Modifier
             .align(Alignment.BottomCenter)
+            // 73.18：FAB／篩選成層 z30 高過導航欄模糊遮罩，永遠唔畀遮
+            .zIndex(30f)
             .fillMaxWidth()
             // 橫屏避開右直欄：FAB／篩選列／鍵盤成層向左收 88dp，唔疊導航
             .padding(bottom = imeLiftDp, end = if (isLandscapeWideKb) 88.dp else 0.dp)
@@ -14652,7 +14657,8 @@ fun CompareValueCell(
     pct: Double?,
     animateValues: Boolean = false,
     modifier: Modifier = Modifier,
-    fontSize: androidx.compose.ui.unit.TextUnit = 15.sp
+    fontSize: androidx.compose.ui.unit.TextUnit = 15.sp,
+    pctFraction: Float = 1f
 ) {
     val amtDisplay = remember(amount, isIncome) {
         val formattedAmt = formatAmountNoDecimal(abs(amount))
@@ -14678,12 +14684,33 @@ fun CompareValueCell(
                 animateChanges = animateValues
             )
         }
-        Spacer(Modifier.width(4.dp))
-        Box(Modifier.width(38.dp), contentAlignment = Alignment.CenterEnd) {
-            if (pctText != null) {
-                Text(pctText, fontSize = 11.sp, color = TEXT_SECONDARY,
+        Spacer(Modifier.width(4.dp * pctFraction))
+        Box(Modifier.width(38.dp * pctFraction), contentAlignment = Alignment.CenterEnd) {
+            if (pctText != null && pctFraction > 0.01f) {
+                Text(pctText, fontSize = 11.sp, color = TEXT_SECONDARY.copy(alpha = pctFraction),
                     fontWeight = FontWeight.Medium, textAlign = TextAlign.End, maxLines = 1)
             }
+        }
+    }
+}
+
+// 73.18 比較頁開關：同時顯示/隱藏百分比同餘額
+@Composable
+fun PctBalanceToggle(selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) BRAND_PRIMARY else SURFACE_CARD,
+        border = if (selected) null else BorderStroke(0.5.dp, DIVIDER_COLOR),
+        modifier = modifier
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                Icons.Default.Percent,
+                contentDescription = if (selected) "隱藏百分比同餘額" else "顯示百分比同餘額",
+                tint = if (selected) Color(0xFFFDFDFD) else TEXT_SECONDARY,
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 }
@@ -14718,6 +14745,13 @@ fun CompareContent(
     val monthlyKeysThisYear = compareUi.monthlyKeysThisYear
     // false = 兩個月對比；true = 一次顯示全年各月欄
     var showAllMonths by rememberSaveable { mutableStateOf(false) }
+    // 73.18：百分比＋餘額同時顯示/隱藏，fraction 驅動表格流暢收放
+    var showPctBalance by rememberSaveable { mutableStateOf(true) }
+    val pctFraction by animateFloatAsState(
+        targetValue = if (showPctBalance) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.88f, stiffness = 280f),
+        label = "pctFraction"
+    )
 
     // ★ 變動行高亮控制（唔再鎖住數字動畫，金額一改即時滾動 + 移位）
     var previousSums: Map<String, Pair<Double, Double>> by remember { mutableStateOf(emptyMap()) }
@@ -14786,6 +14820,12 @@ fun CompareContent(
                     itemGap = 4.dp,
                     containerPadding = 4.dp,
                     fontSize = 14.sp
+                )
+                // 右上角空位：百分比＋餘額開關
+                PctBalanceToggle(
+                    selected = showPctBalance,
+                    onClick = { showPctBalance = !showPctBalance },
+                    modifier = Modifier.align(Alignment.CenterEnd).size(44.dp)
                 )
             }
 
@@ -14923,9 +14963,9 @@ fun CompareContent(
                                                                 )
                                                             }
                                                         }
-                                                        CompareValueCell(amtA, isIncome, pctA, animateValues, Modifier.weight(1.55f), if (rowHeight < 36.dp) 13.sp else 15.sp)
+                                                        CompareValueCell(amtA, isIncome, pctA, animateValues, Modifier.weight(1.55f), if (rowHeight < 36.dp) 13.sp else 15.sp, pctFraction)
                                                         Spacer(Modifier.width(6.dp))
-                                                        CompareValueCell(amtB, isIncome, pctB, animateValues, Modifier.weight(1.55f), if (rowHeight < 36.dp) 13.sp else 15.sp)
+                                                        CompareValueCell(amtB, isIncome, pctB, animateValues, Modifier.weight(1.55f), if (rowHeight < 36.dp) 13.sp else 15.sp, pctFraction)
                                                     }
                                                     if (idx < displayCategories.lastIndex) {
                                                         HorizontalDivider(Modifier.padding(horizontal = 10.dp), color = DIVIDER_COLOR, thickness = dividerThickness)
@@ -14936,6 +14976,12 @@ fun CompareContent(
                                     }
                                 }
                             }
+                            AnimatedVisibility(
+                                visible = showPctBalance,
+                                enter = expandVertically(spring(0.88f, 280f)) + fadeIn(tween(240)),
+                                exit = shrinkVertically(spring(0.88f, 280f)) + fadeOut(tween(180))
+                            ) {
+                            Column {
                             HorizontalDivider(color = DIVIDER_COLOR, thickness = 0.5.dp)
                             Row(
                                 Modifier.fillMaxWidth().background(SURFACE_CARD).padding(horizontal = 10.dp, vertical = if (isLandscapeCompare) 6.dp else 14.dp),
@@ -14951,6 +14997,8 @@ fun CompareContent(
                                 CompareValueCell(balanceA, balanceA >= 0, null, animateValues, Modifier.weight(1.55f))
                                 Spacer(Modifier.width(6.dp))
                                 CompareValueCell(balanceB, balanceB >= 0, null, animateValues, Modifier.weight(1.55f))
+                            }
+                            }
                             }
                         }
                     } else {
@@ -15094,6 +15142,12 @@ fun CompareContent(
                                     }
                                 }
                             }
+                            AnimatedVisibility(
+                                visible = showPctBalance,
+                                enter = expandVertically(spring(0.88f, 280f)) + fadeIn(tween(240)),
+                                exit = shrinkVertically(spring(0.88f, 280f)) + fadeOut(tween(180))
+                            ) {
+                            Column {
                             HorizontalDivider(color = DIVIDER_COLOR, thickness = 0.5.dp)
                             // 全年餘額列
                             Row(
@@ -15151,6 +15205,8 @@ fun CompareContent(
                                     }
                                 }
                             }
+                            }
+                            }
                         }
                     }
                 }
@@ -15184,6 +15240,12 @@ fun CompareContent(
                         }
                         Spacer(Modifier.height(8.dp))
                     }
+                    // 橫屏右欄：百分比＋餘額開關，跟上面兩個掣同欄
+                    PctBalanceToggle(
+                        selected = showPctBalance,
+                        onClick = { showPctBalance = !showPctBalance },
+                        modifier = Modifier.fillMaxWidth().height(44.dp)
+                    )
                     Spacer(Modifier.weight(1f))
                 }
             }
