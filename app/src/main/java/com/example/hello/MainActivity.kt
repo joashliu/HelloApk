@@ -2562,7 +2562,7 @@ private fun RepaymentReminderBanner(
 //  層次／藥丸邏輯照舊；旋轉唔重置（Manifest configChanges）。
 // =========================================================
 // ★ 73.15 FAB 滾動隱藏：向下滾即時跟手向下消失，向上滾即顯示
-object FabScrollState { var hidePx by mutableFloatStateOf(0f) }
+object FabScrollState { val hidePxState = mutableFloatStateOf(0f); var hidePx: Float get() = hidePxState.floatValue; set(v) { hidePxState.floatValue = v } }
 
 @Composable
 private fun rememberIsLandscapeWide(): Boolean {
