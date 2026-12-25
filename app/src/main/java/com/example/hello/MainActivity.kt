@@ -13653,7 +13653,8 @@ fun CalendarRow(
             .fillMaxWidth()
             .height(rowHeight)
             .clipToBounds()
-            .graphicsLayer { alpha = frac.coerceAtMost(1f) }
+            // ★ 73.16 唔好用 heightFraction 做 alpha：橫屏 scale<1 會令成格半透明灰晒
+            // （圖標/項目模式最明顯），格仔內容要清晰冇嘢遮
             .padding(horizontal = horizontalPad),
         horizontalArrangement = Arrangement.spacedBy(spacing),
         verticalAlignment = Alignment.CenterVertically
