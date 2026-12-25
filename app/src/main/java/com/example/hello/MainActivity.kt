@@ -10720,7 +10720,6 @@ fun CalendarContent(
                     Box(Modifier.width(24.dp).fillMaxHeight()
                         .pointerInput(Unit) {
                             detectHorizontalDragGestures(
-                                onDragStart = { it.consume() },
                                 onHorizontalDrag = { change, drag ->
                                     change.consume()
                                     if (containerWidthPx > 0f) detailFracState.floatValue =
