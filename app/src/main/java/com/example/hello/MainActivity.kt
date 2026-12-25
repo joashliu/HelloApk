@@ -10536,7 +10536,7 @@ fun CalendarContent(
                         .pointerInput(Unit) {
                             detectHorizontalDragGestures { change, drag ->
                                 change.consume()
-                                val totalPx = with(density) { maxWidth.toPx() }
+                                val totalPx = size.width.toFloat() / detailAnim.coerceAtLeast(0.01f)
                                 if (totalPx > 0f) detailFrac = (detailFrac - drag / totalPx).coerceIn(0.3f, 0.7f)
                             }
                         },
@@ -10581,7 +10581,7 @@ fun CalendarContent(
         if (isLandscapeCal) {
             var calDeckExpanded by remember { mutableStateOf(false) }
             Column(
-                Modifier.align(Alignment.TopStart).width(112.dp)
+                Modifier.align(Alignment.TopStart).width(140.dp)
                     .fillMaxHeight().padding(start = 8.dp, top = 8.dp, bottom = 12.dp)
             ) {
                 // ★ 73.15 月份拍齊左欄頂，格仔頂到最頂
@@ -15491,7 +15491,7 @@ fun PivotContent(
 
         if (isLandscapePivot) {
             Column(
-                Modifier.align(Alignment.TopStart).width(140.dp)
+                Modifier.align(Alignment.TopStart).width(112.dp)
                     .fillMaxHeight().padding(start = 8.dp, top = 8.dp, bottom = 12.dp)
             ) {
                 pivotUi.availableYears.forEach { y ->
