@@ -9283,6 +9283,7 @@ fun CalendarContent(
     val daysInMonth = curCal.getActualMaximum(Calendar.DAY_OF_MONTH)
     val isCurrentMonth = safeMonthKey == todayKey
 
+    val isLandscapeCal = rememberIsLandscapeWide()
     val recordsByDay = safeUiState.recordsByDay
     val maxAbsNet = safeUiState.maxAbsNet
     val totalNet = safeUiState.totalNet
@@ -9840,7 +9841,66 @@ fun CalendarContent(
                         onClick = { monthDirection = 1; onMonthChange(shiftMonthKey(currentMonthKey, 1)) },
                         modifier = Modifier.size(32.dp), shape = CircleShape, color = SURFACE_CARD, border = BorderStroke(0.5.dp, DIVIDER_COLOR)
                     ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronRight, "下個月", tint = TEXT_PRIMARY, modifier = Modifier.size(20.dp)) } }
-                    Spacer(Modifier.weight(1f))
+                    if (isLandscapeCal) {
+                        // ★ 73.12 橫屏月曆重新設計：類別堆疊卡＋三個頂部資訊
+                        // 塞入月份標題同 Toggle 中間空位，下便唔再食兩行高度，
+                        // 月曆格有返多啲高度。直屏照舊。
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            // 類別堆疊卡：好似篩選頁 deck 咁重疊堆放，
+                            // 已選嗰張喺最面完整顯示，其餘露邊；橫滑睇晒
+                            val deckKeys = listOf<String?>(null) + visibleCategories
+                            Box(
+                                Modifier.fillMaxWidth().height(36.dp)
+                                    .horizontalScroll(rememberScrollState())
+                            ) {
+                                Box(Modifier.width((84 + (deckKeys.size - 1).coerceAtLeast(0) * 52).dp).height(36.dp)) {
+                                    deckKeys.forEachIndexed { idx, cat ->
+                                        val sel = filterCategory == cat
+                                        Box(
+                                            Modifier
+                                                .offset(x = (idx * 52).dp)
+                                                .width(84.dp).height(36.dp)
+                                                .zIndex(if (sel) 10f else idx.toFloat())
+                                        ) {
+                                            CalendarFilterChip(
+                                                modifier = Modifier.fillMaxSize(),
+                                                selected = sel,
+                                                label = cat ?: "全部",
+                                                onClick = {
+                                                    onFilterCategoryChange(if (sel) null else cat)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            // 三個頂部資訊壓成一行細字，唔再佔一行大卡
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Text(
+                                    "總計 $${formatAmountNoDecimal(abs(totalNet))}",
+                                    fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                    color = if (totalNet >= 0) COLOR_INCOME else COLOR_EXPENSE,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    "平均每項 $${formatAmountNoDecimal(avgPerItem)}",
+                                    fontSize = 12.sp, color = TEXT_SECONDARY, maxLines = 1
+                                )
+                                Text(
+                                    "日均支出 $${formatAmountNoDecimal(avgPerDay)}",
+                                    fontSize = 12.sp, color = TEXT_SECONDARY, maxLines = 1
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
                     SegmentedModeControl(displayMode = displayMode, onModeChange = { displayMode = it })
                 }
             }
@@ -9879,7 +9939,7 @@ fun CalendarContent(
                                     }
                                 }
                         ) {
-                            Column(
+                            if (!isLandscapeCal) Column(
                                 Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 10.dp)
@@ -10079,7 +10139,7 @@ fun CalendarContent(
                             }
                         }
                 ) {
-                    Column(
+                    if (!isLandscapeCal) Column(
                         Modifier
                             .fillMaxWidth()
                             .onSizeChanged { sz ->
