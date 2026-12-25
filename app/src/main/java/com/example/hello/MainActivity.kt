@@ -9579,7 +9579,9 @@ fun CalendarContent(
     // ★ 73.12 橫屏月曆一版塞晒所有格仔：按可用高度除行數自適應每格高度，
     // 唔使滾動先睇晒下面格仔。可用高度 = 螢幕高 - 標題行 - 星期行 - 邊距；
     // 豎屏 scale=1 完全唔改。詳情展開時照舊收起剩選中嗰行。
-    val landscapeGridScale = if (!isLandscapeCal || totalRows <= 0) 1f else {
+    // 73.19 Joash 明講：淨金額模式先一版塞晒唔使滑；項目/圖標模式
+    // 格仔自然高度完整展開，唔逼埋，允許上下滑動睇更多日期
+    val landscapeGridScale = if (!isLandscapeCal || totalRows <= 0 || displayMode != 0) 1f else {
         // ★ 73.19 底邊距再減少、格仔再貼底：淨扣星期行32＋頂部安全24＋底4，
         // 唔再預留還款橫額／大底邊距；用最高行做基準，成個月一版睇晒、底行唔切
         val availDp = (configurationCal.screenHeightDp - 32 - 24 - 4).coerceAtLeast(100)
@@ -10454,12 +10456,18 @@ fun CalendarContent(
                         if (rowBottom > maxGridForDetail) rowBottom - maxGridForDetail else 0f
                     } else 0f
 
-                    val splitGridScrollState = rememberScrollState(initial = requiredBaseScroll.roundToInt())
+                    val splitGridScrollState = rememberScrollState(initial = if (isLandscapeCal) 0 else requiredBaseScroll.roundToInt())
                     // ★ 73.16 橫屏詳情打開照顯示晒成個月格仔，唔跟直屏收剩一行星期：
                     // 格高 = 縮放後全格高度，唔受 maxGridForDetail 上限截斷
                     val visibleGridH = if (isLandscapeCal) {
                         val spacingTotal = gridSpacingPx * (totalRows - 1).coerceAtLeast(0)
-                        (fullGridHeightPx - spacingTotal) * landscapeGridScale + spacingTotal
+                        val naturalH = (fullGridHeightPx - spacingTotal) * landscapeGridScale + spacingTotal
+                        if (displayMode == 0) naturalH else {
+                            // 項目/圖標：容器高用晒做可視區，超出上下滑
+                            val availH = (containerHeightPx - headerHeightPx -
+                                with(density) { 28.dp.toPx() }).coerceAtLeast(0f)
+                            minOf(naturalH, availH)
+                        }
                     } else ((fullGridHeightPx - collapseRange * p).coerceAtLeast(selRowH)).coerceAtMost(maxGridForDetail)
                     // 切月時格仔行數變（5/6 行），當日詳情跟住上下移動要有動畫：
                     // 快彈簧即時跟手、唔慢半拍（stiffness 900）；拖緊詳情／收起動畫進行中就 snap
@@ -10508,7 +10516,7 @@ fun CalendarContent(
                         }
 
                         // 日曆
-                        val needsSplitGridScroll = !isLandscapeCal && fullGridHeightPx > visibleGridH + 1f
+                        val needsSplitGridScroll = fullGridHeightPx * landscapeGridScale > visibleGridH + 1f
                         LaunchedEffect(needsSplitGridScroll) {
                             if (!needsSplitGridScroll && splitGridScrollState.value != 0) {
                                 splitGridScrollState.scrollTo(0)
@@ -10618,7 +10626,7 @@ fun CalendarContent(
                                         enabled = p < 0.01f && needsSplitGridScroll
                                     )
                                     .offset { IntOffset(monthSwipeOffsetPx.roundToInt(), correction.roundToInt()) }
-                                    .padding(bottom = if (needsSplitGridScroll) 88.dp else 0.dp)
+                                    .padding(bottom = if (!needsSplitGridScroll) 0.dp else if (isLandscapeCal) 12.dp else 88.dp)
                             ) {
                                 for (rowIdx in 0 until totalRows) {
                                     val isSel = selectedDay != null && rowIdx == selRow
