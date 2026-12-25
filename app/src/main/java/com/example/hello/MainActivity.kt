@@ -10046,7 +10046,7 @@ fun CalendarContent(
         // 窄過呢個下限。格內 padding 4dp＋邊框＋4dp 安全邊。
         val longestAmountText = remember(recordsByDay) {
             var longest = "-999"
-            for ((_, recs) in recordsByDay) {
+            for (entry in recordsByDay) { val recs = entry.value
                 var inc = 0.0; var exp = 0.0
                 for (r in recs) {
                     if (r.category == INCOME_CATEGORY) inc += r.amount else exp += r.amount
