@@ -2561,10 +2561,10 @@ private fun RepaymentReminderBanner(
 //  避開右欄；FAB／篩選列貼底。直向完全唔郁，模糊／
 //  層次／藥丸邏輯照舊；旋轉唔重置（Manifest configChanges）。
 // =========================================================
-@Composable
 // ★ 73.15 FAB 滾動隱藏：向下滾即時跟手向下消失，向上滾即顯示
 object FabScrollState { var hidePx by mutableFloatStateOf(0f) }
 
+@Composable
 private fun rememberIsLandscapeWide(): Boolean {
     val cfg = LocalConfiguration.current
     return cfg.orientation == Configuration.ORIENTATION_LANDSCAPE && cfg.screenWidthDp >= 600
