@@ -14694,7 +14694,7 @@ fun CompareValueCell(
     }
 }
 
-// 73.18 比較頁開關：同時顯示/隱藏百分比同餘額
+// 73.19 比較頁開關：同時顯示/隱藏收入、百分比同餘額
 @Composable
 fun PctBalanceToggle(selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
@@ -14707,7 +14707,7 @@ fun PctBalanceToggle(selected: Boolean, onClick: () -> Unit, modifier: Modifier 
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 Icons.Default.Percent,
-                contentDescription = if (selected) "隱藏百分比同餘額" else "顯示百分比同餘額",
+                contentDescription = if (selected) "隱藏收入、百分比同餘額" else "顯示收入、百分比同餘額",
                 tint = if (selected) Color(0xFFFDFDFD) else TEXT_SECONDARY,
                 modifier = Modifier.size(22.dp)
             )
@@ -14745,7 +14745,7 @@ fun CompareContent(
     val monthlyKeysThisYear = compareUi.monthlyKeysThisYear
     // false = 兩個月對比；true = 一次顯示全年各月欄
     var showAllMonths by rememberSaveable { mutableStateOf(false) }
-    // 73.18：百分比＋餘額同時顯示/隱藏，fraction 驅動表格流暢收放
+    // 73.19：收入＋百分比＋餘額同時顯示/隱藏，fraction 驅動表格流暢收放
     var showPctBalance by rememberSaveable { mutableStateOf(true) }
     val pctFraction by animateFloatAsState(
         targetValue = if (showPctBalance) 1f else 0f,
@@ -14821,7 +14821,7 @@ fun CompareContent(
                     containerPadding = 4.dp,
                     fontSize = 14.sp
                 )
-                // 右上角空位：百分比＋餘額開關
+                // 右上角空位：收入＋百分比＋餘額開關
                 PctBalanceToggle(
                     selected = showPctBalance,
                     onClick = { showPctBalance = !showPctBalance },
@@ -14904,8 +14904,13 @@ fun CompareContent(
                                         val dividerThickness = 0.5.dp
                                         val totalDividerHeight =
                                             dividerThickness * (rowCount - 1).coerceAtLeast(0)
+                                        // 73.19 收入行跟開關收放：有效行數隨 fraction 變，
+                                        // 其他行高度順住流暢重分，唔跳
+                                        val hasIncomeRow = INCOME_CATEGORY in displayCategories
+                                        val effectiveRowCount =
+                                            (rowCount - if (hasIncomeRow) (1f - pctFraction) else 0f).coerceAtLeast(1f)
                                         val rowHeight =
-                                            ((maxHeight - totalDividerHeight) / rowCount).coerceAtLeast(if (isLandscapeCompare) 22.dp else 44.dp)
+                                            ((maxHeight - totalDividerHeight) / effectiveRowCount).coerceAtLeast(if (isLandscapeCompare) 22.dp else 44.dp)
                                         LazyColumn(Modifier.fillMaxSize(), userScrollEnabled = false) {
                                             itemsIndexed(displayCategories, key = { _, c -> c }) { idx, cat ->
                                                 val amtA = sumLocal(cat, selectedMonthA)
@@ -14923,6 +14928,13 @@ fun CompareContent(
                                                 Column(
                                                     Modifier
                                                         .fillMaxWidth()
+                                                        .then(
+                                                            if (isIncome) Modifier
+                                                                .height(rowHeight * pctFraction)
+                                                                .clip(RoundedCornerShape(10.dp))
+                                                                .alpha(pctFraction)
+                                                            else Modifier
+                                                        )
                                                         .animateItem(
                                                             fadeInSpec = tween(250),
                                                             fadeOutSpec = tween(200),
@@ -15051,8 +15063,12 @@ fun CompareContent(
                                     BoxWithConstraints(Modifier.fillMaxSize()) {
                                         val rowCount = displayCategories.size
                                         val dividerThickness = 0.5.dp
+                                        // 73.19 全年收入行一樣跟開關收放，行高流暢重分
+                                        val hasIncomeRow = INCOME_CATEGORY in displayCategories
+                                        val effectiveRowCount =
+                                            (rowCount - if (hasIncomeRow) (1f - pctFraction) else 0f).coerceAtLeast(1f)
                                         val rowHeight =
-                                            ((maxHeight - dividerThickness * (rowCount - 1).coerceAtLeast(0)) / rowCount)
+                                            ((maxHeight - dividerThickness * (rowCount - 1).coerceAtLeast(0)) / effectiveRowCount)
                                                 .coerceAtLeast(if (isLandscapeCompare) 22.dp else 40.dp)
                                         LazyColumn(Modifier.fillMaxSize(), userScrollEnabled = false) {
                                             itemsIndexed(displayCategories, key = { _, c -> "y_$c" }) { idx, cat ->
@@ -15061,6 +15077,13 @@ fun CompareContent(
                                                 Column(
                                                     Modifier
                                                         .fillMaxWidth()
+                                                        .then(
+                                                            if (isIncome) Modifier
+                                                                .height(rowHeight * pctFraction)
+                                                                .clip(RoundedCornerShape(10.dp))
+                                                                .alpha(pctFraction)
+                                                            else Modifier
+                                                        )
                                                         .animateItem(
                                                             fadeInSpec = tween(250),
                                                             fadeOutSpec = tween(200),
@@ -15240,7 +15263,7 @@ fun CompareContent(
                         }
                         Spacer(Modifier.height(8.dp))
                     }
-                    // 橫屏右欄：百分比＋餘額開關，跟上面兩個掣同欄
+                    // 橫屏右欄：收入＋百分比＋餘額開關，跟上面兩個掣同欄
                     PctBalanceToggle(
                         selected = showPctBalance,
                         onClick = { showPctBalance = !showPctBalance },
