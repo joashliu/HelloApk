@@ -2625,9 +2625,11 @@ private fun LandscapeNavRail(
     val lensShader = remember {
         if (Build.VERSION.SDK_INT >= 33) android.graphics.RuntimeShader(NAV_LENS_AGSL) else null
     }
-    val pillWidthPx = with(density) { 60.dp.toPx() }
-    val pillHeightPx = with(density) { 62.dp.toPx() }
-    val pillShape = RoundedCornerShape(28.dp)
+    // ★ 73.17 藥丸內縮置中喺揀中格（同豎屏 padding 4dp 一致）：
+    // 格 60x62，藥丸 52x54，邊框離 icon/文字有距離，唔再遮住。
+    val pillWidthPx = with(density) { 52.dp.toPx() }
+    val pillHeightPx = with(density) { 54.dp.toPx() }
+    val pillShape = RoundedCornerShape(27.dp)
     val railHeightDp = 20.dp + tabHeightDp * items.size - 6.dp
 
     Box(
@@ -2686,11 +2688,14 @@ private fun LandscapeNavRail(
             val press = pressProgress
             Box(
                 Modifier
-                    .offset { IntOffset(with(density) { 6.dp.toPx() }.roundToInt(),
-                        (with(density) { 10.dp.toPx() } + animatedOffset).roundToInt()) }
-                    .width(60.dp).height(62.dp)
+                    // 置中：x=(72-52)/2=10dp；y=10dp 上 padding + 格 offset + (62-54)/2=4dp
+                    .offset { IntOffset(with(density) { 10.dp.toPx() }.roundToInt(),
+                        (with(density) { 14.dp.toPx() } + animatedOffset).roundToInt()) }
+                    .width(52.dp).height(54.dp)
                     .graphicsLayer {
-                        // 豎屏 scaleX/Y 轉置：拖動方向係 Y
+                        // 豎屏 scaleX/Y 轉置：拖動方向係 Y；原點寫死中心，
+                        // 脹縮以藥丸中心為軸，唔會向下沉遮 icon
+                        transformOrigin = TransformOrigin(0.5f, 0.5f)
                         scaleY = LiquidGlassMath.pillScaleX(press, squash.value)
                         scaleX = LiquidGlassMath.pillScaleY(press, squash.value)
                     }
@@ -2703,19 +2708,24 @@ private fun LandscapeNavRail(
                         .drawWithContent {
                             drawContent()
                             val strength = press.coerceIn(0f, 1.2f)
-                            val padX = 6.dp.toPx(); val padY = 10.dp.toPx()
+                            // ★ 73.17 layer 座標修正：Column 係 padding 之後先
+                            // drawWithContent，layer 原點喺格仔區左上（唔包
+                            // 10dp 上 padding），格中心 layer 座標=(36dp, offset+31dp)。
+                            // 舊寫法多加 pad，折射副本偏位、icon 好似俾邊框遮。
                             if (lensShader != null && strength > 0.01f) {
                                 lensShader.setFloatUniform("size", pillWidthPx, pillHeightPx)
                                 lensShader.setFloatUniform("center",
-                                    padX + pillWidthPx / 2f,
-                                    padY + animatedOffset + pillHeightPx / 2f)
+                                    36.dp.toPx(),
+                                    animatedOffset + 31.dp.toPx())
                                 lensShader.setFloatUniform("strength", strength)
                                 lensShader.setFloatUniform("fingerX", fingerNormY)
                                 navLensLayer.renderEffect =
                                     android.graphics.RenderEffect.createRuntimeShaderEffect(
                                         lensShader, "content").asComposeRenderEffect()
                             } else navLensLayer.renderEffect = null
-                            withTransform({ translate(-padX, -(padY + animatedOffset)) }) {
+                            // 藥丸左上=(10dp,14dp+offset)，layer 原點=(0,10dp)：
+                            // 平移 (-10dp, -(4dp+offset)) 令副本同原 icon 零偏離
+                            withTransform({ translate(-10.dp.toPx(), -(4.dp.toPx() + animatedOffset)) }) {
                                 drawLayer(navLensLayer)
                             }
                         }
