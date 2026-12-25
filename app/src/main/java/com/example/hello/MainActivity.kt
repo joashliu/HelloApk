@@ -9868,6 +9868,7 @@ fun CalendarContent(
     val latestOnMonthChange by rememberUpdatedState(onMonthChange)
     val latestSelectedDay by rememberUpdatedState(selectedDay)
     val latestCollapseP by rememberUpdatedState(collapseP)
+    val latestLandscapeCal by rememberUpdatedState(isLandscapeCal)
     var monthSettleJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     // 未完成嘅切月：動畫未播完就再滑，要即刻落實，唔可以俾取消食咗
     val pendingMonthTarget = remember { arrayOf<String?>(null) }
@@ -9919,8 +9920,10 @@ fun CalendarContent(
                     monthSwipeOffsetPx = 0f
                     swipeWeekMode = false
                 }
-                // 落手嗰刻定規則：一行星期＋詳情全展開就切星期，其他照舊切月
-                val weekMode = CalendarWeekMath.isWeekSwipeState(
+                // 落手嗰刻定規則：豎屏一行星期＋詳情全展開先切星期；
+                // 橫屏成個月顯示，左右滑跟手一次切一個月（滑到邊切到邊，
+                // 預覽/門檻/吸附同豎屏一樣，只係單位由星期變月份）
+                val weekMode = !latestLandscapeCal && CalendarWeekMath.isWeekSwipeState(
                     latestSelectedDay != null, latestCollapseP
                 )
                 val weekStartDay = latestSelectedDay
