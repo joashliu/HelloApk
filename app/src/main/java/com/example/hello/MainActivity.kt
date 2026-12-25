@@ -3266,11 +3266,18 @@ LaunchedEffect(showKeyboard) {
         label = "pageTopInset"
     )
     val isLandscapeWide = rememberIsLandscapeWide()
+    // ★ 73.12 橫屏左邊 padding：避開左邊鏡頭 cutout（safeDrawing 含
+    // cutout／系統欄），再加 16dp 呼吸感，元素唔貼邊唔畀鏡頭遮。
+    // 直屏 0，完全唔郁；成個內容 Column 一齊移，模糊層跟住移零偏離。
+    val landscapeStartPadDp = if (isLandscapeWide) {
+        WindowInsets.safeDrawing.asPaddingValues()
+            .calculateLeftPadding(androidx.compose.ui.platform.LocalLayoutDirection.current) + 16.dp
+    } else 0.dp
     Box(Modifier.fillMaxSize().background(SURFACE_BG)
         .onSizeChanged { rootHeightPx = it.height.toFloat() }) {
 
         Row(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).fillMaxHeight()) {
+        Column(Modifier.weight(1f).fillMaxHeight().padding(start = landscapeStartPadDp)) {
             // ===== 全局最頂到期還錢提示條 =====
             RepaymentReminderBanner(
                 info = repaymentReminder,
@@ -7028,6 +7035,39 @@ fun LedgerContent(
             if (remainder != 0f) listState.dispatchRawDelta(remainder)
         }
     }
+    // ★ 73.12 快速輸入區上下滑：跟手 1:1 先收起／展開快速輸入，
+    // 餘量轉交列表滾動（同列表自己滾、nestedScroll 同一套邏輯）；
+    // 向下滑列表唔喺頂就直接滾返列表，唔中途彈出快速輸入
+    val quickInputDrag: (Float) -> Unit = { dragAmount ->
+        val listAtTop = listState.firstVisibleItemIndex == 0 &&
+            listState.firstVisibleItemScrollOffset == 0
+        if (dragAmount > 0f && !listAtTop) {
+            listState.dispatchRawDelta(-dragAmount)
+        } else {
+            val next = (quickInputCollapseOffset - dragAmount)
+                .coerceIn(0f, latestMaxCollapsePx)
+            val consumed = quickInputCollapseOffset - next
+            quickInputCollapseOffset = next
+            val remainder = dragAmount - consumed
+            if (remainder != 0f) listState.dispatchRawDelta(-remainder)
+        }
+    }
+    val quickInputFling: (Float) -> Unit = { velocityY ->
+        scope.launch {
+            val decay = androidx.compose.animation.core.exponentialDecay<Float>(
+                frictionMultiplier = 1.2f
+            )
+            var last = 0f
+            Animatable(0f).animateDecay(
+                initialVelocity = velocityY,
+                animationSpec = decay
+            ) {
+                val delta = value - last
+                last = value
+                quickInputDrag(delta)
+            }
+        }
+    }
     val filterElementFling: (Float) -> Unit = { velocityY ->
         scope.launch {
             val decay = androidx.compose.animation.core.exponentialDecay<Float>(
@@ -7085,7 +7125,10 @@ fun LedgerContent(
                                 hiddenQuickNotes = hiddenQuickNotes,
                                 onHideNote = onHideNote,
                                 onUnhideNote = onUnhideNote,
-                                scrollToFirstTrigger = quickInputScrollToFirstTrigger
+                                scrollToFirstTrigger = quickInputScrollToFirstTrigger,
+                                // 只限橫屏：豎屏保持原樣，唔加上下滑轉交
+                                onVerticalDrag = if (rememberIsLandscapeWide()) quickInputDrag else { _ -> },
+                                onVerticalFling = if (rememberIsLandscapeWide()) quickInputFling else { _ -> }
                             )
                         }
                         }
@@ -8537,6 +8580,30 @@ fun WeeklyExpenseChart(
         data.maxOfOrNull { it.amount }?.coerceAtLeast(0.0001) ?: 0.0001
     }
     val totalAmount = remember(data) { data.sumOf { it.amount } }
+    // ★ 73.12 左邊數字軸 nice scale：按最高 bar 取整到 1/2/5×10^n，
+    // 上中下三個數（軸頂／一半／0），唔出怪數；bar 按軸頂縮放對齊
+    val axisMax = remember(maxAmount) {
+        if (maxAmount <= 0.001) 100.0 else {
+            val exp = kotlin.math.floor(kotlin.math.log10(maxAmount))
+            val base = Math.pow(10.0, exp)
+            val frac = maxAmount / base
+            val nice = when {
+                frac <= 1.0 -> 1.0
+                frac <= 2.0 -> 2.0
+                frac <= 5.0 -> 5.0
+                else -> 10.0
+            }
+            nice * base
+        }
+    }
+    fun axisLabel(v: Double): String = when {
+        v >= 1000 -> {
+            val k = v / 1000.0
+            if (k == k.toInt().toDouble()) "${k.toInt()}K" else "${k}K"
+        }
+        v == v.toInt().toDouble() -> v.toInt().toString()
+        else -> v.toString()
+    }
 
     // 滾動偏移：只反映「用戶手動滾動」造成的裁切
     val scrollOffsetPxState = remember(listState, chartHeightPx) {
@@ -8634,9 +8701,19 @@ fun WeeklyExpenseChart(
                     }
                     Spacer(Modifier.height(titleGap))
 
-                    // ── 柱體區（含浮標層）
+                    // ── 柱體區（含浮標層）：左邊數字軸上中下三個數，bar 區縮窄唔遮
+                    Row(Modifier.fillMaxWidth().weight(1f)) {
+                    Column(
+                        Modifier.width(36.dp).fillMaxHeight().padding(end = 4.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        Text(axisLabel(axisMax), fontSize = 10.sp, color = TEXT_SECONDARY, maxLines = 1)
+                        Text(axisLabel(axisMax / 2), fontSize = 10.sp, color = TEXT_SECONDARY, maxLines = 1)
+                        Text("0", fontSize = 10.sp, color = TEXT_SECONDARY, maxLines = 1)
+                    }
                     BoxWithConstraints(
-                        Modifier.fillMaxWidth().weight(1f)
+                        Modifier.weight(1f).fillMaxHeight()
                     ) {
                         val areaWPx = with(density) { maxWidth.toPx() }
                         val selIdx = selectedIndex
@@ -8715,7 +8792,7 @@ fun WeeklyExpenseChart(
                             data.forEachIndexed { idx, day ->
                                 WeeklyExpenseBarBody(
                                     day = day,
-                                    maxAmount = maxAmount,
+                                    maxAmount = axisMax,
                                     introProgress = introProgress,
                                     isSelected = selIdx == idx,
                                     isAnySelected = anySelected,
@@ -8765,10 +8842,11 @@ fun WeeklyExpenseChart(
                             }
                         }
                     }
+                    }
 
-                    // ── 日期行
+                    // ── 日期行（左邊留返數字軸闊度對齊 bar）
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = labelRowHeight),
+                        Modifier.fillMaxWidth().padding(start = 36.dp).heightIn(min = labelRowHeight),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         data.forEach { day ->
@@ -9241,6 +9319,7 @@ fun CalendarContent(
     val daysInMonth = curCal.getActualMaximum(Calendar.DAY_OF_MONTH)
     val isCurrentMonth = safeMonthKey == todayKey
 
+    val isLandscapeCal = rememberIsLandscapeWide()
     val recordsByDay = safeUiState.recordsByDay
     val maxAbsNet = safeUiState.maxAbsNet
     val totalNet = safeUiState.totalNet
@@ -9285,6 +9364,16 @@ fun CalendarContent(
             heights[rowIdx] = contentHeightPx + verticalPadPx * 2f
         }
         heights
+    }
+
+    // ★ 73.12 橫屏月曆一版塞晒所有格仔：按可用高度除行數自適應每格高度，
+    // 唔使滾動先睇晒下面格仔。可用高度 = 螢幕高 - 標題行 - 星期行 - 邊距；
+    // 豎屏 scale=1 完全唔改。詳情展開時照舊收起剩選中嗰行。
+    val landscapeGridScale = if (!isLandscapeCal || totalRows <= 0) 1f else {
+        val availDp = (configurationCal.screenHeightDp - 76 - 32 - 16).coerceAtLeast(120)
+        val targetRowDp = (availDp - 6 * (totalRows - 1)) / totalRows.toFloat()
+        val baseRowDp = with(density) { (rowHeightsPx.average().toFloat()).toDp().value }
+        if (baseRowDp > 0f) (targetRowDp / baseRowDp).coerceIn(0.45f, 1f) else 1f
     }
 
     val fullGridHeightPx = remember(rowHeightsPx, totalRows, gridSpacingPx) {
@@ -9798,7 +9887,66 @@ fun CalendarContent(
                         onClick = { monthDirection = 1; onMonthChange(shiftMonthKey(currentMonthKey, 1)) },
                         modifier = Modifier.size(32.dp), shape = CircleShape, color = SURFACE_CARD, border = BorderStroke(0.5.dp, DIVIDER_COLOR)
                     ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronRight, "下個月", tint = TEXT_PRIMARY, modifier = Modifier.size(20.dp)) } }
-                    Spacer(Modifier.weight(1f))
+                    if (isLandscapeCal) {
+                        // ★ 73.12 橫屏月曆重新設計：類別堆疊卡＋三個頂部資訊
+                        // 塞入月份標題同 Toggle 中間空位，下便唔再食兩行高度，
+                        // 月曆格有返多啲高度。直屏照舊。
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            // 類別堆疊卡：好似篩選頁 deck 咁重疊堆放，
+                            // 已選嗰張喺最面完整顯示，其餘露邊；橫滑睇晒
+                            val deckKeys = listOf<String?>(null) + visibleCategories
+                            Box(
+                                Modifier.fillMaxWidth().height(36.dp)
+                                    .horizontalScroll(rememberScrollState())
+                            ) {
+                                Box(Modifier.width((84 + (deckKeys.size - 1).coerceAtLeast(0) * 52).dp).height(36.dp)) {
+                                    deckKeys.forEachIndexed { idx, cat ->
+                                        val sel = filterCategory == cat
+                                        Box(
+                                            Modifier
+                                                .offset(x = (idx * 52).dp)
+                                                .width(84.dp).height(36.dp)
+                                                .zIndex(if (sel) 10f else idx.toFloat())
+                                        ) {
+                                            CalendarFilterChip(
+                                                modifier = Modifier.fillMaxSize(),
+                                                selected = sel,
+                                                label = cat ?: "全部",
+                                                onClick = {
+                                                    onFilterCategoryChange(if (sel) null else cat)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            // 三個頂部資訊壓成一行細字，唔再佔一行大卡
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Text(
+                                    "總計 $${formatAmountNoDecimal(abs(totalNet))}",
+                                    fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                    color = if (totalNet >= 0) COLOR_INCOME else COLOR_EXPENSE,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    "平均每項 $${formatAmountNoDecimal(avgPerItem)}",
+                                    fontSize = 12.sp, color = TEXT_SECONDARY, maxLines = 1
+                                )
+                                Text(
+                                    "日均支出 $${formatAmountNoDecimal(avgPerDay)}",
+                                    fontSize = 12.sp, color = TEXT_SECONDARY, maxLines = 1
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
                     SegmentedModeControl(displayMode = displayMode, onModeChange = { displayMode = it })
                 }
             }
@@ -9815,7 +9963,8 @@ fun CalendarContent(
                         (NAV_HEIGHT + NAV_BOTTOM_PADDING + 16.dp).toPx()
                     }
                     var naturalContentHeightPx by remember { mutableFloatStateOf(0f) }
-                    val needsBodyScroll = naturalContentHeightPx > (viewportHeightPx - safeBottomClearancePx + 1f)
+                    val needsBodyScroll = !isLandscapeCal &&
+                        naturalContentHeightPx > (viewportHeightPx - safeBottomClearancePx + 1f)
 
                     LaunchedEffect(needsBodyScroll) {
                         if (!needsBodyScroll && bodyScrollState.value != 0) {
@@ -9837,7 +9986,7 @@ fun CalendarContent(
                                     }
                                 }
                         ) {
-                            Column(
+                            if (!isLandscapeCal) Column(
                                 Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 10.dp)
@@ -9952,7 +10101,7 @@ fun CalendarContent(
                                                 selectedDay = null,
                                                 selectedCol = null,
                                                 animateValues = false,
-                                                heightFraction = 1f,
+                                                heightFraction = landscapeGridScale,
                                                 onCellClick = { _, _ -> }
                                             )
                                             if (r < pRows - 1) Spacer(Modifier.height(6.dp))
@@ -9984,7 +10133,7 @@ fun CalendarContent(
                                         selectedDay = null,
                                         selectedCol = null,
                                         animateValues = animateValues,
-                                        heightFraction = 1f,
+                                        heightFraction = landscapeGridScale,
                                         onCellClick = { day, col ->
                                             val rowOfDay = ((firstDayOffset + day - 1) / 7)
                                                 .coerceIn(0, (totalRows - 1).coerceAtLeast(0))
@@ -10037,7 +10186,7 @@ fun CalendarContent(
                             }
                         }
                 ) {
-                    Column(
+                    if (!isLandscapeCal) Column(
                         Modifier
                             .fillMaxWidth()
                             .onSizeChanged { sz ->
@@ -10204,7 +10353,7 @@ fun CalendarContent(
                                         selectedDay = target.day,
                                         selectedCol = CalendarWeekMath.colIndex(target),
                                         animateValues = false,
-                                        heightFraction = 1f,
+                                        heightFraction = landscapeGridScale,
                                         onCellClick = { _, _ -> }
                                     )
                                 }
@@ -10245,7 +10394,7 @@ fun CalendarContent(
                                             selectedDay = null,
                                             selectedCol = null,
                                             animateValues = false,
-                                            heightFraction = 1f,
+                                            heightFraction = landscapeGridScale,
                                             onCellClick = { _, _ -> }
                                         )
                                         if (r < pRows - 1) Spacer(Modifier.height(6.dp))
@@ -10276,7 +10425,7 @@ fun CalendarContent(
                                         selectedDay = selectedDay,
                                         selectedCol = if (isSel) selectedColIdx else null,
                                         animateValues = animateValues,
-                                        heightFraction = 1f,
+                                        heightFraction = landscapeGridScale,
                                         onCellClick = { day, col ->
                                             val rowOfDay = ((firstDayOffset + day - 1) / 7)
                                                 .coerceIn(0, (totalRows - 1).coerceAtLeast(0))
@@ -10415,6 +10564,10 @@ fun CalendarContent(
             touchProvider = { fanMenuTouchState.value }
         )
 
+        // ★ 73.12 橫屏淨留全局最底 FAB：頁內 FAB 直屏同全局重疊，
+        // 橫屏全局移到底、頁內留喺舊位變兩個，橫屏隱藏頁內嗰個
+        // （比較／月曆／透視三頁同一處理）
+        if (!rememberIsLandscapeWide()) {
         FloatingActionButton(
             onClick = onAddClick,
             shape = CircleShape,
@@ -10425,6 +10578,7 @@ fun CalendarContent(
                 .padding(end = 20.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 12.dp)
         ) {
             Icon(Icons.Default.Add, "新增")
+        }
         }
     }
 }
@@ -12605,6 +12759,10 @@ fun QuickInputSection(
     onHideNote: (String) -> Unit = {},
     onUnhideNote: (String) -> Unit = {},
     scrollToFirstTrigger: Int = 0,
+    // ★ 73.12 上下滑轉交外層列表：橫屏快速輸入佔大半版，
+    // 喺 chips 區上下滑要帶動成個列表，唔好畀橫滑 Pager 食晒
+    onVerticalDrag: (Float) -> Unit = {},
+    onVerticalFling: (Float) -> Unit = {},
 ) {
     // ★ 旅遊模式狀態（獨立檔案＋同步 commit，殺 App 重開都會 keep 住）
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -12669,7 +12827,36 @@ fun QuickInputSection(
     val textMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
     val textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium)
 
-    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 0.dp)) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 0.dp)
+        // 方向判斷：detectVerticalDragGestures 只認上下（過 touch slop 先觸發），
+        // 橫滑照舊畀 HorizontalPager 換頁，㩒 chip／長按唔受影響；
+        // 上下滑跟手 1:1 轉交列表（收起快速輸入＋滾列表）
+        .then(
+            // 只限橫屏加上下滑偵測；豎屏完全原樣，連手勢都唔加
+            if (!rememberIsLandscapeWide()) Modifier
+            else Modifier.pointerInput(onVerticalDrag, onVerticalFling) {
+            val velocityTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+            detectVerticalDragGestures(
+                onDragStart = { offset ->
+                    velocityTracker.resetTracking()
+                    velocityTracker.addPosition(
+                        android.os.SystemClock.uptimeMillis(), offset
+                    )
+                },
+                onVerticalDrag = { change, dragAmount ->
+                    change.consume()
+                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                    onVerticalDrag(dragAmount)
+                },
+                onDragEnd = {
+                    val vy = velocityTracker.calculateVelocity().y
+                    if (kotlin.math.abs(vy) > 400f) onVerticalFling(vy)
+                },
+                onDragCancel = { }
+            )
+            }
+        )
+    ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val contentWidthPx = with(density) { (maxWidth - 28.dp).toPx() }
 
@@ -14533,6 +14720,10 @@ fun CompareContent(
             }
         }
 
+        // ★ 73.12 橫屏淨留全局最底 FAB：頁內 FAB 直屏同全局重疊，
+        // 橫屏全局移到底、頁內留喺舊位變兩個，橫屏隱藏頁內嗰個
+        // （比較／月曆／透視三頁同一處理）
+        if (!rememberIsLandscapeWide()) {
         FloatingActionButton(
             onClick = onAddClick,
             shape = CircleShape,
@@ -14543,6 +14734,7 @@ fun CompareContent(
                 .padding(end = 20.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 12.dp)
         ) {
             Icon(Icons.Default.Add, "新增")
+        }
         }
     }
 }
@@ -15046,6 +15238,10 @@ fun PivotContent(
             }
         }
 
+        // ★ 73.12 橫屏淨留全局最底 FAB：頁內 FAB 直屏同全局重疊，
+        // 橫屏全局移到底、頁內留喺舊位變兩個，橫屏隱藏頁內嗰個
+        // （比較／月曆／透視三頁同一處理）
+        if (!rememberIsLandscapeWide()) {
         FloatingActionButton(
             onClick = onAddClick,
             shape = CircleShape,
@@ -15056,6 +15252,7 @@ fun PivotContent(
                 .padding(end = 20.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 12.dp)
         ) {
             Icon(Icons.Default.Add, "新增")
+        }
         }
     }
 }
