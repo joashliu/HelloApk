@@ -1782,6 +1782,9 @@ fun FanMenuOverlay(
     Box(
         Modifier
             .fillMaxSize()
+            // 73.18：pie 永遠最 top（95 高過置頂日期 Header 90），
+            // 長按拖動時滑列表都唔准畀 Header 遮；只低過全屏彈窗 100/200
+            .zIndex(95f)
             .onGloballyPositioned { coords ->
                 boxPositionInRoot.value = coords.boundsInRoot().topLeft
             }
