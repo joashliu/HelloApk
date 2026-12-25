@@ -3446,7 +3446,7 @@ LaunchedEffect(showKeyboard) {
         label = "pageTopInset"
     )
     val isLandscapeWide = rememberIsLandscapeWide()
-    val latestLandscapeWide by rememberUpdatedState(isLandscapeWide)
+    val latestLandscapeWideState = rememberUpdatedState(isLandscapeWide)
     LaunchedEffect(isLandscapeWide) { FabScrollState.hidePx = 0f }
     // ★ 73.12 橫屏左邊 padding：避開左邊鏡頭 cutout（safeDrawing 含
     // cutout／系統欄），再加 16dp 呼吸感，元素唔貼邊唔畀鏡頭遮。
@@ -3464,7 +3464,7 @@ LaunchedEffect(showKeyboard) {
                     source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
                     // consumed.y<0 向下滾內容→FAB 向下隱藏；>0 即顯示。只限橫屏，
                     // 豎屏 FAB/篩選固定原位（篩選喺 FAB 左邊、導航欄上面）
-                    if (latestLandscapeWide)
+                    if (latestLandscapeWideState.value)
                         FabScrollState.hidePx = (FabScrollState.hidePx - consumed.y).coerceIn(0f, 160f)
                     return Offset.Zero
                 }
@@ -9868,7 +9868,7 @@ fun CalendarContent(
     val latestOnMonthChange by rememberUpdatedState(onMonthChange)
     val latestSelectedDay by rememberUpdatedState(selectedDay)
     val latestCollapseP by rememberUpdatedState(collapseP)
-    val latestLandscapeCal by rememberUpdatedState(isLandscapeCal)
+    val latestLandscapeCalState = rememberUpdatedState(isLandscapeCal)
     var monthSettleJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     // 未完成嘅切月：動畫未播完就再滑，要即刻落實，唔可以俾取消食咗
     val pendingMonthTarget = remember { arrayOf<String?>(null) }
@@ -9923,7 +9923,7 @@ fun CalendarContent(
                 // 落手嗰刻定規則：豎屏一行星期＋詳情全展開先切星期；
                 // 橫屏成個月顯示，左右滑跟手一次切一個月（滑到邊切到邊，
                 // 預覽/門檻/吸附同豎屏一樣，只係單位由星期變月份）
-                val weekMode = !latestLandscapeCal && CalendarWeekMath.isWeekSwipeState(
+                val weekMode = !latestLandscapeCalState.value && CalendarWeekMath.isWeekSwipeState(
                     latestSelectedDay != null, latestCollapseP
                 )
                 val weekStartDay = latestSelectedDay
