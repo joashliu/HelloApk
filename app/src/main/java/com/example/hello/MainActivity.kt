@@ -2578,6 +2578,58 @@ private fun LandscapeNavRail(
     keyboardProgressProvider: () -> Float,
     modifier: Modifier = Modifier
 ) {
+    // ★ 73.16 橫屏右欄跟返豎屏 FloatingNavBar 全部邏輯，方向轉垂直：
+    // 㩒落即時切頁、Liquid Glass 藥丸㩒住脹大 squash、拖動跟手、
+    // 藥丸拖到邊頁面實時切換到邊、放手吸附、果凍拉伸、透鏡折射。
+    val density = LocalDensity.current
+    val tabHeightDp = 68.dp // 62 格 + 6 間距
+    val tabHeightPx = with(density) { tabHeightDp.toPx() }
+    val maxOffset = tabHeightPx * (items.size - 1)
+    val vc = LocalViewConfiguration.current
+    val latestSel by rememberUpdatedState(selectedIndex)
+    val latestOnChange by rememberUpdatedState(onIndexChange)
+    val latestSize by rememberUpdatedState(items.size)
+    var bubbleOffset by remember { mutableFloatStateOf(selectedIndex * tabHeightPx) }
+    var isDragging by remember { mutableStateOf(false) }
+    var isPressed by remember { mutableStateOf(false) }
+    var fingerNormY by remember { mutableFloatStateOf(0f) }
+    var dragStartOffset by remember { mutableFloatStateOf(selectedIndex * tabHeightPx) }
+    var stretchTarget by remember { mutableFloatStateOf(0f) }
+    val barStretch by animateFloatAsState(
+        targetValue = stretchTarget,
+        animationSpec = if (isDragging) snap() else spring(dampingRatio = 0.55f, stiffness = 380f),
+        label = "railStretch"
+    )
+    LaunchedEffect(selectedIndex) { if (!isDragging) bubbleOffset = selectedIndex * tabHeightPx }
+    val animatedOffset by animateFloatAsState(
+        bubbleOffset,
+        if (isDragging) spring(stiffness = 900f, dampingRatio = 0.9f)
+        else spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy),
+        label = "railBubble"
+    )
+    val pressProgress by animateFloatAsState(
+        targetValue = if (isPressed || isDragging) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.42f, stiffness = 420f),
+        label = "railPillPress"
+    )
+    val squash = remember { Animatable(0f) }
+    LaunchedEffect(isPressed) {
+        if (isPressed) {
+            squash.snapTo(0f)
+            squash.animateTo(-1f, tween(durationMillis = 55))
+            squash.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 500f))
+        } else squash.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 500f))
+    }
+    val navContentLayer = rememberGraphicsLayer()
+    val navLensLayer = rememberGraphicsLayer()
+    val lensShader = remember {
+        if (Build.VERSION.SDK_INT >= 33) android.graphics.RuntimeShader(NAV_LENS_AGSL) else null
+    }
+    val pillWidthPx = with(density) { 60.dp.toPx() }
+    val pillHeightPx = with(density) { 62.dp.toPx() }
+    val pillShape = RoundedCornerShape(28.dp)
+    val railHeightDp = 20.dp + tabHeightDp * items.size - 6.dp
+
     Box(
         modifier = modifier
             .width(88.dp)
@@ -2592,36 +2644,151 @@ private fun LandscapeNavRail(
             .padding(end = 12.dp, top = 16.dp, bottom = 16.dp),
         contentAlignment = Alignment.Center
     ) {
-        Column(
-            modifier = Modifier
-                .width(72.dp)
+        Box(
+            Modifier.width(72.dp).height(railHeightDp)
+                .graphicsLayer {
+                    val a = abs(barStretch)
+                    scaleY = 1f + 0.025f * a
+                    scaleX = 1f - 0.012f * a
+                    translationY = barStretch * 6.dp.toPx()
+                    transformOrigin = TransformOrigin(0.5f, 0.5f - 0.5f * barStretch)
+                }
                 .clip(RoundedCornerShape(36.dp))
-                .background(Color.White.copy(alpha = 0.55f))
+                .background(Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.62f), Color.White.copy(alpha = 0.38f))))
                 .border(1.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(36.dp))
-                .padding(vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            items.forEachIndexed { idx, item ->
-                val sel = idx == selectedIndex
-                val tint = if (sel) BRAND_PRIMARY_DARK else Color(0xFF636366)
-                Box(
-                    modifier = Modifier
-                        .width(60.dp)
-                        .height(62.dp)
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(if (sel) Color.White.copy(alpha = 0.85f) else Color.Transparent)
-                        .keyboardPressClickable { onIndexChange(idx) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.height(2.dp))
-                        Text(item.label, fontSize = 11.sp, color = tint,
-                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium)
+            // z1 icon/文字，錄 layer 畀藥丸折射
+            Column(
+                Modifier.fillMaxSize().padding(vertical = 10.dp)
+                    .drawWithContent {
+                        navContentLayer.record { this@drawWithContent.drawContent() }
+                        navLensLayer.record { this@drawWithContent.drawContent() }
+                        drawLayer(navContentLayer)
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items.forEachIndexed { idx, item ->
+                    val sel = idx == selectedIndex
+                    val tint = if (sel) BRAND_PRIMARY_DARK else Color(0xFF636366)
+                    Box(Modifier.width(60.dp).height(62.dp), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.height(2.dp))
+                            Text(item.label, fontSize = 11.sp, color = tint,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium)
+                        }
                     }
                 }
             }
+            // z2 Liquid Glass 藥丸（垂直版）
+            val press = pressProgress
+            Box(
+                Modifier
+                    .offset { IntOffset(with(density) { 6.dp.toPx() }.roundToInt(),
+                        (with(density) { 10.dp.toPx() } + animatedOffset).roundToInt()) }
+                    .width(60.dp).height(62.dp)
+                    .graphicsLayer {
+                        // 豎屏 scaleX/Y 轉置：拖動方向係 Y
+                        scaleY = LiquidGlassMath.pillScaleX(press, squash.value)
+                        scaleX = LiquidGlassMath.pillScaleY(press, squash.value)
+                    }
+                    .shadow(LiquidGlassMath.pillShadowDp(press).dp, pillShape, clip = false)
+            ) {
+                Box(
+                    Modifier.fillMaxSize().clip(pillShape)
+                        .background(Brush.verticalGradient(
+                            listOf(Color.White.copy(alpha = 0.96f), Color.White.copy(alpha = 0.88f))))
+                        .drawWithContent {
+                            drawContent()
+                            val strength = press.coerceIn(0f, 1.2f)
+                            val padX = 6.dp.toPx(); val padY = 10.dp.toPx()
+                            if (lensShader != null && strength > 0.01f) {
+                                lensShader.setFloatUniform("size", pillWidthPx, pillHeightPx)
+                                lensShader.setFloatUniform("center",
+                                    padX + pillWidthPx / 2f,
+                                    padY + animatedOffset + pillHeightPx / 2f)
+                                lensShader.setFloatUniform("strength", strength)
+                                lensShader.setFloatUniform("fingerX", fingerNormY)
+                                navLensLayer.renderEffect =
+                                    android.graphics.RenderEffect.createRuntimeShaderEffect(
+                                        lensShader, "content").asComposeRenderEffect()
+                            } else navLensLayer.renderEffect = null
+                            withTransform({ translate(-padX, -(padY + animatedOffset)) }) {
+                                drawLayer(navLensLayer)
+                            }
+                        }
+                )
+                Box(Modifier.fillMaxSize().clip(pillShape).background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = (0.10f + 0.32f * press).coerceIn(0f, 0.55f)),
+                            Color.Transparent),
+                        center = Offset(pillWidthPx / 2f,
+                            (fingerNormY * 0.5f + 0.5f) * pillHeightPx),
+                        radius = pillHeightPx * 0.75f)))
+                Box(Modifier.fillMaxSize().clip(pillShape)
+                    .background(Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = (0.18f - 0.06f * press).coerceIn(0.05f, 0.25f)),
+                        0.45f to Color.Transparent,
+                        1f to Color.White.copy(alpha = (0.04f + 0.14f * press).coerceIn(0f, 0.25f))))
+                    .border((1f + 0.5f * press.coerceIn(0f, 1f)).dp,
+                        Color.White.copy(alpha = (0.85f + 0.15f * press).coerceIn(0f, 1f)), pillShape))
+            }
+            // z3 觸控：㩒落即切、拖到邊實時切到邊、放手吸附（同豎屏）
+            Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                awaitPointerEventScope {
+                    val padYPx = 10.dp.toPx()
+                    while (true) {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val downY = down.position.y - padYPx
+                        val pid = down.id
+                        isPressed = true
+                        val downIndex = (downY / tabHeightPx).toInt().coerceIn(0, latestSize - 1)
+                        bubbleOffset = downIndex * tabHeightPx
+                        val notifiedOnDown = downIndex != latestSel
+                        if (notifiedOnDown) latestOnChange(downIndex)
+                        fingerNormY = ((downY - (downIndex * tabHeightPx + tabHeightPx / 2f)) /
+                            (tabHeightPx / 2f)).coerceIn(-1f, 1f)
+                        var dy = 0f; var dragged = false
+                        while (true) {
+                            val e = awaitPointerEvent()
+                            val c = e.changes.firstOrNull { it.id == pid }
+                            if (c == null || !c.pressed) {
+                                if (!dragged) {
+                                    if (!notifiedOnDown) latestOnChange(downIndex)
+                                    bubbleOffset = downIndex * tabHeightPx
+                                } else {
+                                    val i = (bubbleOffset / tabHeightPx).roundToInt()
+                                        .coerceIn(0, latestSize - 1)
+                                    bubbleOffset = i * tabHeightPx
+                                    if (i != latestSel) latestOnChange(i)
+                                }
+                                stretchTarget = 0f; isDragging = false; isPressed = false
+                                break
+                            }
+                            fingerNormY = (((c.position.y - padYPx) -
+                                (animatedOffset + tabHeightPx / 2f)) /
+                                (tabHeightPx / 2f)).coerceIn(-1f, 1f)
+                            val d = c.positionChange().y; dy += d
+                            if (!dragged && abs(dy) > vc.touchSlop) {
+                                dragged = true; isDragging = true; dragStartOffset = bubbleOffset
+                            }
+                            if (isDragging) {
+                                bubbleOffset = (bubbleOffset + d).coerceIn(0f, maxOffset)
+                                stretchTarget = ((bubbleOffset - dragStartOffset) /
+                                    (tabHeightPx * 1.5f)).coerceIn(-1f, 1f)
+                                c.consume()
+                                // 藥丸拖到邊，頁面實時切換到邊
+                                val i = (bubbleOffset / tabHeightPx).roundToInt()
+                                    .coerceIn(0, latestSize - 1)
+                                if (i != latestSel) latestOnChange(i)
+                            }
+                        }
+                    }
+                }
+            })
         }
     }
 }
