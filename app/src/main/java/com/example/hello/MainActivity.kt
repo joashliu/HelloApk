@@ -3310,7 +3310,12 @@ LaunchedEffect(showKeyboard) {
                     // 會令成版不停失效重組，置頂 Header 快照跟唔切滾動，
                     // 停低嗰陣仲留住推走緊嘅縮入狀態（72.7 真機）。
                     // 切頁即時模糊由上面 LaunchedEffect 逐幀 bump 負責就夠。
-                    navBlurLayer.record { this@drawWithContent.drawContent() }
+                    // ★ 73.15：橫屏底部模糊帶唔出，navBlurLayer 錄嚟冇用，
+                    // 唔好每幀錄多一層全屏 GraphicsLayer（橫屏闊、GPU 記憶體
+                    // 壓力大，係閃退嫌疑之一）。豎屏照舊錄。
+                    if (!isLandscapeWide) {
+                        navBlurLayer.record { this@drawWithContent.drawContent() }
+                    }
                     drawContent()
                 }) {
 
@@ -4805,7 +4810,7 @@ private fun AnimatedKeyboardLayer(
         fabBottomPadding.value + 28f - (baseBottom + extraBottomPadding).value
 
     val isLandscapeWidePanel = rememberIsLandscapeWide()
-    val panelMaxHeight = (LocalConfiguration.current.screenHeightDp - 20).dp
+    val panelMaxHeight = (LocalConfiguration.current.screenHeightDp - 20).coerceAtLeast(120).dp
     Box(modifier = modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
@@ -7260,7 +7265,12 @@ fun LedgerContent(
                         } else {
                             maxOf(headerFullHeightPx * headerPProvider().coerceIn(0f, 1f), 72.dp.toPx()).roundToInt()
                         }
-                        val placeable = measurable.measure(constraints.copy(maxHeight = constraints.maxHeight + extra))
+                        // ★ 73.15：maxHeight 係 Infinity 時 +extra 會溢出變負數
+                        // constraints，measure 直接 throw。封頂保護。
+                        val safeMaxH = if (constraints.maxHeight == androidx.compose.ui.unit.Constraints.Infinity)
+                            constraints.maxHeight
+                        else (constraints.maxHeight + extra).coerceAtLeast(constraints.maxHeight)
+                        val placeable = measurable.measure(constraints.copy(maxHeight = safeMaxH))
                         layout(placeable.width, constraints.maxHeight) { placeable.placeRelative(0, -extra) }
                     }
                     .onGloballyPositioned { listTopInRoot = it.positionInRoot().y }
@@ -10522,8 +10532,13 @@ fun CalendarContent(
                     }
                 }
                 if (calDeckExpanded) {
+                    // ★ 73.15 橫屏閃退修：Column 入面 verticalScroll 冇 weight
+                    // 會以無限高度量度，Compose 直接 throw
+                    // "Vertically scrollable component was measured with an
+                    // infinity maximum height constraints"——㩒開堆疊即閃。
+                    // weight(1f, fill=false) 畀佢有限高度，內容少就縮細。
                     Column(
-                        Modifier.fillMaxWidth()
+                        Modifier.fillMaxWidth().weight(1f, fill = false)
                             .verticalScroll(rememberScrollState())
                     ) {
                         deckKeys.forEach { cat ->
