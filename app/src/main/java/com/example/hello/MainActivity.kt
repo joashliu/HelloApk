@@ -14294,7 +14294,8 @@ fun CompareValueCell(
     isIncome: Boolean,
     pct: Double?,
     animateValues: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fontSize: androidx.compose.ui.unit.TextUnit = 15.sp
 ) {
     val amtDisplay = remember(amount, isIncome) {
         val formattedAmt = formatAmountNoDecimal(abs(amount))
@@ -14315,7 +14316,7 @@ fun CompareValueCell(
             RollingNumber(
                 text = amtDisplay,
                 color = amtColor,
-                fontSize = 15.sp,
+                fontSize = fontSize,
                 fontWeight = FontWeight.ExtraBold,
                 animateChanges = animateValues
             )
@@ -14459,7 +14460,7 @@ fun CompareContent(
                                 Modifier
                                     .fillMaxWidth()
                                     .background(SURFACE_CARD)
-                                    .padding(horizontal = 10.dp, vertical = 12.dp),
+                                    .padding(horizontal = 10.dp, vertical = if (isLandscapeCompare) 4.dp else 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
@@ -14507,7 +14508,7 @@ fun CompareContent(
                                         val totalDividerHeight =
                                             dividerThickness * (rowCount - 1).coerceAtLeast(0)
                                         val rowHeight =
-                                            ((maxHeight - totalDividerHeight) / rowCount).coerceAtLeast(44.dp)
+                                            ((maxHeight - totalDividerHeight) / rowCount).coerceAtLeast(if (isLandscapeCompare) 22.dp else 44.dp)
                                         LazyColumn(Modifier.fillMaxSize(), userScrollEnabled = false) {
                                             itemsIndexed(displayCategories, key = { _, c -> c }) { idx, cat ->
                                                 val amtA = sumLocal(cat, selectedMonthA)
@@ -14547,14 +14548,14 @@ fun CompareContent(
                                                         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                                                             if (style != null) {
                                                                 Box(
-                                                                    Modifier.size(26.dp).clip(RoundedCornerShape(7.dp)).background(style.bgColor),
+                                                                    Modifier.size(if (rowHeight < 36.dp) 20.dp else 26.dp).clip(RoundedCornerShape(7.dp)).background(style.bgColor),
                                                                     contentAlignment = Alignment.Center
                                                                 ) {
-                                                                    Icon(style.icon, null, tint = style.fgColor, modifier = Modifier.size(15.dp))
+                                                                    Icon(style.icon, null, tint = style.fgColor, modifier = Modifier.size(if (rowHeight < 36.dp) 12.dp else 15.dp))
                                                                 }
                                                                 Spacer(Modifier.width(7.dp))
                                                             }
-                                                            Text(cat, fontSize = 15.sp, color = TEXT_PRIMARY, fontWeight = if (isIncome) FontWeight.Bold else FontWeight.Medium)
+                                                            Text(cat, fontSize = if (rowHeight < 36.dp) 13.sp else 15.sp, color = TEXT_PRIMARY, fontWeight = if (isIncome) FontWeight.Bold else FontWeight.Medium)
                                                         }
                                                         Box(Modifier.weight(0.65f).fillMaxHeight().padding(start = 12.dp, end = 16.dp), contentAlignment = Alignment.Center) {
                                                             if (!isIncome) {
@@ -14565,9 +14566,9 @@ fun CompareContent(
                                                                 )
                                                             }
                                                         }
-                                                        CompareValueCell(amtA, isIncome, pctA, animateValues, Modifier.weight(1.55f))
+                                                        CompareValueCell(amtA, isIncome, pctA, animateValues, Modifier.weight(1.55f), if (rowHeight < 36.dp) 13.sp else 15.sp)
                                                         Spacer(Modifier.width(6.dp))
-                                                        CompareValueCell(amtB, isIncome, pctB, animateValues, Modifier.weight(1.55f))
+                                                        CompareValueCell(amtB, isIncome, pctB, animateValues, Modifier.weight(1.55f), if (rowHeight < 36.dp) 13.sp else 15.sp)
                                                     }
                                                     if (idx < displayCategories.lastIndex) {
                                                         HorizontalDivider(Modifier.padding(horizontal = 10.dp), color = DIVIDER_COLOR, thickness = dividerThickness)
@@ -14580,7 +14581,7 @@ fun CompareContent(
                             }
                             HorizontalDivider(color = DIVIDER_COLOR, thickness = 0.5.dp)
                             Row(
-                                Modifier.fillMaxWidth().background(SURFACE_CARD).padding(horizontal = 10.dp, vertical = 14.dp),
+                                Modifier.fillMaxWidth().background(SURFACE_CARD).padding(horizontal = 10.dp, vertical = if (isLandscapeCompare) 6.dp else 14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 // ★ 餘額冇 icon，都要預留返 26.dp icon + 7.dp 間距，等「餘額」同上面類別文字對齊
@@ -14606,7 +14607,7 @@ fun CompareContent(
                                 Modifier
                                     .fillMaxWidth()
                                     .background(SURFACE_CARD)
-                                    .padding(vertical = 10.dp),
+                                    .padding(vertical = if (isLandscapeCompare) 4.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
@@ -14647,7 +14648,7 @@ fun CompareContent(
                                         val dividerThickness = 0.5.dp
                                         val rowHeight =
                                             ((maxHeight - dividerThickness * (rowCount - 1).coerceAtLeast(0)) / rowCount)
-                                                .coerceAtLeast(40.dp)
+                                                .coerceAtLeast(if (isLandscapeCompare) 22.dp else 40.dp)
                                         LazyColumn(Modifier.fillMaxSize(), userScrollEnabled = false) {
                                             itemsIndexed(displayCategories, key = { _, c -> "y_$c" }) { idx, cat ->
                                                 val style = CATEGORY_STYLES[cat]
@@ -14742,7 +14743,7 @@ fun CompareContent(
                                 Modifier
                                     .fillMaxWidth()
                                     .background(SURFACE_CARD)
-                                    .padding(vertical = 12.dp),
+                                    .padding(vertical = if (isLandscapeCompare) 6.dp else 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 // ★ 全年餘額列：預留返 22.dp icon + 5.dp 間距，等「餘額」同上面類別文字對齊
