@@ -3446,6 +3446,8 @@ LaunchedEffect(showKeyboard) {
         label = "pageTopInset"
     )
     val isLandscapeWide = rememberIsLandscapeWide()
+    val latestLandscapeWide by rememberUpdatedState(isLandscapeWide)
+    LaunchedEffect(isLandscapeWide) { FabScrollState.hidePx = 0f }
     // ★ 73.12 橫屏左邊 padding：避開左邊鏡頭 cutout（safeDrawing 含
     // cutout／系統欄），再加 16dp 呼吸感，元素唔貼邊唔畀鏡頭遮。
     // 直屏 0，完全唔郁；成個內容 Column 一齊移，模糊層跟住移零偏離。
@@ -3460,8 +3462,10 @@ LaunchedEffect(showKeyboard) {
             object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
                 override fun onPostScroll(consumed: Offset, available: Offset,
                     source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
-                    // consumed.y<0 向下滾內容（睇下面）→ FAB 向下隱藏；>0 即顯示
-                    FabScrollState.hidePx = (FabScrollState.hidePx - consumed.y).coerceIn(0f, 160f)
+                    // consumed.y<0 向下滾內容→FAB 向下隱藏；>0 即顯示。只限橫屏，
+                    // 豎屏 FAB/篩選固定原位（篩選喺 FAB 左邊、導航欄上面）
+                    if (latestLandscapeWide)
+                        FabScrollState.hidePx = (FabScrollState.hidePx - consumed.y).coerceIn(0f, 160f)
                     return Offset.Zero
                 }
             }
@@ -4502,7 +4506,7 @@ private fun BoxScope.KeyboardAndFabLayer(
                     // ★ 73.16 橫屏篩選掣放正 FAB 上便：同 FAB 同一垂直中線
                     // FAB 中心離右邊 20+28=48dp；篩選 44dp，右邊距要 26dp
                     // （Row end 16 + spacedBy 10 + spacer 0），下面 spacer 橫屏歸零達成
-                    .offset(y = (if (isLandscapeWideKb) (-64).dp else 0.dp) + with(LocalDensity.current) { FabScrollState.hidePx.toDp() })
+                    .offset(y = if (isLandscapeWideKb) (-64).dp + with(LocalDensity.current) { FabScrollState.hidePx.toDp() } else 0.dp)
                     .graphicsLayer {
                         // 橫屏跟 FAB 一齊淡出隱藏（直屏原樣）
                         alpha = if (isLandscapeWideKb)
@@ -4776,6 +4780,9 @@ private fun AnimatedFabLayer(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val currentP = progressProvider()
+    // ★ 73.17 豎屏 FAB 固定原位唔跟手隱藏，隱藏只限橫屏
+    val fabLandscape = rememberIsLandscapeWide()
+    val fabHidePx = if (fabLandscape) FabScrollState.hidePx else 0f
 
     // Morph：進度一離開 0，鍵盤面板本身就係由 FAB 圓形變出嚟（同位置、同大細、同顏色），
     // FAB 本體即刻隱藏避免雙重影；收返到 0 嗰陣 morph 圓形同 FAB 完全重合，先至交返畀 FAB
@@ -4873,8 +4880,8 @@ private fun AnimatedFabLayer(
         modifier = modifier
             .padding(bottom = bottomPadding, end = 20.dp)
             .graphicsLayer {
-                alpha = fadeAlpha * (1f - (FabScrollState.hidePx / 160f).coerceIn(0f, 1f))
-                translationY = FabScrollState.hidePx
+                alpha = fadeAlpha * (1f - (fabHidePx / 160f).coerceIn(0f, 1f))
+                translationY = fabHidePx
                 scaleX = expandScale
                 scaleY = expandScale
                 transformOrigin = TransformOrigin(1f, 1f)
@@ -10051,8 +10058,8 @@ fun CalendarContent(
         }
         val minCellWidthDp = remember(longestAmountText, density) {
             val wPx = calTextMeasurer.measure(
-                androidx.compose.ui.text.AnnotatedString(longestAmountText),
-                androidx.compose.ui.text.TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Black)
+                text = longestAmountText,
+                style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Black)
             ).size.width
             with(density) { wPx.toDp() } + 10.dp
         }
