@@ -2561,6 +2561,9 @@ private fun RepaymentReminderBanner(
 //  避開右欄；FAB／篩選列貼底。直向完全唔郁，模糊／
 //  層次／藥丸邏輯照舊；旋轉唔重置（Manifest configChanges）。
 // =========================================================
+// ★ 73.15 FAB 滾動隱藏：向下滾即時跟手向下消失，向上滾即顯示
+object FabScrollState { val hidePxState = mutableFloatStateOf(0f); var hidePx: Float get() = hidePxState.floatValue; set(v) { hidePxState.floatValue = v } }
+
 @Composable
 private fun rememberIsLandscapeWide(): Boolean {
     val cfg = LocalConfiguration.current
@@ -3276,7 +3279,16 @@ LaunchedEffect(showKeyboard) {
     Box(Modifier.fillMaxSize().background(SURFACE_BG)
         .onSizeChanged { rootHeightPx = it.height.toFloat() }) {
 
-        Row(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize().nestedScroll(remember {
+            object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                override fun onPostScroll(consumed: Offset, available: Offset,
+                    source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+                    // consumed.y<0 向下滾內容（睇下面）→ FAB 向下隱藏；>0 即顯示
+                    FabScrollState.hidePx = (FabScrollState.hidePx - consumed.y).coerceIn(0f, 160f)
+                    return Offset.Zero
+                }
+            }
+        })) {
         Column(Modifier.weight(1f).fillMaxHeight().padding(start = landscapeStartPadDp)) {
             // ===== 全局最頂到期還錢提示條 =====
             RepaymentReminderBanner(
@@ -3310,7 +3322,12 @@ LaunchedEffect(showKeyboard) {
                     // 會令成版不停失效重組，置頂 Header 快照跟唔切滾動，
                     // 停低嗰陣仲留住推走緊嘅縮入狀態（72.7 真機）。
                     // 切頁即時模糊由上面 LaunchedEffect 逐幀 bump 負責就夠。
-                    navBlurLayer.record { this@drawWithContent.drawContent() }
+                    // ★ 73.15：橫屏底部模糊帶唔出，navBlurLayer 錄嚟冇用，
+                    // 唔好每幀錄多一層全屏 GraphicsLayer（橫屏闊、GPU 記憶體
+                    // 壓力大，係閃退嫌疑之一）。豎屏照舊錄。
+                    if (!isLandscapeWide) {
+                        navBlurLayer.record { this@drawWithContent.drawContent() }
+                    }
                     drawContent()
                 }) {
 
@@ -4305,6 +4322,8 @@ private fun BoxScope.KeyboardAndFabLayer(
 
             Surface(
                 modifier = Modifier
+                    // ★ 73.15 橫屏篩選掣放 FAB 上便（直屏原位）
+                    .offset(y = (if (isLandscapeWideKb) (-64).dp else 0.dp) + with(LocalDensity.current) { FabScrollState.hidePx.toDp() })
                     .size(44.dp)
                     .pointerInput(filterModeOn, currentPage) {
                         detectTapGestures(onTap = { onFilterButtonTap() })
@@ -4669,7 +4688,8 @@ private fun AnimatedFabLayer(
         modifier = modifier
             .padding(bottom = bottomPadding, end = 20.dp)
             .graphicsLayer {
-                alpha = fadeAlpha
+                alpha = fadeAlpha * (1f - (FabScrollState.hidePx / 160f).coerceIn(0f, 1f))
+                translationY = FabScrollState.hidePx
                 scaleX = expandScale
                 scaleY = expandScale
                 transformOrigin = TransformOrigin(1f, 1f)
@@ -4805,7 +4825,7 @@ private fun AnimatedKeyboardLayer(
         fabBottomPadding.value + 28f - (baseBottom + extraBottomPadding).value
 
     val isLandscapeWidePanel = rememberIsLandscapeWide()
-    val panelMaxHeight = (LocalConfiguration.current.screenHeightDp - 20).dp
+    val panelMaxHeight = (LocalConfiguration.current.screenHeightDp - 20).coerceAtLeast(120).dp
     Box(modifier = modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
@@ -7260,7 +7280,12 @@ fun LedgerContent(
                         } else {
                             maxOf(headerFullHeightPx * headerPProvider().coerceIn(0f, 1f), 72.dp.toPx()).roundToInt()
                         }
-                        val placeable = measurable.measure(constraints.copy(maxHeight = constraints.maxHeight + extra))
+                        // ★ 73.15：maxHeight 係 Infinity 時 +extra 會溢出變負數
+                        // constraints，measure 直接 throw。封頂保護。
+                        val safeMaxH = if (constraints.maxHeight == androidx.compose.ui.unit.Constraints.Infinity)
+                            constraints.maxHeight
+                        else (constraints.maxHeight + extra).coerceAtLeast(constraints.maxHeight)
+                        val placeable = measurable.measure(constraints.copy(maxHeight = safeMaxH))
                         layout(placeable.width, constraints.maxHeight) { placeable.placeRelative(0, -extra) }
                     }
                     .onGloballyPositioned { listTopInRoot = it.positionInRoot().y }
@@ -9814,6 +9839,15 @@ fun CalendarContent(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(SURFACE_BG)) {
+        // ★ 73.15 橫屏詳情右邊：默認唔顯示，click 日期先動畫讓出右半，
+        // bar 可左右拉調整（0.3–0.7，默認平均 0.5）
+        val detailFracState = remember { mutableFloatStateOf(0.5f) }
+        var detailFrac by detailFracState
+        val detailOpenedState = remember { mutableStateOf(false) }
+        var detailOpened by detailOpenedState
+        val detailAnim by animateFloatAsState(
+            targetValue = if (isLandscapeCal && detailOpened && selectedDay != null) detailFrac else 0f,
+            animationSpec = spring(dampingRatio = 0.9f, stiffness = 320f), label = "calDetailFrac")
         val containerHeightPx = constraints.maxHeight.toFloat()
         val bottomLimitPx = containerHeightPx - fabTopPaddingPx
 
@@ -9821,12 +9855,12 @@ fun CalendarContent(
             Modifier.fillMaxSize().then(
                 // ★ 73.13 橫屏月曆左欄設計：左 148dp 放類別堆疊＋Toggle＋資訊，
                 // 右 76dp 留畀 FAB，格仔用晒中間垂直空間；直屏唔改
-                if (isLandscapeCal) Modifier.padding(start = 148.dp, end = 76.dp)
+                if (isLandscapeCal) Modifier.padding(start = 148.dp, end = 12.dp + maxWidth * detailAnim)
                 else Modifier
             )
         ) {
-            // ===== 月份導航 =====
-            Box(Modifier.fillMaxWidth().background(SURFACE_BG).zIndex(30f).padding(horizontal = 10.dp, vertical = 10.dp)) {
+            // ===== 月份導航（橫屏搬左欄，格仔頂到最頂）=====
+            if (!isLandscapeCal) Box(Modifier.fillMaxWidth().background(SURFACE_BG).zIndex(30f).padding(horizontal = 10.dp, vertical = 10.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         onClick = { monthDirection = -1; onMonthChange(shiftMonthKey(currentMonthKey, -1)) },
@@ -10071,7 +10105,7 @@ fun CalendarContent(
                                         onCellClick = { day, col ->
                                             val rowOfDay = ((firstDayOffset + day - 1) / 7)
                                                 .coerceIn(0, (totalRows - 1).coerceAtLeast(0))
-                                            selectedDay = day
+                                            selectedDay = day; detailOpened = true
                                             selectedRowIdx = rowOfDay
                                             selectedColIdx = col
                                             cachedSelectedDay = day
@@ -10167,7 +10201,7 @@ fun CalendarContent(
 
                 // ===== 日曆 + 當日明細 =====
                 Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
-                    val p = if (selectedDay != null) collapseP.coerceIn(0f, 1f) else 0f
+                    val p = if (selectedDay != null && !isLandscapeCal) collapseP.coerceIn(0f, 1f) else 0f
                     val selRow = if (selectedDay != null) {
                         ((firstDayOffset + selectedDay!! - 1) / 7).coerceIn(0, (totalRows - 1).coerceAtLeast(0))
                     } else {
@@ -10373,7 +10407,7 @@ fun CalendarContent(
                                                     else -> animateCollapseTo(1f)
                                                 }
                                             } else {
-                                                selectedDay = day
+                                                selectedDay = day; detailOpened = true
                                                 selectedRowIdx = rowOfDay
                                                 selectedColIdx = col
                                                 cachedSelectedDay = day
@@ -10393,8 +10427,8 @@ fun CalendarContent(
                             }
                         }
 
-                        // 當日明細
-                        if (selectedDay != null) {
+                        // 當日明細（橫屏改右邊 panel，見下）
+                        if (selectedDay != null && !isLandscapeCal) {
                             Column(
                                 Modifier
                                     .fillMaxWidth()
@@ -10492,6 +10526,47 @@ fun CalendarContent(
             }
         }
 
+        if (isLandscapeCal && detailOpened && detailAnim > 0.01f && selectedDay != null) {
+            Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+                .padding(end = 12.dp, top = 8.dp, bottom = 12.dp)
+                .width(maxWidth * detailAnim)) {
+                Row(Modifier.fillMaxSize()) {
+                    Box(Modifier.width(18.dp).fillMaxHeight()
+                        .pointerInput(detailAnim) {
+                            detectHorizontalDragGestures { change, drag ->
+                                change.consume()
+                                val totalPx = size.width.toFloat() / detailAnim.coerceAtLeast(0.01f) * 18f
+                                if (totalPx > 0f) detailFracState.floatValue =
+                                    (detailFracState.floatValue - drag / totalPx).coerceIn(0.3f, 0.7f)
+                            }
+                        }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.width(4.dp).height(56.dp).clip(RoundedCornerShape(2.dp))
+                            .background(TEXT_TERTIARY.copy(alpha = 0.45f)))
+                    }
+                    Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp))
+                        .background(SURFACE_CARD)) {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                            DayDetailPanel(
+                                dateKey = "$year-${pad2(month)}-${pad2(cachedSelectedDay)}",
+                                records = recordsByDay[cachedSelectedDay] ?: emptyList(),
+                                expandedId = detailExpandedId,
+                                onExpandChange = { detailExpandedId = it },
+                                onCopy = onCopyClick, onEdit = onEditClick,
+                                onFilter = onFilterClick, onDelete = onDeleteClick,
+                                onChangeIcon = onChangeIconClick,
+                                onDismiss = { detailOpened = false; selectedDay = null },
+                                deletingIds = deletingIds, justAddedIds = justAddedIds,
+                                onFanMenuStart = handleFanStartCal,
+                                onFanMenuDrag = handleFanDragCal,
+                                onFanMenuEnd = handleFanEndCal,
+                                activeFanRecord = activeFanRecord
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         FanMenuOverlay(
             progressProvider = { fanMenuProgressCal.value },
             centerProvider = { fanMenuCenterState.value },
@@ -10502,8 +10577,26 @@ fun CalendarContent(
             var calDeckExpanded by remember { mutableStateOf(false) }
             Column(
                 Modifier.align(Alignment.TopStart).width(140.dp)
-                    .fillMaxHeight().padding(start = 8.dp, top = 72.dp, bottom = 12.dp)
+                    .fillMaxHeight().padding(start = 8.dp, top = 8.dp, bottom = 12.dp)
             ) {
+                // ★ 73.15 月份拍齊左欄頂，格仔頂到最頂
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(onClick = { monthDirection = -1; onMonthChange(shiftMonthKey(currentMonthKey, -1)) },
+                        modifier = Modifier.size(28.dp), shape = CircleShape, color = SURFACE_CARD,
+                        border = BorderStroke(0.5.dp, DIVIDER_COLOR)) {
+                        Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronLeft, "上個月", tint = TEXT_PRIMARY, modifier = Modifier.size(18.dp)) }
+                    }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("${year}年", fontSize = 10.sp, color = TEXT_SECONDARY)
+                        Text("${month}月", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = TEXT_PRIMARY)
+                    }
+                    Surface(onClick = { monthDirection = 1; onMonthChange(shiftMonthKey(currentMonthKey, 1)) },
+                        modifier = Modifier.size(28.dp), shape = CircleShape, color = SURFACE_CARD,
+                        border = BorderStroke(0.5.dp, DIVIDER_COLOR)) {
+                        Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronRight, "下個月", tint = TEXT_PRIMARY, modifier = Modifier.size(18.dp)) }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
                 // 類別真堆疊：已選最面，後面露邊；㩒落展開揀
                 val deckKeys = listOf<String?>(null) + visibleCategories
                 Box(Modifier.fillMaxWidth().height(48.dp)) {
@@ -10521,9 +10614,23 @@ fun CalendarContent(
                         }
                     }
                 }
-                if (calDeckExpanded) {
+                // ★ 73.15 堆疊展開流暢動畫（跟篩選頁一樣 expand+fade spring）
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = calDeckExpanded,
+                    enter = androidx.compose.animation.expandVertically(
+                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 320f),
+                        expandFrom = Alignment.Top) + fadeIn(tween(220)),
+                    exit = androidx.compose.animation.shrinkVertically(
+                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
+                        shrinkTowards = Alignment.Top) + fadeOut(tween(160))
+                ) {
+                    // ★ 73.15 橫屏閃退修：Column 入面 verticalScroll 冇 weight
+                    // 會以無限高度量度，Compose 直接 throw
+                    // "Vertically scrollable component was measured with an
+                    // infinity maximum height constraints"——㩒開堆疊即閃。
+                    // weight(1f, fill=false) 畀佢有限高度，內容少就縮細。
                     Column(
-                        Modifier.fillMaxWidth()
+                        Modifier.fillMaxWidth().heightIn(max = 180.dp)
                             .verticalScroll(rememberScrollState())
                     ) {
                         deckKeys.forEach { cat ->
@@ -10541,35 +10648,65 @@ fun CalendarContent(
                     }
                 }
                 Spacer(Modifier.height(14.dp))
-                // 金額／項目／圖標 Toggle 直向放左欄
-                SEGMENTED_MODES.forEach { (label, icon, mode) ->
-                    val selected = displayMode == mode
-                    Surface(
-                        onClick = { displayMode = mode },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (selected) BRAND_PRIMARY else SURFACE_CARD,
-                        border = if (selected) null
-                        else BorderStroke(0.5.dp, DIVIDER_COLOR),
-                        modifier = Modifier.fillMaxWidth().height(40.dp)
-                    ) {
-                        Row(
-                            Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                // ★ 73.15 金額／項目／圖標 Toggle 同類別一樣堆疊卡，㩒開流暢展開
+                var modeDeckExpanded by remember { mutableStateOf(false) }
+                val orderedModes = SEGMENTED_MODES.sortedByDescending { it.third == displayMode }
+                Box(Modifier.fillMaxWidth().height(48.dp)) {
+                    orderedModes.take(3).forEachIndexed { i, (label, icon, mode) ->
+                        Surface(
+                            onClick = { modeDeckExpanded = !modeDeckExpanded },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (i == 0) BRAND_PRIMARY else SURFACE_CARD,
+                            border = if (i == 0) null else BorderStroke(0.5.dp, DIVIDER_COLOR),
+                            modifier = Modifier.offset(x = (i * 4).dp, y = (i * 4).dp)
+                                .width(124.dp).height(40.dp).zIndex((3 - i).toFloat())
                         ) {
-                            Icon(
-                                icon, label,
-                                tint = if (selected) Color(0xFFFDFDFD) else TEXT_SECONDARY,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                label, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                                color = if (selected) Color(0xFFFDFDFD) else TEXT_SECONDARY
-                            )
+                            Row(Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(icon, label,
+                                    tint = if (i == 0) Color(0xFFFDFDFD) else TEXT_SECONDARY,
+                                    modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                    color = if (i == 0) Color(0xFFFDFDFD) else TEXT_SECONDARY)
+                            }
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
                 }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = modeDeckExpanded,
+                    enter = androidx.compose.animation.expandVertically(
+                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 320f),
+                        expandFrom = Alignment.Top) + fadeIn(tween(220)),
+                    exit = androidx.compose.animation.shrinkVertically(
+                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
+                        shrinkTowards = Alignment.Top) + fadeOut(tween(160))
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        SEGMENTED_MODES.forEach { (label, icon, mode) ->
+                            val selected = displayMode == mode
+                            Surface(
+                                onClick = { displayMode = mode; modeDeckExpanded = false },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) BRAND_PRIMARY else SURFACE_CARD,
+                                border = if (selected) null else BorderStroke(0.5.dp, DIVIDER_COLOR),
+                                modifier = Modifier.fillMaxWidth().height(40.dp)
+                            ) {
+                                Row(Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(icon, label,
+                                        tint = if (selected) Color(0xFFFDFDFD) else TEXT_SECONDARY,
+                                        modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                        color = if (selected) Color(0xFFFDFDFD) else TEXT_SECONDARY)
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 Spacer(Modifier.weight(1f))
                 Text(
                     "總計 $${formatAmountNoDecimal(abs(totalNet))}",
@@ -14279,7 +14416,8 @@ fun CompareValueCell(
     isIncome: Boolean,
     pct: Double?,
     animateValues: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fontSize: androidx.compose.ui.unit.TextUnit = 15.sp
 ) {
     val amtDisplay = remember(amount, isIncome) {
         val formattedAmt = formatAmountNoDecimal(abs(amount))
@@ -14300,7 +14438,7 @@ fun CompareValueCell(
             RollingNumber(
                 text = amtDisplay,
                 color = amtColor,
-                fontSize = 15.sp,
+                fontSize = fontSize,
                 fontWeight = FontWeight.ExtraBold,
                 animateChanges = animateValues
             )
@@ -14444,7 +14582,7 @@ fun CompareContent(
                                 Modifier
                                     .fillMaxWidth()
                                     .background(SURFACE_CARD)
-                                    .padding(horizontal = 10.dp, vertical = 12.dp),
+                                    .padding(horizontal = 10.dp, vertical = if (isLandscapeCompare) 4.dp else 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
@@ -14492,7 +14630,7 @@ fun CompareContent(
                                         val totalDividerHeight =
                                             dividerThickness * (rowCount - 1).coerceAtLeast(0)
                                         val rowHeight =
-                                            ((maxHeight - totalDividerHeight) / rowCount).coerceAtLeast(44.dp)
+                                            ((maxHeight - totalDividerHeight) / rowCount).coerceAtLeast(if (isLandscapeCompare) 22.dp else 44.dp)
                                         LazyColumn(Modifier.fillMaxSize(), userScrollEnabled = false) {
                                             itemsIndexed(displayCategories, key = { _, c -> c }) { idx, cat ->
                                                 val amtA = sumLocal(cat, selectedMonthA)
@@ -14532,14 +14670,14 @@ fun CompareContent(
                                                         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                                                             if (style != null) {
                                                                 Box(
-                                                                    Modifier.size(26.dp).clip(RoundedCornerShape(7.dp)).background(style.bgColor),
+                                                                    Modifier.size(if (rowHeight < 36.dp) 20.dp else 26.dp).clip(RoundedCornerShape(7.dp)).background(style.bgColor),
                                                                     contentAlignment = Alignment.Center
                                                                 ) {
-                                                                    Icon(style.icon, null, tint = style.fgColor, modifier = Modifier.size(15.dp))
+                                                                    Icon(style.icon, null, tint = style.fgColor, modifier = Modifier.size(if (rowHeight < 36.dp) 12.dp else 15.dp))
                                                                 }
                                                                 Spacer(Modifier.width(7.dp))
                                                             }
-                                                            Text(cat, fontSize = 15.sp, color = TEXT_PRIMARY, fontWeight = if (isIncome) FontWeight.Bold else FontWeight.Medium)
+                                                            Text(cat, fontSize = if (rowHeight < 36.dp) 13.sp else 15.sp, color = TEXT_PRIMARY, fontWeight = if (isIncome) FontWeight.Bold else FontWeight.Medium)
                                                         }
                                                         Box(Modifier.weight(0.65f).fillMaxHeight().padding(start = 12.dp, end = 16.dp), contentAlignment = Alignment.Center) {
                                                             if (!isIncome) {
@@ -14550,9 +14688,9 @@ fun CompareContent(
                                                                 )
                                                             }
                                                         }
-                                                        CompareValueCell(amtA, isIncome, pctA, animateValues, Modifier.weight(1.55f))
+                                                        CompareValueCell(amtA, isIncome, pctA, animateValues, Modifier.weight(1.55f), if (rowHeight < 36.dp) 13.sp else 15.sp)
                                                         Spacer(Modifier.width(6.dp))
-                                                        CompareValueCell(amtB, isIncome, pctB, animateValues, Modifier.weight(1.55f))
+                                                        CompareValueCell(amtB, isIncome, pctB, animateValues, Modifier.weight(1.55f), if (rowHeight < 36.dp) 13.sp else 15.sp)
                                                     }
                                                     if (idx < displayCategories.lastIndex) {
                                                         HorizontalDivider(Modifier.padding(horizontal = 10.dp), color = DIVIDER_COLOR, thickness = dividerThickness)
@@ -14565,7 +14703,7 @@ fun CompareContent(
                             }
                             HorizontalDivider(color = DIVIDER_COLOR, thickness = 0.5.dp)
                             Row(
-                                Modifier.fillMaxWidth().background(SURFACE_CARD).padding(horizontal = 10.dp, vertical = 14.dp),
+                                Modifier.fillMaxWidth().background(SURFACE_CARD).padding(horizontal = 10.dp, vertical = if (isLandscapeCompare) 6.dp else 14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 // ★ 餘額冇 icon，都要預留返 26.dp icon + 7.dp 間距，等「餘額」同上面類別文字對齊
@@ -14591,7 +14729,7 @@ fun CompareContent(
                                 Modifier
                                     .fillMaxWidth()
                                     .background(SURFACE_CARD)
-                                    .padding(vertical = 10.dp),
+                                    .padding(vertical = if (isLandscapeCompare) 4.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
@@ -14632,7 +14770,7 @@ fun CompareContent(
                                         val dividerThickness = 0.5.dp
                                         val rowHeight =
                                             ((maxHeight - dividerThickness * (rowCount - 1).coerceAtLeast(0)) / rowCount)
-                                                .coerceAtLeast(40.dp)
+                                                .coerceAtLeast(if (isLandscapeCompare) 22.dp else 40.dp)
                                         LazyColumn(Modifier.fillMaxSize(), userScrollEnabled = false) {
                                             itemsIndexed(displayCategories, key = { _, c -> "y_$c" }) { idx, cat ->
                                                 val style = CATEGORY_STYLES[cat]
@@ -14727,7 +14865,7 @@ fun CompareContent(
                                 Modifier
                                     .fillMaxWidth()
                                     .background(SURFACE_CARD)
-                                    .padding(vertical = 12.dp),
+                                    .padding(vertical = if (isLandscapeCompare) 6.dp else 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 // ★ 全年餘額列：預留返 22.dp icon + 5.dp 間距，等「餘額」同上面類別文字對齊
@@ -14812,7 +14950,6 @@ fun CompareContent(
                         Spacer(Modifier.height(8.dp))
                     }
                     Spacer(Modifier.weight(1f))
-                    Spacer(Modifier.height(64.dp))
                 }
             }
             }
@@ -15082,7 +15219,7 @@ fun PivotContent(
                 .then(
                     // ★ 73.13 橫屏透視左欄：年份/總計/類別搬左欄，
                     // 表格用盡高度，右留 FAB 位；直屏原樣
-                    if (isLandscapePivot) Modifier.padding(start = 132.dp, end = 60.dp)
+                    if (isLandscapePivot) Modifier.padding(start = 104.dp, end = 12.dp)
                     else Modifier
                 )
                 .padding(
@@ -15349,7 +15486,7 @@ fun PivotContent(
 
         if (isLandscapePivot) {
             Column(
-                Modifier.align(Alignment.TopStart).width(140.dp)
+                Modifier.align(Alignment.TopStart).width(112.dp)
                     .fillMaxHeight().padding(start = 8.dp, top = 8.dp, bottom = 12.dp)
             ) {
                 pivotUi.availableYears.forEach { y ->
