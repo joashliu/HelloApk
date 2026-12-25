@@ -15533,11 +15533,13 @@ fun PivotContent(
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp)
+                // ★ 73.20 橫屏透視最左最右 padding 減細：底邊距16→4，
+                // 左欄收窄配合，表格左右貼邊啲用盡闊度；直屏16不變
+                .padding(horizontal = if (isLandscapePivot) 4.dp else 16.dp)
                 .then(
                     // ★ 73.13 橫屏透視左欄：年份/總計/類別搬左欄，
                     // 表格用盡高度，右留 FAB 位；直屏原樣
-                    if (isLandscapePivot) Modifier.padding(start = 104.dp, end = 12.dp)
+                    if (isLandscapePivot) Modifier.padding(start = 100.dp, end = 4.dp)
                     else Modifier
                 )
                 .padding(
@@ -15804,8 +15806,8 @@ fun PivotContent(
 
         if (isLandscapePivot) {
             Column(
-                Modifier.align(Alignment.TopStart).width(112.dp)
-                    .fillMaxHeight().padding(start = 8.dp, top = 8.dp, bottom = 12.dp)
+                Modifier.align(Alignment.TopStart).width(100.dp)
+                    .fillMaxHeight().padding(start = 4.dp, top = 8.dp, bottom = 12.dp)
             ) {
                 pivotUi.availableYears.forEach { y ->
                     val selected = y == pivotUi.selectedYear
