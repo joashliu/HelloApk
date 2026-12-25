@@ -15087,17 +15087,28 @@ fun PivotContent(
         )
     }
 
+    val isLandscapePivot = rememberIsLandscapeWide()
     Box(Modifier.fillMaxSize().background(SURFACE_BG)) {
         Column(
             Modifier
                 .fillMaxSize()
                 .padding(horizontal = 16.dp)
-                .padding(top = 8.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 80.dp)
+                .then(
+                    // ★ 73.13 橫屏透視左欄：年份/總計/類別搬左欄，
+                    // 表格用盡高度，右留 FAB 位；直屏原樣
+                    if (isLandscapePivot) Modifier.padding(start = 132.dp, end = 60.dp)
+                    else Modifier
+                )
+                .padding(
+                    top = 8.dp,
+                    bottom = if (isLandscapePivot) 12.dp
+                    else NAV_HEIGHT + NAV_BOTTOM_PADDING + 80.dp
+                )
         ) {
 
             // 🟢 2. 用 AnimatedVisibility 淨係包住「年份選擇 + 總計欄開關」
             androidx.compose.animation.AnimatedVisibility(
-                visible = isAtTop,
+                visible = isAtTop && !isLandscapePivot,
                 enter = androidx.compose.animation.expandVertically(
                     animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
                 ) + androidx.compose.animation.fadeIn(tween(160)),
@@ -15170,7 +15181,7 @@ fun PivotContent(
 
             // 🟢 3. 類別 chips 移到外面，永遠保持顯示
             // ===== 類別 chips：每行最少 5 個、等寬、左右對齊、少空隙 =====
-            if (pivotUi.categories.isNotEmpty()) {
+            if (pivotUi.categories.isNotEmpty() && !isLandscapePivot) {
                 PivotCategoryChipGrid(
                     categories = pivotUi.categories,
                     onClick = { scrollToCategory(it) },
@@ -15345,6 +15356,72 @@ fun PivotContent(
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        if (isLandscapePivot) {
+            Column(
+                Modifier.align(Alignment.TopStart).width(140.dp)
+                    .fillMaxHeight().padding(start = 8.dp, top = 8.dp, bottom = 12.dp)
+            ) {
+                pivotUi.availableYears.forEach { y ->
+                    val selected = y == pivotUi.selectedYear
+                    Surface(
+                        onClick = { onYearChange(y) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) BRAND_PRIMARY else SURFACE_ELEVATED,
+                        border = if (selected) null
+                        else BorderStroke(0.5.dp, DIVIDER_COLOR),
+                        modifier = Modifier.fillMaxWidth().height(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                "$y", fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                color = if (selected) Color(0xFFFDFDFD) else TEXT_PRIMARY
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                Surface(
+                    onClick = { showTotalColumn = !showTotalColumn },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (showTotalColumn) BRAND_PRIMARY else SURFACE_ELEVATED,
+                    border = if (showTotalColumn) null
+                    else BorderStroke(0.5.dp, DIVIDER_COLOR),
+                    modifier = Modifier.fillMaxWidth().height(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            "總計欄", fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            color = if (showTotalColumn) Color(0xFFFDFDFD)
+                            else TEXT_SECONDARY
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState())
+                ) {
+                    pivotUi.categories.forEach { cat ->
+                        val style = CATEGORY_STYLES[cat]
+                        Surface(
+                            onClick = { scrollToCategory(cat) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = style?.bgColor ?: SURFACE_ELEVATED,
+                            modifier = Modifier.fillMaxWidth().height(36.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    cat, fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = style?.fgColor ?: TEXT_PRIMARY
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
                     }
                 }
             }
