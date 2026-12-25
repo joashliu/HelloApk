@@ -10044,7 +10044,6 @@ fun CalendarContent(
         // 按今個月最長金額字串（日淨額＋每筆金額，11sp Black 最大字）
         // 實測文字闊度計每格最小闊，再推詳情比例上限，拉 bar 唔可以
         // 窄過呢個下限。格內 padding 4dp＋邊框＋4dp 安全邊。
-        val calTextMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
         val longestAmountText = remember(recordsByDay) {
             var longest = "-999"
             for ((_, recs) in recordsByDay) {
@@ -10059,13 +10058,8 @@ fun CalendarContent(
             }
             longest
         }
-        val minCellWidthDp = remember(longestAmountText, density) {
-            val wPx = calTextMeasurer.measure(
-                text = longestAmountText,
-                style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Black)
-            ).size.width
-            with(density) { wPx.toDp() } + 10.dp
-        }
+        // 11sp Black 每字約 7dp（數字/負號/K/M），加 padding 安全邊
+        val minCellWidthDp = (longestAmountText.length * 7 + 10).dp
         // 格仔區最小闊 = 7 格 + 6x6dp 間距 + 兩邊 3dp padding
         val minGridWidthDp = minCellWidthDp * 7f + 42.dp
         // 詳情比例上限：容器 - 左欄148 - 右邊12 - 格仔最小闊
