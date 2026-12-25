@@ -13501,8 +13501,7 @@ fun QuickInputSection(
                                     fontWeight = FontWeight.Bold,
                                     color = if (travelModeOn) Color(0xFF10B981) else BRAND_PRIMARY_DARK,
                                     // ★ 移除字體默認 Padding，防止內部裁切
-                                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
-                                    modifier = Modifier
+                                                        modifier = Modifier
                                         .layout { measurable, constraints ->
                                             // ★ 加大文字高度到 18.dp，確保字腳唔會被裁切
                                             val h = (18.dp * actionTextAlphaProvider()).roundToPx()
@@ -13540,8 +13539,7 @@ fun QuickInputSection(
                                     fontWeight = FontWeight.Bold,
                                     color = BRAND_PRIMARY_DARK,
                                     // ★ 移除字體默認 Padding
-                                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
-                                    modifier = Modifier
+                                                        modifier = Modifier
                                         .layout { measurable, constraints ->
                                             // ★ 加大文字高度到 18.dp，確保字腳唔會被裁切
                                             val h = (18.dp * actionTextAlphaProvider()).roundToPx()
@@ -13997,7 +13995,6 @@ fun CalendarDayCell(
                 "$day",
                 fontSize = if (cellVeryCompact) 11.sp else if (cellCompact) 12.sp else 13.sp,
                 lineHeight = if (cellVeryCompact) 12.sp else if (cellCompact) 13.sp else 14.sp,
-                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
                 fontWeight = FontWeight.Black,
                 color = if (isToday || isSelected) BRAND_PRIMARY_DARK else TEXT_PRIMARY,
                 textAlign = TextAlign.Center,
