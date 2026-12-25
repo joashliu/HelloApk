@@ -9841,8 +9841,10 @@ fun CalendarContent(
     BoxWithConstraints(Modifier.fillMaxSize().background(SURFACE_BG)) {
         // ★ 73.15 橫屏詳情右邊：默認唔顯示，click 日期先動畫讓出右半，
         // bar 可左右拉調整（0.3–0.7，默認平均 0.5）
-        var detailFrac by remember { mutableFloatStateOf(0.5f) }
-        var detailOpened by remember { mutableStateOf(false) }
+        val detailFracState = remember { mutableFloatStateOf(0.5f) }
+        var detailFrac by detailFracState
+        val detailOpenedState = remember { mutableStateOf(false) }
+        var detailOpened by detailOpenedState
         val detailAnim by animateFloatAsState(
             targetValue = if (isLandscapeCal && detailOpened && selectedDay != null) detailFrac else 0f,
             animationSpec = spring(dampingRatio = 0.9f, stiffness = 320f), label = "calDetailFrac")
@@ -10537,7 +10539,7 @@ fun CalendarContent(
                             detectHorizontalDragGestures { change, drag ->
                                 change.consume()
                                 val totalPx = size.width.toFloat() / detailAnim.coerceAtLeast(0.01f)
-                                if (totalPx > 0f) detailFrac = (detailFrac - drag / totalPx).coerceIn(0.3f, 0.7f)
+                                if (totalPx > 0f) detailFracState.floatValue = (detailFracState.floatValue - drag / totalPx).coerceIn(0.3f, 0.7f)
                             }
                         },
                     contentAlignment = Alignment.Center
