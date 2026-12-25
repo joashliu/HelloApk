@@ -14357,15 +14357,22 @@ fun CompareContent(
         highlightedCategories = emptySet()
     }
 
+    val isLandscapeCompare = rememberIsLandscapeWide()
     Box(Modifier.fillMaxSize().background(SURFACE_BG)) {
         Column(
             Modifier
                 .fillMaxSize()
                 .padding(horizontal = 16.dp)
-                .padding(top = 8.dp, bottom = NAV_HEIGHT + NAV_BOTTOM_PADDING + 80.dp)
+                // ★ 73.13 橫屏比較頁：導航喺右欄，唔再預留底欄+FAB 高度，
+                // 表格用盡橫屏高度；直屏原樣
+                .padding(
+                    top = 8.dp,
+                    bottom = if (isLandscapeCompare) 12.dp
+                    else NAV_HEIGHT + NAV_BOTTOM_PADDING + 80.dp
+                )
         ) {
-            // ★ 頁頂置中嘅分段式 Toggle（近兩月 / 全年）：膠囊指示器平滑非線性滑動
-            Box(
+            // ★ 直屏頁頂置中 Toggle；橫屏搬去右邊直欄，唔嘥頂部高度
+            if (!isLandscapeCompare) Box(
                 Modifier
                     .fillMaxWidth()
                     .padding(vertical = 10.dp),
@@ -14386,8 +14393,9 @@ fun CompareContent(
                 )
             }
 
+            Row(Modifier.fillMaxWidth().weight(1f)) {
             Surface(
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 shape = RoundedCornerShape(16.dp),
                 color = SURFACE_CARD,
                 border = BorderStroke(0.5.dp, DIVIDER_COLOR)
@@ -14750,6 +14758,40 @@ fun CompareContent(
                         }
                     }
                 }
+            }
+            if (isLandscapeCompare) {
+                // 右邊一欄：直向 Toggle 在上，下便留位畀全局 FAB
+                // （FAB 喺內容右下、導航欄左邊，啱啱落呢欄，唔疊表格）
+                Column(
+                    Modifier.width(72.dp).fillMaxHeight().padding(start = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    listOf("近兩月" to false, "全年" to true).forEach { (label, all) ->
+                        val selected = showAllMonths == all
+                        Surface(
+                            onClick = { showAllMonths = all },
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (selected) BRAND_PRIMARY else SURFACE_CARD,
+                            border = if (selected) null
+                            else BorderStroke(0.5.dp, DIVIDER_COLOR),
+                            modifier = Modifier.fillMaxWidth().height(44.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    label,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selected) Color(0xFFFDFDFD)
+                                    else TEXT_SECONDARY
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.height(64.dp))
+                }
+            }
             }
         }
 
