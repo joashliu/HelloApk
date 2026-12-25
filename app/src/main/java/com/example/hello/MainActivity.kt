@@ -10040,37 +10040,8 @@ fun CalendarContent(
         // bar 可左右拉調整（0.3–0.7，默認平均 0.5）
         val detailFracState = remember { mutableFloatStateOf(0.5f) }
         var detailFrac by detailFracState
-        // ★ 73.17 bar 下限：左邊格仔最窄都要每格金額完整顯示。
-        // 按今個月最長金額字串（日淨額＋每筆金額，11sp Black 最大字）
-        // 實測文字闊度計每格最小闊，再推詳情比例上限，拉 bar 唔可以
-        // 窄過呢個下限。格內 padding 4dp＋邊框＋4dp 安全邊。
-        val longestAmountText = remember(recordsByDay) {
-            var longest = "-999"
-            for (entry in recordsByDay) { val recs = entry.value
-                var inc = 0.0; var exp = 0.0
-                for (r in recs) {
-                    if (r.category == INCOME_CATEGORY) inc += r.amount else exp += r.amount
-                    val t = compactAmount(if (r.category == INCOME_CATEGORY) r.amount else -r.amount)
-                    if (t.length > longest.length) longest = t
-                }
-                val netText = compactAmount(inc - exp)
-                if (netText.length > longest.length) longest = netText
-            }
-            longest
-        }
-        // 11sp Black 每字約 7dp（數字/負號/K/M），加 padding 安全邊
-        val minCellWidthDp = (longestAmountText.length * 7 + 10).dp
-        // 格仔區最小闊 = 7 格 + 6x6dp 間距 + 兩邊 3dp padding
-        val minGridWidthDp = minCellWidthDp * 7f + 42.dp
-        // 詳情比例上限：容器 - 左欄148 - 右邊12 - 格仔最小闊
-        val maxDetailFrac = if (maxWidth > 0.dp)
-            ((maxWidth - 160.dp - minGridWidthDp).value / maxWidth.value).coerceIn(0.15f, 0.7f)
-        else 0.7f
-        val minDetailFrac = minOf(0.3f, maxDetailFrac)
-        LaunchedEffect(maxDetailFrac) {
-            if (detailFracState.floatValue > maxDetailFrac)
-                detailFracState.floatValue = maxDetailFrac
-        }
+        val maxDetailFrac = 0.7f
+        val minDetailFrac = 0.3f
         val detailOpenedState = remember { mutableStateOf(false) }
         var detailOpened by detailOpenedState
         val detailAnim by animateFloatAsState(
