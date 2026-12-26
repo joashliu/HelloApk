@@ -9226,6 +9226,10 @@ fun FilterDeckArea(
                         AnimatedFilterChip(
                             selected = isSelected,
                             label = cat ?: "全部",
+                            // ★ 73.30 篩選類別 chips 前面加對應 icon（跟返 CATEGORY_STYLES，
+                            // 「全部」用 Category）；月份 chips 唔加
+                            icon = cat?.let { CATEGORY_STYLES[it]?.icon } ?: Icons.Default.Category,
+                            iconTint = cat?.let { CATEGORY_STYLES[it]?.fgColor },
                             fillWidth = true,
                             onClick = {
                                 if (isCurrent) {
@@ -13300,6 +13304,8 @@ fun KeyboardKey(label: String, onClick: () -> Unit, modifier: Modifier = Modifie
 fun AnimatedFilterChip(
     selected: Boolean, label: String, onClick: () -> Unit,
     modifier: Modifier = Modifier, fillWidth: Boolean = false,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    iconTint: Color? = null,
 ) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
@@ -13322,9 +13328,19 @@ fun AnimatedFilterChip(
             modifier = if (fillWidth) Modifier.fillMaxWidth() else Modifier.padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(label, textAlign = TextAlign.Center, fontSize = 13.sp, maxLines = 1,
-                color = textColor, fontWeight = fontWeight,
-                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (icon != null) {
+                    Icon(icon, contentDescription = null,
+                        // 已選取底色深，icon 跟文字白色；未選用類別色
+                        tint = if (selected) textColor else (iconTint ?: textColor),
+                        modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(label, textAlign = TextAlign.Center, fontSize = 13.sp, maxLines = 1,
+                    softWrap = false,
+                    color = textColor, fontWeight = fontWeight,
+                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)))
+            }
         }
     }
 }
