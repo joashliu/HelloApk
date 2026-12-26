@@ -207,6 +207,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -3665,6 +3666,7 @@ LaunchedEffect(showKeyboard) {
                     Box(Modifier.widthIn(max = 920.dp).fillMaxHeight().align(Alignment.TopCenter).padding(top = pageTopInsetDp).pageTransitionLayer(3)) {
                         val pivotUi by vm.pivotUiState.collectAsStateWithLifecycle()
                         PivotContent(
+                            isActive = currentPage == 3,
                             pivotUi = pivotUi,
                             onYearChange = { vm.setPivotYear(it) },
                             onAddClick = { goLedgerAndAdd { openKeyboardForNew() } }
@@ -15330,6 +15332,7 @@ fun MonthDropdown(value: String, months: List<String>, onChange: (String) -> Uni
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun PivotContent(
+    isActive: Boolean = true,
     pivotUi: PivotUiState,
     onYearChange: (Int) -> Unit,
     onAddClick: () -> Unit,
@@ -15511,7 +15514,12 @@ fun PivotContent(
         }
     }
 
-    LaunchedEffect(pivotUi.selectedYear, pivotUi.months, colWidthPx) {
+    // ★ 73.21 每次入透視頁自動橫碌到今個月欄：頁面入過之後會keep住
+    // composition（visitedPages），淨靠年份/月份做key唔會再觸發，
+    // 所以要加isActive，每次切入都重新碌；等maxValue排版好先計，
+    // 唔好用delay估時間（排版未好maxValue係MAX_VALUE，target會錯）
+    LaunchedEffect(isActive, pivotUi.selectedYear, pivotUi.months, colWidthPx, showTotalColumn) {
+        if (!isActive) return@LaunchedEffect
         val nowMeta = getTimestampMeta(System.currentTimeMillis())
         if (pivotUi.selectedYear != nowMeta.year) return@LaunchedEffect
         val months = pivotUi.months
@@ -15519,8 +15527,13 @@ fun PivotContent(
         val monthKey = "${pivotUi.selectedYear}-${pad2(nowMeta.month)}"
         val monthIdx = months.indexOf(monthKey)
         if (monthIdx < 0) return@LaunchedEffect
-        kotlinx.coroutines.delay(48)
-        val target = (monthIdx * colWidthPx).coerceIn(0, hState.maxValue.coerceAtLeast(0))
+        val maxScroll = snapshotFlow { hState.maxValue }
+            .first { it != Int.MAX_VALUE }
+        if (maxScroll <= 0) return@LaunchedEffect
+        // 今個月欄完整貼右邊顯示：viewport闊 = 內容闊 - maxScroll
+        val contentPx = (months.size + if (showTotalColumn) 1 else 0) * colWidthPx
+        val viewportPx = (contentPx - maxScroll).coerceAtLeast(colWidthPx)
+        val target = ((monthIdx + 1) * colWidthPx - viewportPx).coerceIn(0, maxScroll)
         if (kotlin.math.abs(hState.value - target) <= 2) return@LaunchedEffect
         hState.animateScrollTo(
             value = target,
