@@ -4410,6 +4410,15 @@ private fun BoxScope.KeyboardAndFabLayer(
     val imeOpen = imeLiftDp > 0.dp
     // 系統鍵盤一開始收起就會即刻變 false（唔使等鍵盤完全消失）
     val imeTargetOpen = (imeTargetBottomPx - navBottomPx) > 0
+    // 73.32：IME inset 動畫進度 0..1（開：lift/target；收：lift/上次全高），
+    // 橫屏數字鍵盤↔項目模式高度跟呢個比例同步郁，唔再自己 spring 一步一步
+    var imeFullLiftPx by remember { mutableIntStateOf(0) }
+    val imeTargetLiftPx = (imeTargetBottomPx - navBottomPx).coerceAtLeast(0)
+    val imeLiftPx = (imeBottomPx - navBottomPx).coerceAtLeast(0)
+    if (imeTargetLiftPx > 0) imeFullLiftPx = imeTargetLiftPx
+    else if (imeLiftPx > imeFullLiftPx) imeFullLiftPx = imeLiftPx
+    val imeProgress = if (imeFullLiftPx > 0)
+        (imeLiftPx.toFloat() / imeFullLiftPx.toFloat()).coerceIn(0f, 1f) else 0f
     // 令搜尋框同 FAB 落到導航欄上方就自然停低，唔會先跌到貼底再瞬移彈返上嚟
     val isLandscapeWideKb = rememberIsLandscapeWide()
     // 橫屏導航喺右直欄，FAB／篩選列貼底 12dp 就夠，唔使預留底欄高度
@@ -4681,6 +4690,8 @@ private fun BoxScope.KeyboardAndFabLayer(
                 noteIconMap = noteIconMap,
                 nameFlashTrigger = nameFlashTrigger,
                 imeOpen = imeOpen,
+                imeProgress = imeProgress,
+                imeTargetOpen = imeTargetOpen,
                 extraBottomPadding = voiceLiftPad,
                 fabBottomPadding = bottomChromePad,
                 modifier = Modifier.align(Alignment.BottomCenter)
@@ -5032,6 +5043,8 @@ private fun AnimatedKeyboardLayer(
     noteIconMap: Map<String, String>,
     nameFlashTrigger: Int,
     imeOpen: Boolean = false,
+    imeProgress: Float = 0f,
+    imeTargetOpen: Boolean = false,
     extraBottomPadding: Dp = 0.dp,
     fabBottomPadding: Dp = 0.dp,
     modifier: Modifier = Modifier
@@ -5040,7 +5053,10 @@ private fun AnimatedKeyboardLayer(
     val isActive = currentP > 0.001f || showKeyboard
     if (!isActive) return
 
-    val baseBottom = if (imeOpen) 8.dp else 20.dp
+    // 73.32 橫屏：底邊距跟 IME 進度連續變（20→8），唔好 inset 一郁就跳 12dp；直屏原樣
+    val baseBottom = if (rememberIsLandscapeWide())
+        (20f - 12f * imeProgress.coerceIn(0f, 1f)).dp
+    else if (imeOpen) 8.dp else 20.dp
 
     // ===== FAB → 鍵盤 Morph =====
     // 面板本身由 FAB 圓形變出嚟：進度 0 時面板縮到正正 56.dp 圓形，
@@ -5133,6 +5149,8 @@ private fun AnimatedKeyboardLayer(
                     nameFlashTrigger = nameFlashTrigger,
                     showKeyboard = showKeyboard,
                     imeOpen = imeOpen,
+                    imeProgress = imeProgress,
+                    imeTargetOpen = imeTargetOpen,
                     modifier = Modifier.fillMaxWidth()
                         .then(if (isLandscapeWidePanel) Modifier.heightIn(max = panelMaxHeight) else Modifier)
                 )
@@ -12008,9 +12026,12 @@ fun LedgerKeyboardPanel(
     noteIconMap: Map<String, String> = emptyMap(),
     nameFlashTrigger: Int, showKeyboard: Boolean = true,
     imeOpen: Boolean = false,
+    imeProgress: Float = 0f,
+    imeTargetOpen: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val ctx = LocalContext.current
+    val isLandscapePanel = rememberIsLandscapeWide()
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val haptic = LocalHapticFeedback.current
     val panelScope = rememberCoroutineScope()
@@ -12034,6 +12055,20 @@ fun LedgerKeyboardPanel(
             noteFieldFocused = false
             runCatching { focusManager.clearFocus(force = false) }
         }
+    }
+
+    // 73.32 橫屏：IME 一開始收（target 變 0）就切返數字鍵盤，
+    // 高度跟 inset 比例同步展開，唔使等完全收晒先彈返出嚟
+    var prevImeTargetOpenPanel by remember { mutableStateOf(imeTargetOpen) }
+    LaunchedEffect(imeTargetOpen, isLandscapePanel) {
+        if (isLandscapePanel && prevImeTargetOpenPanel && !imeTargetOpen) {
+            val cur = latestState
+            if (cur.focusedField == "note" || cur.editingNote) {
+                clearNoteFocusSafely()
+                latestOnStateChange(cur.copy(focusedField = "amount", editingNote = false))
+            }
+        }
+        prevImeTargetOpenPanel = imeTargetOpen
     }
 
     // 🟢 系統輸入法（IME）隱藏後自動改返顯示數字鍵盤
@@ -12392,7 +12427,28 @@ fun LedgerKeyboardPanel(
                 filterNoteSuggestions(state.noteText, allNoteNames)
             }
 
-            Box(Modifier.fillMaxWidth()) {
+            // 73.32 橫屏：量度兩種模式高度，容器高 = 跟 IME inset 進度插值，
+            // 系統鍵盤推上幾多、數字鍵盤就縮幾多；收鍵盤反向同步展開。直屏保持原本 spring。
+            var suggestionsModeHeightPx by remember { mutableIntStateOf(0) }
+            val densityPanel = LocalDensity.current
+            // 數字鍵盤 Column 固定 190.dp；建議區真高由下面無限高度量度回報
+            val numericModeHeightPx = with(densityPanel) { 190.dp.roundToPx() }
+            // 首次未量到建議高之前用數字鍵盤高做容器，唔好第一幀先縮咗先
+            val syncedHeightDp = if (isLandscapePanel &&
+                (showNoteSuggestions || imeProgress > 0f)) {
+                val hPx = androidx.compose.ui.util.lerp(
+                    numericModeHeightPx.toFloat(),
+                    (if (suggestionsModeHeightPx > 0) suggestionsModeHeightPx
+                     else numericModeHeightPx).toFloat(),
+                    imeProgress.coerceIn(0f, 1f)
+                )
+                with(densityPanel) { hPx.toDp() }
+            } else null
+            Box(
+                Modifier.fillMaxWidth()
+                    .then(if (syncedHeightDp != null) Modifier.height(syncedHeightDp) else Modifier)
+                    .clipToBounds()
+            ) {
                 androidx.compose.animation.AnimatedContent(
                     targetState = showNoteSuggestions,
                     contentAlignment = Alignment.BottomCenter,
@@ -12401,19 +12457,45 @@ fun LedgerKeyboardPanel(
                             .togetherWith(fadeOut(tween(120)) + scaleOut(targetScale = 0.96f, animationSpec = tween(120)))
                             .using(
                                 SizeTransform(clip = true) { _, _ ->
-                                    spring(dampingRatio = 0.85f, stiffness = 360f)
+                                    // 橫屏高度由 IME 進度驅動，唔再獨立 spring；直屏原樣
+                                    if (isLandscapePanel) snap()
+                                    else spring(dampingRatio = 0.85f, stiffness = 360f)
                                 }
                             )
                     },
-                    label = "keyboard_or_suggestions"
+                    label = "keyboard_or_suggestions",
+                    modifier = Modifier.align(Alignment.BottomCenter)
                 ) { showSuggestions ->
                     if (showSuggestions) {
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .animateContentSize(
-                                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 360f),
-                                    alignment = Alignment.BottomCenter
+                                // 73.32 橫屏：用無限高度量度建議區真高（唔受同步容器高夾住），
+                                // 實際佔位跟容器高、內容貼底，高度先可以跟 IME 比例插值
+                                .then(
+                                    if (!isLandscapePanel) Modifier
+                                    else Modifier.layout { measurable, constraints ->
+                                        val placeable = measurable.measure(
+                                            constraints.copy(minHeight = 0, maxHeight = Int.MAX_VALUE)
+                                        )
+                                        if (placeable.height > 0 &&
+                                            placeable.height != suggestionsModeHeightPx) {
+                                            suggestionsModeHeightPx = placeable.height
+                                        }
+                                        val layoutH = if (constraints.hasBoundedHeight)
+                                            placeable.height.coerceAtMost(constraints.maxHeight)
+                                        else placeable.height
+                                        layout(placeable.width, layoutH) {
+                                            placeable.place(0, layoutH - placeable.height)
+                                        }
+                                    }
+                                )
+                                .then(
+                                    if (isLandscapePanel) Modifier
+                                    else Modifier.animateContentSize(
+                                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 360f),
+                                        alignment = Alignment.BottomCenter
+                                    )
                                 )
                         ) {
                             if (noteSuggestions.isEmpty()) {
