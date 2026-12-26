@@ -2570,6 +2570,11 @@ private fun RepaymentReminderBanner(
 // ★ 73.15 FAB 滾動隱藏：向下滾即時跟手向下消失，向上滾即顯示
 object FabScrollState { val hidePxState = mutableFloatStateOf(0f); var hidePx: Float get() = hidePxState.floatValue; set(v) { hidePxState.floatValue = v } }
 
+// ★ 73.24 橫屏記賬頁左欄：三粒泡泡卡通道闊 184dp，右欄內容
+// （快速輸入＋近7日＋列表）整體由 196dp 起收窄靠右，讓位畀左欄。
+private val LANDSCAPE_STATS_RAIL_WIDTH = 184.dp
+private val LANDSCAPE_LEDGER_RIGHT_START = 196.dp
+
 @Composable
 private fun rememberIsLandscapeWide(): Boolean {
     val cfg = LocalConfiguration.current
@@ -4461,7 +4466,12 @@ private fun BoxScope.KeyboardAndFabLayer(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, bottom = bottomChromePad)
+                // ★ 73.24 橫屏記賬頁左欄泡泡卡佔左邊通道，篩選搜尋列
+                // 起點推右避開左欄（右邊篩選／FAB 位置不變）；其他頁／直屏原樣
+                .padding(
+                    start = if (isLandscapeWideKb && currentPage == 0) 236.dp else 16.dp,
+                    end = 16.dp, bottom = bottomChromePad
+                )
                 .height(56.dp)
                 .graphicsLayer {
                     val p = progressProvider()
@@ -5803,6 +5813,9 @@ fun LedgerContent(
     }
 
     val density = LocalDensity.current
+    // ★ 73.24 橫屏記賬頁：頂部三個資訊搬去左欄三粒泡泡卡，右欄收窄靠右；
+    // 直屏完全唔郁（下面所有橫屏分支都以呢個旗標閘住）
+    val isLandscapeLedger = rememberIsLandscapeWide()
     // ★ 跟手：收起總距離 = 快速輸入區實際完整高度 + 兩處間距收窄量（8→3dp ×2），
     // 令高度減少量同手指滑動距離 1:1。未量度到之前用 120dp 兜底。
     var quickInputFullHeightPx by remember { mutableFloatStateOf(with(density) { 72.dp.toPx() }) }
@@ -6440,7 +6453,7 @@ fun LedgerContent(
     }
     // 置頂狀態：Triple(日期 key, pushPx, pinRootY)。全部用 root 座標計，
     // Header 去到 pin 位就停低，永遠得一個；下一個 Header 嚟先推走舊嗰個
-    val pinnedState by remember(headerEntries, filterMode) {
+    val pinnedState by remember(headerEntries, filterMode, isLandscapeLedger) {
         derivedStateOf {
             val info = listState.layoutInfo
             val visible = info.visibleItemsInfo
@@ -6449,6 +6462,12 @@ fun LedgerContent(
             val pinRootY = if (filterMode) {
                 if (headerHeightPx <= 0f) return@derivedStateOf null
                 headerTopInRoot + headerHeightPx
+            } else if (isLandscapeLedger) {
+                // ★ 73.24 橫屏：TopStats 已搬去左欄，右欄頂就係快速輸入；
+                // 日期 Header 停右欄頂（root＋狀態欄 inset＋3dp），唔跟左欄底。
+                // 唔靠量度 header 高：快速輸入收起時 header 高係 0，靠量度
+                // 會令置頂 Header 消失。快速輸入收起／展開都停同一位。
+                rootTopInRoot + with(density) { topInsetDp.toPx() + 3.dp.toPx() }
             } else {
                 if (topStatsBottomInRoot <= 0f) return@derivedStateOf null
                 topStatsBottomInRoot + with(density) { 3.dp.toPx() }
@@ -6583,17 +6602,24 @@ fun LedgerContent(
     val computePinnedBandTop: (PinnedHeaderState) -> Float = { state ->
         val freshPinRootY = if (filterMode) {
             headerTopInRoot + headerHeightPx
+        } else if (isLandscapeLedger) {
+            // ★ 73.24 橫屏 pin 位同 pinnedState 同一公式（右欄頂）
+            rootTopInRoot + statusInsetPxForPin + with(density) { 3.dp.toPx() }
         } else {
             topStatsBottomInRoot + with(density) { 3.dp.toPx() }
         }
         val minPinRootY = rootTopInRoot +
             statusInsetPxForPin +
-            with(density) { 42.dp.toPx() }
+            // ★ 73.24 橫屏冇 TopStats 喺右欄頂，下限唔再預 42dp chips 高
+            with(density) { if (isLandscapeLedger && !filterMode) 3.dp.toPx() else 42.dp.toPx() }
         maxOf(
             LayerMath.clampedPinRootY(state.pinRootY, freshPinRootY),
             if (filterMode) 0f else minPinRootY
         )
     }
+    // ★ 73.24 設定彈窗開關提上 root 層：橫屏左欄底嘅設定掣同直屏
+    // TopStats 橫掃掣共用同一個狀態，彈窗本體照舊喺 header Column 入面
+    var showTopSettingsSheet by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().onGloballyPositioned { rootTopInRoot = it.positionInRoot().y }) {
         Column(Modifier.fillMaxSize()) {
             NotificationAccessGuide(context = LocalContext.current)
@@ -6603,7 +6629,6 @@ fun LedgerContent(
             var overlayCaptureEnabled by remember { mutableStateOf(isOverlayCapturePrefEnabled(context)) }
             var screenReadFabEnabled by remember { mutableStateOf(isScreenReadFabPrefEnabled(context)) }
             var voiceEdgeConfig by remember { mutableStateOf(loadVoiceEdgeGestureConfig(context)) }
-            var showTopSettingsSheet by remember { mutableStateOf(false) }
             var showOcrSettingsSheet by remember { mutableStateOf(false) }
             var showVoiceGestureSettingsSheet by remember { mutableStateOf(false) }
             var noteAliasMap by remember { mutableStateOf(loadNoteAliases(context)) }
@@ -6636,7 +6661,13 @@ fun LedgerContent(
             Column(
                 modifier = Modifier
                     .zIndex(1f)
-                    .padding(top = topInsetDp)
+                    // ★ 73.24 橫屏 header（快速輸入／篩選區）收窄靠右，
+                    // 左邊 196dp 讓畀泡泡卡左欄；模糊矩形跟住移，
+                    // 同下面列表副本 X 對位零偏離（兩邊同起點）
+                    .padding(
+                        top = topInsetDp,
+                        start = if (isLandscapeLedger) LANDSCAPE_LEDGER_RIGHT_START else 0.dp
+                    )
                     .fillMaxWidth()
                     .onGloballyPositioned { headerTopInRoot = it.positionInRoot().y; headerHeightPx = it.size.height.toFloat() }
                     .drawBehind {
@@ -6711,6 +6742,9 @@ fun LedgerContent(
                         }
                     }
             ) {
+                // ★ 73.24 橫屏唔再喺頂部出 TopStats（三個資訊去咗左欄泡泡卡，
+                // 固定大細、滾動唔縮細）；直屏原樣，連橫掃出眼／設定掣都照舊
+                if (!isLandscapeLedger) {
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -6791,6 +6825,7 @@ fun LedgerContent(
                         }
                     }
                 }
+                } // 閉合 if (!isLandscapeLedger) TopStats
 
                 // ===== 頂部設定彈窗 =====
                 if (showTopSettingsSheet) {
@@ -7256,7 +7291,8 @@ fun LedgerContent(
 
                 // 收起快速輸入時同步收窄間距，令 TopStats 同下面日期貼近啲（展開時維持 8dp）
                 // ★ 效能：高度喺 layout 階段先計，滾動時唔觸發重組
-                Spacer(Modifier.layout { _, constraints ->
+                // ★ 73.24 橫屏冇 TopStats 喺上面，快速輸入貼頂唔留呢截空位
+                if (!isLandscapeLedger) Spacer(Modifier.layout { _, constraints ->
                     val h = androidx.compose.ui.unit.lerp(8.dp, 3.dp, effectiveCollapseProgressProvider()).roundToPx()
                     layout(constraints.maxWidth.coerceAtLeast(0), h) {}
                 })
@@ -7374,8 +7410,14 @@ fun LedgerContent(
                     },
                     filterDeckCard = {
                         // 類別 chips 背後唔使成個大卡片：chips 直接浮喺模糊項目上面，內容清晰
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 0.dp)) {
+                        // ★ 73.24 橫屏篩選：右欄左右 padding 收窄、chips 6 欄，
+                        // 成個篩選區矮一截，高度畀返列表；直屏原樣
+                        Column(Modifier.padding(
+                            horizontal = if (isLandscapeLedger) 12.dp else 16.dp, vertical = 0.dp
+                        )) {
                             FilterDeckArea(
+                                columns = if (isLandscapeLedger) 6 else 4,
+                                chipHeightDp = if (isLandscapeLedger) 32.dp else 34.dp,
                                 categories = listOf(null) + visibleCategories,
                                 selectedCategory = filterCategory,
                                 months = availableMonths,
@@ -7403,7 +7445,7 @@ fun LedgerContent(
                                 onMonthSelect = { onFilterMonthChange(if (it == filterMonth) null else it) }
                             )
 
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(if (isLandscapeLedger) 4.dp else 8.dp))
                             // 第二段：時間軸（chips 縮完先到佢，跟手逐格縮）
                             Column(
                                 Modifier.fillMaxWidth()
@@ -7412,10 +7454,13 @@ fun LedgerContent(
                                             timelineCollapseSegPx = px
                                         }
                                     }
-                                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                                    .padding(
+                                        horizontal = 4.dp,
+                                        vertical = if (isLandscapeLedger) 0.dp else 4.dp
+                                    )
                             ) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text("時間範圍", fontSize = 13.sp, color = TEXT_SECONDARY, fontWeight = FontWeight.Medium)
+                                        Text("時間範圍", fontSize = if (isLandscapeLedger) 12.sp else 13.sp, color = TEXT_SECONDARY, fontWeight = FontWeight.Medium)
                                         Text("${formatTimeMin(filterStartTimeMin)} - ${formatTimeMin(filterEndTimeMin)}",
                                              fontSize = 13.sp, color = BRAND_PRIMARY, fontWeight = FontWeight.Bold)
                                     }
@@ -7443,38 +7488,76 @@ fun LedgerContent(
                                         ),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                                            .padding(
+                                                horizontal = 12.dp,
+                                                vertical = if (isLandscapeLedger) 0.dp else 4.dp
+                                            )
                                     )
                             }
 
                             // 第三段：飲食 pie 圖（時間軸縮完先到佢）
-                            if (filterCategory == "飲食" && statRecords.isNotEmpty()) {
-                                Box(
-                                    Modifier.fillMaxWidth()
-                                        .collapseSection(pieCollapseProgressProvider) { px ->
-                                            if (kotlin.math.abs(px - pieCollapseSegPx) > 1f) {
-                                                pieCollapseSegPx = px
-                                            }
-                                        }
-                                        .padding(horizontal = 4.dp)
+                            // ★ 73.24 橫屏篩選：pie 同棒形圖左右並排（各佔一半闊），
+                            // 唔再上下疊食高度；收起段邏輯不變（pie 跟手縮）。
+                            // 直屏照舊上下疊。
+                            val showPie = filterCategory == "飲食" && statRecords.isNotEmpty()
+                            if (isLandscapeLedger && showPie && filtered.isNotEmpty()) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    FoodCountPieChart(
-                                        records = statRecords,
+                                    Box(
+                                        Modifier.weight(1f)
+                                            .collapseSection(pieCollapseProgressProvider) { px ->
+                                                if (kotlin.math.abs(px - pieCollapseSegPx) > 1f) {
+                                                    pieCollapseSegPx = px
+                                                }
+                                            }
+                                            .padding(horizontal = 4.dp)
+                                    ) {
+                                        FoodCountPieChart(
+                                            records = statRecords,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            onVerticalDrag = filterElementDrag,
+                                            onVerticalFling = filterElementFling
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    FilterResultsBarChart(
+                                        records = filtered,
+                                        modifier = Modifier.weight(1f),
+                                        onVerticalDrag = filterElementDrag,
+                                        onVerticalFling = filterElementFling
+                                    )
+                                }
+                            } else {
+                                if (showPie) {
+                                    Box(
+                                        Modifier.fillMaxWidth()
+                                            .collapseSection(pieCollapseProgressProvider) { px ->
+                                                if (kotlin.math.abs(px - pieCollapseSegPx) > 1f) {
+                                                    pieCollapseSegPx = px
+                                                }
+                                            }
+                                            .padding(horizontal = 4.dp)
+                                    ) {
+                                        FoodCountPieChart(
+                                            records = statRecords,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            onVerticalDrag = filterElementDrag,
+                                            onVerticalFling = filterElementFling
+                                        )
+                                    }
+                                }
+
+                                if (filtered.isNotEmpty()) {
+                                    Spacer(Modifier.height(6.dp))
+                                    FilterResultsBarChart(
+                                        records = filtered,
                                         modifier = Modifier.fillMaxWidth(),
                                         onVerticalDrag = filterElementDrag,
                                         onVerticalFling = filterElementFling
                                     )
                                 }
-                            }
-
-                            if (filtered.isNotEmpty()) {
-                                Spacer(Modifier.height(6.dp))
-                                FilterResultsBarChart(
-                                    records = filtered,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onVerticalDrag = filterElementDrag,
-                                    onVerticalFling = filterElementFling
-                                )
                             }
                         }
                     }
@@ -7490,6 +7573,9 @@ fun LedgerContent(
 
             Box(
                 Modifier.weight(1f).fillMaxWidth()
+                    // ★ 73.24 橫屏列表（連近7日支出）同 header 一齊收窄靠右，
+                    // 起點同 header／置頂帶／狀態欄模糊段一致，模糊副本零偏離
+                    .padding(start = if (isLandscapeLedger) LANDSCAPE_LEDGER_RIGHT_START else 0.dp)
                     .layout { measurable, constraints ->
                         // 視口一路伸到畫面最頂：項目真係碌入狀態欄底，模糊副本覆蓋成段，
                         // 唔會因為副本唔夠高而拉伸邊緣像素（篩選頁狀態欄段拉伸根因）
@@ -7605,6 +7691,38 @@ fun LedgerContent(
             }
         }
 
+        // ★ 73.24 橫屏左欄：三粒泡泡卡（結餘最大、收入、支出）直排成條
+        // 左邊通道，固定大細、列表滾動唔縮細（唔跟直屏 compact 模式）。
+        // 實色卡，列表唔會碌入佢後面，唔使模糊；z2 高過 header(1)，
+        // 低過置頂日期 Header(90)／pie／全屏彈窗，互不重疊。
+        if (isLandscapeLedger) {
+            LandscapeStatsRail(
+                income = totalIncome,
+                expense = totalExpense,
+                isFilterMode = filterMode,
+                filteredCount = displayCount,
+                selectedFilterCategory = filterCategory,
+                filterMonth = filterMonth,
+                currentMonthStr = currentMonthStr,
+                avgExpense = avgExpense,
+                avgMorningLabel = avgMorningLabel,
+                avgAfternoonLabel = avgAfternoonLabel,
+                avgIntervalLabel = avgIntervalLabel,
+                filterTimeLabel = if (filterMode &&
+                    (filterStartTimeMin > 0 || filterEndTimeMin < 1440)
+                ) "${formatTimeMin(filterStartTimeMin)}-${formatTimeMin(filterEndTimeMin)}" else null,
+                showFuture = showFuture,
+                onToggleFuture = { onShowFutureChange(!showFuture) },
+                onSettingsClick = { showTopSettingsSheet = true },
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .zIndex(2f)
+                    .width(LANDSCAPE_STATS_RAIL_WIDTH)
+                    .fillMaxHeight()
+                    .padding(top = topInsetDp + 8.dp, bottom = 12.dp)
+            )
+        }
+
         // ===== 置頂日期 Header：root 層固定模糊帶（71.4）=====
         // 模糊帶固定喺 pin 位唔跟列表滾走；Header 停 TopStats 底永遠存在、永遠得一個；
         // 下一個 Header 嚟推走舊嗰個，舊嗰個喺帶頂裁走，唔准滾入 TopStats
@@ -7638,6 +7756,9 @@ fun LedgerContent(
                     // z 最高（記賬頁內）：90 高過頂部 Column(1)/統計圖表/底部提示(20)，
                     // 只低過全屏彈窗(100/200)；帶頂喺 pin 位 clip 住，唔升過 pin 位遮 TopStats
                     .zIndex(90f)
+                    // ★ 73.24 橫屏置頂帶淨覆蓋右欄，唔伸入左欄泡泡卡；
+                    // 帶左邊同列表視口左邊同起點，模糊副本 X 零偏離
+                    .padding(start = if (isLandscapeLedger) LANDSCAPE_LEDGER_RIGHT_START else 0.dp)
                     .fillMaxWidth()
                     .layout { measurable, constraints ->
                         val bandH = liveGeometry().first.roundToInt().coerceAtLeast(0)
@@ -7721,6 +7842,9 @@ fun LedgerContent(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
+                    // ★ 73.24 橫屏狀態欄模糊段淨覆蓋右欄（左欄係實色卡，
+                    // 後面冇滾動內容，唔使蒙）；X 起點同列表一致零偏離
+                    .padding(start = if (isLandscapeLedger) LANDSCAPE_LEDGER_RIGHT_START else 0.dp)
                     .fillMaxWidth()
                     .height(topInsetDp)
                     .drawBehind {
@@ -7750,7 +7874,10 @@ fun LedgerContent(
         }
 
         Box(
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(200.dp)
+            modifier = Modifier.align(Alignment.BottomCenter)
+                // ★ 73.24 橫屏底部漸變淨覆蓋右欄，唔蒙左欄泡泡卡底
+                .padding(start = if (isLandscapeLedger) LANDSCAPE_LEDGER_RIGHT_START else 0.dp)
+                .fillMaxWidth().height(200.dp)
                 .background(Brush.verticalGradient(colorStops = arrayOf(
                     0.00f to SURFACE_BG.copy(alpha = 0f), 0.50f to SURFACE_BG.copy(alpha = 0f),
                     0.70f to SURFACE_BG.copy(alpha = 0.45f), 0.88f to SURFACE_BG.copy(alpha = 0.88f), 1.00f to SURFACE_BG
@@ -8092,6 +8219,249 @@ fun TopStats(
                         }
                     }
             )
+        }
+    }
+}
+
+// ★ 73.24 橫屏記賬頁左欄：三粒泡泡卡直排（結餘最大、收入、支出），
+// 成條左邊通道。固定大細：用 weight 分成條高度，列表點滾都唔縮細，
+// 唔跟直屏 TopStats 嘅 compact 縮細模式。篩選模式額外資訊（筆數／
+// 平均／間隔／均時）用標題下面一行細字保留，唔另外加卡。
+@Composable
+private fun LandscapeStatsRail(
+    income: Double,
+    expense: Double,
+    isFilterMode: Boolean,
+    filteredCount: Int?,
+    selectedFilterCategory: String?,
+    filterMonth: String?,
+    currentMonthStr: String,
+    avgExpense: Double?,
+    avgMorningLabel: String?,
+    avgAfternoonLabel: String?,
+    avgIntervalLabel: String?,
+    filterTimeLabel: String? = null,
+    showFuture: Boolean,
+    onToggleFuture: () -> Unit,
+    onSettingsClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val balance = income - expense
+    val balanceColor = if (balance >= 0) COLOR_INCOME else COLOR_EXPENSE
+
+    fun monthLabel(key: String?): String {
+        if (key.isNullOrBlank()) return "全年"
+        val y = key.substringBefore("-")
+        val m = key.substringAfter("-", "").trimStart('0')
+        return if (y.length == 4 && m.isNotEmpty()) "${y}年${m}月" else key
+    }
+    val title = if (isFilterMode) {
+        listOfNotNull(selectedFilterCategory, monthLabel(filterMonth)).joinToString(" · ")
+    } else {
+        monthLabel(currentMonthStr)
+    }
+    // 篩選模式額外資訊一行細字（同直屏 TopStats 篩選 blocks 同一套條件）
+    val filterExtra = if (!isFilterMode) null else listOfNotNull(
+        filteredCount?.takeIf { it > 0 }?.let { "${it}筆" },
+        avgExpense?.takeIf { selectedFilterCategory != null && it > 0.0 }
+            ?.let { "平均 \$${formatAmountNoDecimal(it)}" },
+        avgIntervalLabel?.let { "間隔 $it" },
+        avgMorningLabel?.let { "上午均時 $it" },
+        avgAfternoonLabel?.let { "下午均時 $it" },
+        filterTimeLabel?.let { "時間 $it" }
+    ).joinToString(" · ").ifEmpty { null }
+
+    Column(modifier = modifier) {
+        // 標題行：月份／篩選條件 ＋ 眼（顯示未來）／設定兩個圓掣
+        // （直屏要橫掃 TopStats 先出，橫屏左欄有位就直接放出嚟）
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = if (isFilterMode) "篩選" else "本月總覽",
+                    fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    color = TEXT_TERTIARY, maxLines = 1
+                )
+                Text(
+                    text = title,
+                    fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
+                    color = TEXT_PRIMARY, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(
+                modifier = Modifier.size(34.dp).clip(CircleShape)
+                    .background(SURFACE_CARD.copy(alpha = 0.82f))
+                    .border(0.5.dp, DIVIDER_COLOR, CircleShape)
+                    .clickable { onToggleFuture() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (showFuture) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                    "顯示未來項目",
+                    tint = if (showFuture) BRAND_PRIMARY else TEXT_TERTIARY,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier.size(34.dp).clip(CircleShape)
+                    .background(SURFACE_CARD.copy(alpha = 0.82f))
+                    .border(0.5.dp, DIVIDER_COLOR, CircleShape)
+                    .clickable { onSettingsClick() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Default.Settings, "設定",
+                    tint = TEXT_SECONDARY, modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        if (filterExtra != null) {
+            Spacer(Modifier.height(6.dp))
+            // ★ 73.24 篩選額外資訊做成一粒圓角資訊泡，貼齊下面三粒泡泡卡語言
+            Box(
+                modifier = Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(SURFACE_CARD.copy(alpha = 0.82f))
+                    .border(0.5.dp, DIVIDER_COLOR, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = filterExtra,
+                    fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                    color = TEXT_SECONDARY, maxLines = 3, lineHeight = 15.sp
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+
+        // 結餘：最大粒，實色卡＋收入／支出比例條
+        LandscapeStatBubble(
+            icon = Icons.Default.AccountBalanceWallet,
+            label = "結餘",
+            amount = balance,
+            amountColor = balanceColor,
+            containerColor = SURFACE_CARD,
+            iconContainerColor = balanceColor.copy(alpha = 0.12f),
+            amountFontSize = 30.sp,
+            showShareBar = true,
+            income = income,
+            expense = expense,
+            modifier = Modifier.fillMaxWidth().weight(1.3f)
+        )
+        Spacer(Modifier.height(10.dp))
+        LandscapeStatBubble(
+            icon = Icons.Default.TrendingUp,
+            label = "收入",
+            amount = income,
+            amountColor = COLOR_INCOME,
+            containerColor = COLOR_INCOME.copy(alpha = 0.10f),
+            iconContainerColor = COLOR_INCOME.copy(alpha = 0.16f),
+            amountFontSize = 24.sp,
+            showShareBar = false,
+            income = income,
+            expense = expense,
+            modifier = Modifier.fillMaxWidth().weight(1f)
+        )
+        Spacer(Modifier.height(10.dp))
+        LandscapeStatBubble(
+            icon = Icons.Default.TrendingDown,
+            label = "支出",
+            amount = expense,
+            amountColor = COLOR_EXPENSE,
+            containerColor = COLOR_EXPENSE.copy(alpha = 0.10f),
+            iconContainerColor = COLOR_EXPENSE.copy(alpha = 0.16f),
+            amountFontSize = 24.sp,
+            showShareBar = false,
+            income = income,
+            expense = expense,
+            modifier = Modifier.fillMaxWidth().weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun LandscapeStatBubble(
+    icon: ImageVector,
+    label: String,
+    amount: Double,
+    amountColor: Color,
+    containerColor: Color,
+    iconContainerColor: Color,
+    amountFontSize: TextUnit,
+    showShareBar: Boolean,
+    income: Double,
+    expense: Double,
+    modifier: Modifier = Modifier
+) {
+    val bubbleShape = RoundedCornerShape(30.dp)
+    Column(
+        modifier = modifier
+            .shadow(2.dp, bubbleShape, clip = false)
+            .clip(bubbleShape)
+            .background(containerColor)
+            .border(1.dp, Color.White.copy(alpha = 0.85f), bubbleShape)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier.size(30.dp).clip(CircleShape)
+                    .background(iconContainerColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, null, tint = amountColor, modifier = Modifier.size(17.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = label,
+                fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                color = TEXT_PRIMARY, maxLines = 1
+            )
+        }
+        Column {
+            // 金額大到塞唔落 184dp 欄就自動細一級，唔截斷唔換行
+            val amountText = formatAmountNoDecimal(amount)
+            val fittedSize = when {
+                amountText.length <= 8 -> amountFontSize
+                amountText.length <= 10 -> amountFontSize * 0.82f
+                else -> amountFontSize * 0.68f
+            }
+            OdometerAmountText(
+                text = if (amountText.startsWith("-")) "-\$" + amountText.substring(1)
+                       else "\$" + amountText,
+                color = amountColor,
+                fontSize = fittedSize,
+                fontWeight = FontWeight.ExtraBold
+            )
+            if (showShareBar) {
+                Spacer(Modifier.height(10.dp))
+                // 收入／支出比例條：綠段＝收入佔比、紅段＝支出佔比，
+                // 兩邊都係 0 就淨係一條淺灰軌
+                val total = income + expense
+                val incomeFrac = if (total > 0.0) (income / total).toFloat().coerceIn(0f, 1f) else 0f
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(6.dp)
+                        .clip(CircleShape).background(DIVIDER_COLOR.copy(alpha = 0.5f))
+                ) {
+                    if (incomeFrac > 0f) {
+                        Box(
+                            Modifier.fillMaxHeight().weight(incomeFrac.coerceAtLeast(0.001f))
+                                .background(COLOR_INCOME)
+                        )
+                    }
+                    if (incomeFrac < 1f && total > 0.0) {
+                        Box(
+                            Modifier.fillMaxHeight()
+                                .weight((1f - incomeFrac).coerceAtLeast(0.001f))
+                                .background(COLOR_EXPENSE)
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -8453,10 +8823,14 @@ fun FilterDeckArea(
     onCategorySelect: (String?) -> Unit,
     onMonthSelect: (String?) -> Unit,
     collapseProgressProvider: () -> Float = { if (isExpanded) 0f else 1f },
-    onCollapseDistanceChanged: (Float) -> Unit = {}
+    onCollapseDistanceChanged: (Float) -> Unit = {},
+    // ★ 73.24 橫屏篩選最佳化：右欄闊、高度矜貴，chips 6 欄一排
+    // 少啲行、矮少少；直屏預設 4 欄 34dp 完全唔郁
+    columns: Int = 4,
+    chipHeightDp: androidx.compose.ui.unit.Dp = 34.dp
 ) {
     val gap = 6.dp
-    val chipH = 34.dp
+    val chipH = chipHeightDp
     val currentYearStr = remember { getTimestampMeta(System.currentTimeMillis()).year.toString() }
     var expandedOtherYears by remember { mutableStateOf(emptySet<String>()) }
 
@@ -8472,9 +8846,9 @@ fun FilterDeckArea(
 
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val totalWidth = maxWidth
-        val chipW = ((totalWidth - gap * 3) / 4).coerceAtLeast(0.dp)
+        val chipW = ((totalWidth - gap * (columns - 1)) / columns).coerceAtLeast(0.dp)
 
-        val catRows = (safeCategories.size + 3) / 4
+        val catRows = (safeCategories.size + columns - 1) / columns
 
         val monthLayout = remember(monthList, selectedMonth, expandedOtherYears, currentYearStr) {
             val firstMonthByYear = mutableMapOf<String, String>()
@@ -8536,7 +8910,7 @@ fun FilterDeckArea(
 
         val monthSlotInfos = monthLayout.first
         val totalMonthSlots = monthLayout.second
-        val monthRows = (totalMonthSlots + 3) / 4
+        val monthRows = (totalMonthSlots + columns - 1) / columns
         val hasStackedLayers = monthSlotInfos.any { it.isStackedInYear && it.stackLayer > 0 }
 
         val expandedHeight = (catRows * (chipH + gap).value).dp + 8.dp +
@@ -8558,19 +8932,19 @@ fun FilterDeckArea(
 
         val expandedPositions = remember(
             safeCategories, monthList, monthSlotInfos,
-            selectedCategory, selectedMonth, chipW, totalWidth, catRows
+            selectedCategory, selectedMonth, chipW, totalWidth, catRows, columns
         ) {
             val map = mutableMapOf<DeckChipKey, Offset>()
             safeCategories.forEachIndexed { idx, cat ->
-                val col = idx % 4
-                val row = idx / 4
+                val col = idx % columns
+                val row = idx / columns
                 map[DeckChipKey(false, cat)] =
                     Offset(col * (chipW + gap).value, row * (chipH + gap).value)
             }
             monthList.forEachIndexed { idx, m ->
                 val slotInfo = monthSlotInfos[idx]
-                val col = slotInfo.slotIndex % 4
-                val row = slotInfo.slotIndex / 4
+                val col = slotInfo.slotIndex % columns
+                val row = slotInfo.slotIndex / columns
                 val yearStaggerX = if (slotInfo.isStackedInYear) slotInfo.stackLayer * 2f else 0f
                 val yearStaggerY = if (slotInfo.isStackedInYear) slotInfo.stackLayer * 3f else 0f
                 map[DeckChipKey(true, m)] = Offset(
@@ -10108,6 +10482,10 @@ fun CalendarContent(
         val detailAnim by animateFloatAsState(
             targetValue = if (isLandscapeCal && detailOpened && selectedDay != null) detailFrac else 0f,
             animationSpec = spring(dampingRatio = 0.9f, stiffness = 320f), label = "calDetailFrac")
+        // ★ 73.24 橫屏詳情顯示時左邊成組動態收窄讓位：進度直接由
+        // detailAnim 推（詳情開到默認一半 = 1），同詳情／格仔同一條
+        // spring 同幀郁，拉 bar 改詳情闊度都跟手，唔跳；關閉自動回復。
+        val calLeftShrinkP = if (isLandscapeCal) (detailAnim * 2f).coerceIn(0f, 1f) else 0f
         val containerHeightPx = constraints.maxHeight.toFloat()
         val bottomLimitPx = containerHeightPx - fabTopPaddingPx
 
@@ -10115,7 +10493,11 @@ fun CalendarContent(
             Modifier.fillMaxSize().then(
                 // ★ 73.13 橫屏月曆左欄設計：左 148dp 放類別堆疊＋Toggle＋資訊，
                 // 右 76dp 留畀 FAB，格仔用晒中間垂直空間；直屏唔改
-                if (isLandscapeCal) Modifier.padding(start = 148.dp, end = 12.dp + maxWidth * detailAnim)
+                // ★ 73.24 詳情開時左欄收窄 36dp，格仔起點同步推左用返啲位
+                if (isLandscapeCal) Modifier.padding(
+                    start = 148.dp - 36.dp * calLeftShrinkP,
+                    end = 12.dp + maxWidth * detailAnim
+                )
                 else Modifier
             )
         ) {
@@ -10863,23 +11245,36 @@ fun CalendarContent(
 
         if (isLandscapeCal) {
             var calDeckExpanded by remember { mutableStateOf(false) }
+            // ★ 73.24 詳情開時左邊成組收窄（140→104dp）兼向左移少少
+            // （start 8→2dp），全部跟 calLeftShrinkP 連續郁，關閉回復原闊
+            val deckChipWidth = (124f - 34f * calLeftShrinkP).dp
             Column(
-                Modifier.align(Alignment.TopStart).width(140.dp)
-                    .fillMaxHeight().padding(start = 8.dp, top = 8.dp, bottom = 12.dp)
+                Modifier.align(Alignment.TopStart).width(140.dp - 36.dp * calLeftShrinkP)
+                    .fillMaxHeight()
+                    .padding(start = 8.dp - 6.dp * calLeftShrinkP, top = 8.dp, bottom = 12.dp)
             ) {
                 // ★ 73.15 月份拍齊左欄頂，格仔頂到最頂
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    // ★ 73.24 詳情開時左右切換箭咀暫時隱藏、唔留佔位：
+                    // 闊度同透明度跟收窄進度一齊收，月份拍緊置中
+                    val arrowWidth = (28f * (1f - calLeftShrinkP)).dp
+                    val arrowAlpha = 1f - calLeftShrinkP
                     Surface(onClick = { monthDirection = -1; onMonthChange(shiftMonthKey(currentMonthKey, -1)) },
-                        modifier = Modifier.size(28.dp), shape = CircleShape, color = SURFACE_CARD,
+                        modifier = Modifier.width(arrowWidth).height(28.dp)
+                            .clipToBounds().graphicsLayer { alpha = arrowAlpha },
+                        shape = CircleShape, color = SURFACE_CARD,
                         border = BorderStroke(0.5.dp, DIVIDER_COLOR)) {
                         Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronLeft, "上個月", tint = TEXT_PRIMARY, modifier = Modifier.size(18.dp)) }
                     }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("${year}年", fontSize = 10.sp, color = TEXT_SECONDARY)
-                        Text("${month}月", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = TEXT_PRIMARY)
+                        Text("${year}年", fontSize = 10.sp, color = TEXT_SECONDARY, maxLines = 1)
+                        Text("${month}月", fontSize = (22f - 2f * calLeftShrinkP).sp,
+                            fontWeight = FontWeight.Bold, color = TEXT_PRIMARY, maxLines = 1)
                     }
                     Surface(onClick = { monthDirection = 1; onMonthChange(shiftMonthKey(currentMonthKey, 1)) },
-                        modifier = Modifier.size(28.dp), shape = CircleShape, color = SURFACE_CARD,
+                        modifier = Modifier.width(arrowWidth).height(28.dp)
+                            .clipToBounds().graphicsLayer { alpha = arrowAlpha },
+                        shape = CircleShape, color = SURFACE_CARD,
                         border = BorderStroke(0.5.dp, DIVIDER_COLOR)) {
                         Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronRight, "下個月", tint = TEXT_PRIMARY, modifier = Modifier.size(18.dp)) }
                     }
@@ -10891,7 +11286,7 @@ fun CalendarContent(
                     deckKeys.take(4).forEachIndexed { i, cat ->
                         Box(
                             Modifier.offset(x = (i * 4).dp, y = (i * 4).dp)
-                                .width(124.dp).zIndex((4 - i).toFloat())
+                                .width(deckChipWidth).zIndex((4 - i).toFloat())
                         ) {
                             CalendarFilterChip(
                                 modifier = Modifier.fillMaxWidth(),
@@ -10947,7 +11342,7 @@ fun CalendarContent(
                             color = if (i == 0) BRAND_PRIMARY else SURFACE_CARD,
                             border = if (i == 0) null else BorderStroke(0.5.dp, DIVIDER_COLOR),
                             modifier = Modifier.offset(x = (i * 4).dp, y = (i * 4).dp)
-                                .width(124.dp).height(40.dp).zIndex((3 - i).toFloat())
+                                .width(deckChipWidth).height(40.dp).zIndex((3 - i).toFloat())
                         ) {
                             Row(Modifier.fillMaxSize().padding(horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
@@ -10996,18 +11391,23 @@ fun CalendarContent(
                 }
                 Spacer(Modifier.height(8.dp))
                 Spacer(Modifier.weight(1f))
+                // ★ 73.24 詳情開時下方總計／平均跟左欄一齊收窄：
+                // 字體細一級、單行唔換行，關閉回復
                 Text(
                     "總計 $${formatAmountNoDecimal(abs(totalNet))}",
-                    fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    color = if (totalNet >= 0) COLOR_INCOME else COLOR_EXPENSE
+                    fontSize = (13f - 1f * calLeftShrinkP).sp, fontWeight = FontWeight.Bold,
+                    color = if (totalNet >= 0) COLOR_INCOME else COLOR_EXPENSE,
+                    maxLines = 1, softWrap = false
                 )
                 Text(
                     "平均每項 $${formatAmountNoDecimal(avgPerItem)}",
-                    fontSize = 12.sp, color = TEXT_SECONDARY
+                    fontSize = (12f - 1f * calLeftShrinkP).sp, color = TEXT_SECONDARY,
+                    maxLines = 1, softWrap = false
                 )
                 Text(
                     "日均支出 $${formatAmountNoDecimal(avgPerDay)}",
-                    fontSize = 12.sp, color = TEXT_SECONDARY
+                    fontSize = (12f - 1f * calLeftShrinkP).sp, color = TEXT_SECONDARY,
+                    maxLines = 1, softWrap = false
                 )
             }
         }
