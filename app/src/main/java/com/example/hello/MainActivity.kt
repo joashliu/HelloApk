@@ -10418,6 +10418,10 @@ fun CalendarContent(
         val detailAnim by animateFloatAsState(
             targetValue = if (isLandscapeCal && detailOpened && selectedDay != null) detailFrac else 0f,
             animationSpec = spring(dampingRatio = 0.9f, stiffness = 320f), label = "calDetailFrac")
+        // ★ 73.24 橫屏詳情顯示時左邊成組動態收窄讓位：進度直接由
+        // detailAnim 推（詳情開到默認一半 = 1），同詳情／格仔同一條
+        // spring 同幀郁，拉 bar 改詳情闊度都跟手，唔跳；關閉自動回復。
+        val calLeftShrinkP = if (isLandscapeCal) (detailAnim * 2f).coerceIn(0f, 1f) else 0f
         val containerHeightPx = constraints.maxHeight.toFloat()
         val bottomLimitPx = containerHeightPx - fabTopPaddingPx
 
@@ -10425,7 +10429,11 @@ fun CalendarContent(
             Modifier.fillMaxSize().then(
                 // ★ 73.13 橫屏月曆左欄設計：左 148dp 放類別堆疊＋Toggle＋資訊，
                 // 右 76dp 留畀 FAB，格仔用晒中間垂直空間；直屏唔改
-                if (isLandscapeCal) Modifier.padding(start = 148.dp, end = 12.dp + maxWidth * detailAnim)
+                // ★ 73.24 詳情開時左欄收窄 36dp，格仔起點同步推左用返啲位
+                if (isLandscapeCal) Modifier.padding(
+                    start = 148.dp - 36.dp * calLeftShrinkP,
+                    end = 12.dp + maxWidth * detailAnim
+                )
                 else Modifier
             )
         ) {
@@ -11173,23 +11181,36 @@ fun CalendarContent(
 
         if (isLandscapeCal) {
             var calDeckExpanded by remember { mutableStateOf(false) }
+            // ★ 73.24 詳情開時左邊成組收窄（140→104dp）兼向左移少少
+            // （start 8→2dp），全部跟 calLeftShrinkP 連續郁，關閉回復原闊
+            val deckChipWidth = (124f - 34f * calLeftShrinkP).dp
             Column(
-                Modifier.align(Alignment.TopStart).width(140.dp)
-                    .fillMaxHeight().padding(start = 8.dp, top = 8.dp, bottom = 12.dp)
+                Modifier.align(Alignment.TopStart).width(140.dp - 36.dp * calLeftShrinkP)
+                    .fillMaxHeight()
+                    .padding(start = 8.dp - 6.dp * calLeftShrinkP, top = 8.dp, bottom = 12.dp)
             ) {
                 // ★ 73.15 月份拍齊左欄頂，格仔頂到最頂
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    // ★ 73.24 詳情開時左右切換箭咀暫時隱藏、唔留佔位：
+                    // 闊度同透明度跟收窄進度一齊收，月份拍緊置中
+                    val arrowWidth = (28f * (1f - calLeftShrinkP)).dp
+                    val arrowAlpha = 1f - calLeftShrinkP
                     Surface(onClick = { monthDirection = -1; onMonthChange(shiftMonthKey(currentMonthKey, -1)) },
-                        modifier = Modifier.size(28.dp), shape = CircleShape, color = SURFACE_CARD,
+                        modifier = Modifier.width(arrowWidth).height(28.dp)
+                            .clipToBounds().graphicsLayer { alpha = arrowAlpha },
+                        shape = CircleShape, color = SURFACE_CARD,
                         border = BorderStroke(0.5.dp, DIVIDER_COLOR)) {
                         Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronLeft, "上個月", tint = TEXT_PRIMARY, modifier = Modifier.size(18.dp)) }
                     }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("${year}年", fontSize = 10.sp, color = TEXT_SECONDARY)
-                        Text("${month}月", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = TEXT_PRIMARY)
+                        Text("${year}年", fontSize = 10.sp, color = TEXT_SECONDARY, maxLines = 1)
+                        Text("${month}月", fontSize = (22f - 2f * calLeftShrinkP).sp,
+                            fontWeight = FontWeight.Bold, color = TEXT_PRIMARY, maxLines = 1)
                     }
                     Surface(onClick = { monthDirection = 1; onMonthChange(shiftMonthKey(currentMonthKey, 1)) },
-                        modifier = Modifier.size(28.dp), shape = CircleShape, color = SURFACE_CARD,
+                        modifier = Modifier.width(arrowWidth).height(28.dp)
+                            .clipToBounds().graphicsLayer { alpha = arrowAlpha },
+                        shape = CircleShape, color = SURFACE_CARD,
                         border = BorderStroke(0.5.dp, DIVIDER_COLOR)) {
                         Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronRight, "下個月", tint = TEXT_PRIMARY, modifier = Modifier.size(18.dp)) }
                     }
@@ -11201,7 +11222,7 @@ fun CalendarContent(
                     deckKeys.take(4).forEachIndexed { i, cat ->
                         Box(
                             Modifier.offset(x = (i * 4).dp, y = (i * 4).dp)
-                                .width(124.dp).zIndex((4 - i).toFloat())
+                                .width(deckChipWidth).zIndex((4 - i).toFloat())
                         ) {
                             CalendarFilterChip(
                                 modifier = Modifier.fillMaxWidth(),
@@ -11257,7 +11278,7 @@ fun CalendarContent(
                             color = if (i == 0) BRAND_PRIMARY else SURFACE_CARD,
                             border = if (i == 0) null else BorderStroke(0.5.dp, DIVIDER_COLOR),
                             modifier = Modifier.offset(x = (i * 4).dp, y = (i * 4).dp)
-                                .width(124.dp).height(40.dp).zIndex((3 - i).toFloat())
+                                .width(deckChipWidth).height(40.dp).zIndex((3 - i).toFloat())
                         ) {
                             Row(Modifier.fillMaxSize().padding(horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
@@ -11306,18 +11327,23 @@ fun CalendarContent(
                 }
                 Spacer(Modifier.height(8.dp))
                 Spacer(Modifier.weight(1f))
+                // ★ 73.24 詳情開時下方總計／平均跟左欄一齊收窄：
+                // 字體細一級、單行唔換行，關閉回復
                 Text(
                     "總計 $${formatAmountNoDecimal(abs(totalNet))}",
-                    fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    color = if (totalNet >= 0) COLOR_INCOME else COLOR_EXPENSE
+                    fontSize = (13f - 1f * calLeftShrinkP).sp, fontWeight = FontWeight.Bold,
+                    color = if (totalNet >= 0) COLOR_INCOME else COLOR_EXPENSE,
+                    maxLines = 1, softWrap = false
                 )
                 Text(
                     "平均每項 $${formatAmountNoDecimal(avgPerItem)}",
-                    fontSize = 12.sp, color = TEXT_SECONDARY
+                    fontSize = (12f - 1f * calLeftShrinkP).sp, color = TEXT_SECONDARY,
+                    maxLines = 1, softWrap = false
                 )
                 Text(
                     "日均支出 $${formatAmountNoDecimal(avgPerDay)}",
-                    fontSize = 12.sp, color = TEXT_SECONDARY
+                    fontSize = (12f - 1f * calLeftShrinkP).sp, color = TEXT_SECONDARY,
+                    maxLines = 1, softWrap = false
                 )
             }
         }
