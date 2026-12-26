@@ -10605,7 +10605,7 @@ fun CalendarContent(
                             if (!isLandscapeCal) Column(
                                 Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 10.dp)
+                                    .padding(horizontal = if (isLandscapeCal) 4.dp else 10.dp)
                             ) {
                                 Spacer(Modifier.height(4.dp))
                                 AnimatedCalendarCategoryChips(
@@ -10651,7 +10651,7 @@ fun CalendarContent(
                                 Row(
                                     Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 13.dp)
+                                        .padding(horizontal = if (isLandscapeCal) 7.dp else 13.dp)
                                         .fillMaxHeight(),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -10703,7 +10703,7 @@ fun CalendarContent(
                                             )
                                         }
                                 ) {
-                                    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+                                    Column(Modifier.fillMaxWidth().padding(horizontal = if (isLandscapeCal) 4.dp else 10.dp)) {
                                         for (r in 0 until pRows) {
                                             CalendarRow(
                                                 rowIdx = r,
@@ -10734,7 +10734,7 @@ fun CalendarContent(
                             Column(
                                 Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 10.dp)
+                                    .padding(horizontal = if (isLandscapeCal) 4.dp else 10.dp)
                             ) {
                                 for (rowIdx in 0 until totalRows) {
                                     CalendarRow(
@@ -10810,7 +10810,7 @@ fun CalendarContent(
                                     topSectionHeightPx = sz.height.toFloat()
                                 }
                             }
-                            .padding(horizontal = 10.dp)
+                            .padding(horizontal = if (isLandscapeCal) 4.dp else 10.dp)
                     ) {
                         Spacer(Modifier.height(4.dp))
                         AnimatedCalendarCategoryChips(
@@ -10904,7 +10904,7 @@ fun CalendarContent(
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 13.dp)
+                                    .padding(horizontal = if (isLandscapeCal) 7.dp else 13.dp)
                                     .fillMaxHeight(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -10937,7 +10937,7 @@ fun CalendarContent(
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 10.dp)
+                                .padding(horizontal = if (isLandscapeCal) 4.dp else 10.dp)
                                 .height(with(density) { animatedVisibleGridH.toDp().coerceAtLeast(0.dp) })
                                 .clipToBounds()
                                 .onSizeChanged { monthSwipeWidthPx = it.width.toFloat() }
@@ -11112,7 +11112,7 @@ fun CalendarContent(
                                     Modifier
                                         .fillMaxWidth()
                                         .weight(1f)
-                                        .padding(horizontal = 10.dp)
+                                        .padding(horizontal = if (isLandscapeCal) 4.dp else 10.dp)
                                         .padding(bottom = 4.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(SURFACE_CARD)
@@ -11200,7 +11200,7 @@ fun CalendarContent(
                     // ★ 73.16 bar 絕對跟手：pointerInput 固定 key，唔好用 detailAnim
                     // 做 key——拖緊每幀 detailAnim 變、重組取消手勢，畫少少就斷。
                     // 比例用成個容器闊度計，手指移幾多、bar 移幾多，1:1。
-                    Box(Modifier.width(24.dp).fillMaxHeight()
+                    Box(Modifier.width(16.dp).fillMaxHeight()
                         .pointerInput(Unit) {
                             detectHorizontalDragGestures(
                                 onHorizontalDrag = { change, drag ->
@@ -11248,11 +11248,11 @@ fun CalendarContent(
             var calDeckExpanded by remember { mutableStateOf(false) }
             // ★ 73.24 詳情開時左邊成組收窄（140→104dp）兼向左移少少
             // （start 8→2dp），全部跟 calLeftShrinkP 連續郁，關閉回復原闊
-            val deckChipWidth = (124f - 34f * calLeftShrinkP).dp
+            val deckChipWidth = (122f - 40f * calLeftShrinkP).dp
             Column(
                 Modifier.align(Alignment.TopStart).width(140.dp - 36.dp * calLeftShrinkP)
                     .fillMaxHeight()
-                    .padding(start = 8.dp - 6.dp * calLeftShrinkP, top = 8.dp, bottom = 12.dp)
+                    .padding(start = 8.dp - 2.dp * calLeftShrinkP, top = 8.dp, bottom = 12.dp)
             ) {
                 // ★ 73.15 月份拍齊左欄頂，格仔頂到最頂
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -11286,7 +11286,7 @@ fun CalendarContent(
                 Box(Modifier.fillMaxWidth().height(48.dp)) {
                     deckKeys.take(4).forEachIndexed { i, cat ->
                         Box(
-                            Modifier.offset(x = (i * 4).dp, y = (i * 4).dp)
+                            Modifier.offset(x = (i * 3).dp, y = (i * 3).dp)
                                 .width(deckChipWidth).zIndex((4 - i).toFloat())
                         ) {
                             CalendarFilterChip(
@@ -11342,7 +11342,7 @@ fun CalendarContent(
                             shape = RoundedCornerShape(14.dp),
                             color = if (i == 0) BRAND_PRIMARY else SURFACE_CARD,
                             border = if (i == 0) null else BorderStroke(0.5.dp, DIVIDER_COLOR),
-                            modifier = Modifier.offset(x = (i * 4).dp, y = (i * 4).dp)
+                            modifier = Modifier.offset(x = (i * 3).dp, y = (i * 3).dp)
                                 .width(deckChipWidth).height(40.dp).zIndex((3 - i).toFloat())
                         ) {
                             Row(Modifier.fillMaxSize().padding(horizontal = 12.dp),
