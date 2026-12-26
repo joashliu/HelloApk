@@ -7410,8 +7410,14 @@ fun LedgerContent(
                     },
                     filterDeckCard = {
                         // 類別 chips 背後唔使成個大卡片：chips 直接浮喺模糊項目上面，內容清晰
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 0.dp)) {
+                        // ★ 73.24 橫屏篩選：右欄左右 padding 收窄、chips 6 欄，
+                        // 成個篩選區矮一截，高度畀返列表；直屏原樣
+                        Column(Modifier.padding(
+                            horizontal = if (isLandscapeLedger) 12.dp else 16.dp, vertical = 0.dp
+                        )) {
                             FilterDeckArea(
+                                columns = if (isLandscapeLedger) 6 else 4,
+                                chipHeightDp = if (isLandscapeLedger) 32.dp else 34.dp,
                                 categories = listOf(null) + visibleCategories,
                                 selectedCategory = filterCategory,
                                 months = availableMonths,
@@ -7439,7 +7445,7 @@ fun LedgerContent(
                                 onMonthSelect = { onFilterMonthChange(if (it == filterMonth) null else it) }
                             )
 
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(if (isLandscapeLedger) 4.dp else 8.dp))
                             // 第二段：時間軸（chips 縮完先到佢，跟手逐格縮）
                             Column(
                                 Modifier.fillMaxWidth()
@@ -7448,10 +7454,13 @@ fun LedgerContent(
                                             timelineCollapseSegPx = px
                                         }
                                     }
-                                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                                    .padding(
+                                        horizontal = 4.dp,
+                                        vertical = if (isLandscapeLedger) 0.dp else 4.dp
+                                    )
                             ) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text("時間範圍", fontSize = 13.sp, color = TEXT_SECONDARY, fontWeight = FontWeight.Medium)
+                                        Text("時間範圍", fontSize = if (isLandscapeLedger) 12.sp else 13.sp, color = TEXT_SECONDARY, fontWeight = FontWeight.Medium)
                                         Text("${formatTimeMin(filterStartTimeMin)} - ${formatTimeMin(filterEndTimeMin)}",
                                              fontSize = 13.sp, color = BRAND_PRIMARY, fontWeight = FontWeight.Bold)
                                     }
@@ -7479,38 +7488,76 @@ fun LedgerContent(
                                         ),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                                            .padding(
+                                                horizontal = 12.dp,
+                                                vertical = if (isLandscapeLedger) 0.dp else 4.dp
+                                            )
                                     )
                             }
 
                             // 第三段：飲食 pie 圖（時間軸縮完先到佢）
-                            if (filterCategory == "飲食" && statRecords.isNotEmpty()) {
-                                Box(
-                                    Modifier.fillMaxWidth()
-                                        .collapseSection(pieCollapseProgressProvider) { px ->
-                                            if (kotlin.math.abs(px - pieCollapseSegPx) > 1f) {
-                                                pieCollapseSegPx = px
-                                            }
-                                        }
-                                        .padding(horizontal = 4.dp)
+                            // ★ 73.24 橫屏篩選：pie 同棒形圖左右並排（各佔一半闊），
+                            // 唔再上下疊食高度；收起段邏輯不變（pie 跟手縮）。
+                            // 直屏照舊上下疊。
+                            val showPie = filterCategory == "飲食" && statRecords.isNotEmpty()
+                            if (isLandscapeLedger && showPie && filtered.isNotEmpty()) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    FoodCountPieChart(
-                                        records = statRecords,
+                                    Box(
+                                        Modifier.weight(1f)
+                                            .collapseSection(pieCollapseProgressProvider) { px ->
+                                                if (kotlin.math.abs(px - pieCollapseSegPx) > 1f) {
+                                                    pieCollapseSegPx = px
+                                                }
+                                            }
+                                            .padding(horizontal = 4.dp)
+                                    ) {
+                                        FoodCountPieChart(
+                                            records = statRecords,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            onVerticalDrag = filterElementDrag,
+                                            onVerticalFling = filterElementFling
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    FilterResultsBarChart(
+                                        records = filtered,
+                                        modifier = Modifier.weight(1f),
+                                        onVerticalDrag = filterElementDrag,
+                                        onVerticalFling = filterElementFling
+                                    )
+                                }
+                            } else {
+                                if (showPie) {
+                                    Box(
+                                        Modifier.fillMaxWidth()
+                                            .collapseSection(pieCollapseProgressProvider) { px ->
+                                                if (kotlin.math.abs(px - pieCollapseSegPx) > 1f) {
+                                                    pieCollapseSegPx = px
+                                                }
+                                            }
+                                            .padding(horizontal = 4.dp)
+                                    ) {
+                                        FoodCountPieChart(
+                                            records = statRecords,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            onVerticalDrag = filterElementDrag,
+                                            onVerticalFling = filterElementFling
+                                        )
+                                    }
+                                }
+
+                                if (filtered.isNotEmpty()) {
+                                    Spacer(Modifier.height(6.dp))
+                                    FilterResultsBarChart(
+                                        records = filtered,
                                         modifier = Modifier.fillMaxWidth(),
                                         onVerticalDrag = filterElementDrag,
                                         onVerticalFling = filterElementFling
                                     )
                                 }
-                            }
-
-                            if (filtered.isNotEmpty()) {
-                                Spacer(Modifier.height(6.dp))
-                                FilterResultsBarChart(
-                                    records = filtered,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onVerticalDrag = filterElementDrag,
-                                    onVerticalFling = filterElementFling
-                                )
                             }
                         }
                     }
@@ -7661,6 +7708,9 @@ fun LedgerContent(
                 avgMorningLabel = avgMorningLabel,
                 avgAfternoonLabel = avgAfternoonLabel,
                 avgIntervalLabel = avgIntervalLabel,
+                filterTimeLabel = if (filterMode &&
+                    (filterStartTimeMin > 0 || filterEndTimeMin < 1440)
+                ) "${formatTimeMin(filterStartTimeMin)}-${formatTimeMin(filterEndTimeMin)}" else null,
                 showFuture = showFuture,
                 onToggleFuture = { onShowFutureChange(!showFuture) },
                 onSettingsClick = { showTopSettingsSheet = true },
@@ -8190,6 +8240,7 @@ private fun LandscapeStatsRail(
     avgMorningLabel: String?,
     avgAfternoonLabel: String?,
     avgIntervalLabel: String?,
+    filterTimeLabel: String? = null,
     showFuture: Boolean,
     onToggleFuture: () -> Unit,
     onSettingsClick: () -> Unit,
@@ -8216,7 +8267,8 @@ private fun LandscapeStatsRail(
             ?.let { "平均 \$${formatAmountNoDecimal(it)}" },
         avgIntervalLabel?.let { "間隔 $it" },
         avgMorningLabel?.let { "上午均時 $it" },
-        avgAfternoonLabel?.let { "下午均時 $it" }
+        avgAfternoonLabel?.let { "下午均時 $it" },
+        filterTimeLabel?.let { "時間 $it" }
     ).joinToString(" · ").ifEmpty { null }
 
     Column(modifier = modifier) {
@@ -8268,13 +8320,21 @@ private fun LandscapeStatsRail(
             }
         }
         if (filterExtra != null) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = filterExtra,
-                fontSize = 11.sp, fontWeight = FontWeight.Medium,
-                color = TEXT_SECONDARY, maxLines = 2,
-                modifier = Modifier.padding(start = 4.dp, end = 2.dp)
-            )
+            Spacer(Modifier.height(6.dp))
+            // ★ 73.24 篩選額外資訊做成一粒圓角資訊泡，貼齊下面三粒泡泡卡語言
+            Box(
+                modifier = Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(SURFACE_CARD.copy(alpha = 0.82f))
+                    .border(0.5.dp, DIVIDER_COLOR, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = filterExtra,
+                    fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                    color = TEXT_SECONDARY, maxLines = 3, lineHeight = 15.sp
+                )
+            }
         }
         Spacer(Modifier.height(10.dp))
 
@@ -8763,10 +8823,14 @@ fun FilterDeckArea(
     onCategorySelect: (String?) -> Unit,
     onMonthSelect: (String?) -> Unit,
     collapseProgressProvider: () -> Float = { if (isExpanded) 0f else 1f },
-    onCollapseDistanceChanged: (Float) -> Unit = {}
+    onCollapseDistanceChanged: (Float) -> Unit = {},
+    // ★ 73.24 橫屏篩選最佳化：右欄闊、高度矜貴，chips 6 欄一排
+    // 少啲行、矮少少；直屏預設 4 欄 34dp 完全唔郁
+    columns: Int = 4,
+    chipHeightDp: androidx.compose.ui.unit.Dp = 34.dp
 ) {
     val gap = 6.dp
-    val chipH = 34.dp
+    val chipH = chipHeightDp
     val currentYearStr = remember { getTimestampMeta(System.currentTimeMillis()).year.toString() }
     var expandedOtherYears by remember { mutableStateOf(emptySet<String>()) }
 
@@ -8782,9 +8846,9 @@ fun FilterDeckArea(
 
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val totalWidth = maxWidth
-        val chipW = ((totalWidth - gap * 3) / 4).coerceAtLeast(0.dp)
+        val chipW = ((totalWidth - gap * (columns - 1)) / columns).coerceAtLeast(0.dp)
 
-        val catRows = (safeCategories.size + 3) / 4
+        val catRows = (safeCategories.size + columns - 1) / columns
 
         val monthLayout = remember(monthList, selectedMonth, expandedOtherYears, currentYearStr) {
             val firstMonthByYear = mutableMapOf<String, String>()
@@ -8846,7 +8910,7 @@ fun FilterDeckArea(
 
         val monthSlotInfos = monthLayout.first
         val totalMonthSlots = monthLayout.second
-        val monthRows = (totalMonthSlots + 3) / 4
+        val monthRows = (totalMonthSlots + columns - 1) / columns
         val hasStackedLayers = monthSlotInfos.any { it.isStackedInYear && it.stackLayer > 0 }
 
         val expandedHeight = (catRows * (chipH + gap).value).dp + 8.dp +
@@ -8868,19 +8932,19 @@ fun FilterDeckArea(
 
         val expandedPositions = remember(
             safeCategories, monthList, monthSlotInfos,
-            selectedCategory, selectedMonth, chipW, totalWidth, catRows
+            selectedCategory, selectedMonth, chipW, totalWidth, catRows, columns
         ) {
             val map = mutableMapOf<DeckChipKey, Offset>()
             safeCategories.forEachIndexed { idx, cat ->
-                val col = idx % 4
-                val row = idx / 4
+                val col = idx % columns
+                val row = idx / columns
                 map[DeckChipKey(false, cat)] =
                     Offset(col * (chipW + gap).value, row * (chipH + gap).value)
             }
             monthList.forEachIndexed { idx, m ->
                 val slotInfo = monthSlotInfos[idx]
-                val col = slotInfo.slotIndex % 4
-                val row = slotInfo.slotIndex / 4
+                val col = slotInfo.slotIndex % columns
+                val row = slotInfo.slotIndex / columns
                 val yearStaggerX = if (slotInfo.isStackedInYear) slotInfo.stackLayer * 2f else 0f
                 val yearStaggerY = if (slotInfo.isStackedInYear) slotInfo.stackLayer * 3f else 0f
                 map[DeckChipKey(true, m)] = Offset(
