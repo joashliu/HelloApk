@@ -10203,7 +10203,12 @@ fun CalendarContent(
                     Column(
                         Modifier
                             .fillMaxSize()
-                            .verticalScroll(bodyScrollState, enabled = needsBodyScroll)
+                            // ★ 73.23 橫屏金額模式零垂直滾動：連 verticalScroll
+                            // 都唔掛，唔留 overscroll 餘量；項目/圖標照舊
+                            .then(
+                                if (isLandscapeCal && displayMode == 0) Modifier
+                                else Modifier.verticalScroll(bodyScrollState, enabled = needsBodyScroll)
+                            )
                     ) {
                         Column(
                             Modifier
@@ -10538,7 +10543,9 @@ fun CalendarContent(
                         }
 
                         // 日曆
-                        val needsSplitGridScroll = fullGridHeightPx * landscapeGridScale > visibleGridH + 1f
+                        // ★ 73.23 橫屏金額模式完全禁止上下移動，少少都唔得
+                        val needsSplitGridScroll = !(isLandscapeCal && displayMode == 0) &&
+                            fullGridHeightPx * landscapeGridScale > visibleGridH + 1f
                         LaunchedEffect(needsSplitGridScroll) {
                             if (!needsSplitGridScroll && splitGridScrollState.value != 0) {
                                 splitGridScrollState.scrollTo(0)
@@ -10643,9 +10650,13 @@ fun CalendarContent(
                             Column(
                                 Modifier
                                     .fillMaxWidth()
-                                    .verticalScroll(
-                                        splitGridScrollState,
-                                        enabled = p < 0.01f && needsSplitGridScroll
+                                    // ★ 73.23 橫屏金額模式唔掛 verticalScroll，零 overscroll
+                                    .then(
+                                        if (isLandscapeCal && displayMode == 0) Modifier
+                                        else Modifier.verticalScroll(
+                                            splitGridScrollState,
+                                            enabled = p < 0.01f && needsSplitGridScroll
+                                        )
                                     )
                                     .offset { IntOffset(monthSwipeOffsetPx.roundToInt(), correction.roundToInt()) }
                                     .padding(bottom = if (!needsSplitGridScroll) 0.dp else if (isLandscapeCal) 12.dp else 88.dp)
