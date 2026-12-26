@@ -8439,7 +8439,20 @@ private fun LandscapeStatsRail(
                 }
             }
         }
-        if (filterExtra != null) {
+        // ★ 73.28 入／出篩選左欄卡片大小流暢無縫過渡：資訊泡
+        // expand/shrink spring 動畫，三粒泡泡 weight 跟住平滑變大細，
+        // 唔閃一下；退出時保留最後內容做收起動畫
+        var lastFilterExtra by remember { mutableStateOf<String?>(null) }
+        if (filterExtra != null) lastFilterExtra = filterExtra
+        androidx.compose.animation.AnimatedVisibility(
+            visible = filterExtra != null,
+            enter = androidx.compose.animation.expandVertically(
+                animationSpec = spring(dampingRatio = 0.9f, stiffness = 300f),
+                expandFrom = Alignment.Top) + fadeIn(tween(200)),
+            exit = androidx.compose.animation.shrinkVertically(
+                animationSpec = spring(dampingRatio = 0.9f, stiffness = 340f),
+                shrinkTowards = Alignment.Top) + fadeOut(tween(150))
+        ) {
             // ★ 73.25 資訊泡分行排：一項一行（筆數／間隔／均時分開），
             // 左標籤右數值，唔再塞埋一串睇到亂
             Column(
@@ -8453,7 +8466,7 @@ private fun LandscapeStatsRail(
             ) {
                 // ★ 73.28 左標題同右數值顏色統一、深色啲（TEXT_PRIMARY），
                 // 唔好標題淺色過數值
-                filterExtra.split(" · ").forEach { item ->
+                (filterExtra ?: lastFilterExtra ?: "").split(" · ").forEach { item ->
                     val parts = item.split(" ", limit = 2)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
