@@ -9582,13 +9582,15 @@ fun CalendarContent(
     // 73.19 Joash 明講：淨金額模式先一版塞晒唔使滑；項目/圖標模式
     // 格仔自然高度完整展開，唔逼埋，允許上下滑動睇更多日期
     val landscapeGridScale = if (!isLandscapeCal || totalRows <= 0 || displayMode != 0) 1f else {
-        // ★ 73.19 底邊距再減少、格仔再貼底：淨扣星期行32＋頂部安全24＋底4，
-        // 唔再預留還款橫額／大底邊距；用最高行做基準，成個月一版睇晒、底行唔切
-        val availDp = (configurationCal.screenHeightDp - 32 - 24 - 4).coerceAtLeast(100)
-        // 73.19 項目模式：按全部行總高分配（唔用最高行平均），
-        // 高行分多啲、低行分少啲，總高用晒可用高度貼底，內容唔 cut
-        val totalBaseDp = with(density) { rowHeightsPx.sum().toDp().value } + 6f * (totalRows - 1)
-        if (totalBaseDp > 0f) (availDp / totalBaseDp).coerceIn(0.35f, 1.8f) else 1f
+        // ★ 73.20 金額模式最底行仲係睇唔晒（真機截圖底行切咗一半）：
+        // 舊公式只扣60dp，低估咗狀態欄／頂部安全區＋底部邊距實際佔位，
+        // 而且行距6dp唔跟scale縮，計入總高會令每行分多咗。
+        // 改扣星期行32＋頂部36＋底12，行距先扣走再除行高總和，
+        // 每行再壓縮矮啲，成個月一版完整睇晒、唔使滾動
+        val availDp = (configurationCal.screenHeightDp - 32 - 36 - 12).coerceAtLeast(100)
+        val rowsBaseDp = with(density) { rowHeightsPx.sum().toDp().value }
+        val spacingDp = 6f * (totalRows - 1).coerceAtLeast(0)
+        if (rowsBaseDp > 0f) ((availDp - spacingDp) / rowsBaseDp).coerceIn(0.3f, 1.8f) else 1f
     }
 
     val fullGridHeightPx = remember(rowHeightsPx, totalRows, gridSpacingPx) {
@@ -15531,11 +15533,13 @@ fun PivotContent(
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp)
+                // ★ 73.20 橫屏透視最左最右 padding 減細：底邊距16→4，
+                // 左欄收窄配合，表格左右貼邊啲用盡闊度；直屏16不變
+                .padding(horizontal = if (isLandscapePivot) 4.dp else 16.dp)
                 .then(
                     // ★ 73.13 橫屏透視左欄：年份/總計/類別搬左欄，
                     // 表格用盡高度，右留 FAB 位；直屏原樣
-                    if (isLandscapePivot) Modifier.padding(start = 104.dp, end = 12.dp)
+                    if (isLandscapePivot) Modifier.padding(start = 100.dp, end = 4.dp)
                     else Modifier
                 )
                 .padding(
@@ -15802,8 +15806,8 @@ fun PivotContent(
 
         if (isLandscapePivot) {
             Column(
-                Modifier.align(Alignment.TopStart).width(112.dp)
-                    .fillMaxHeight().padding(start = 8.dp, top = 8.dp, bottom = 12.dp)
+                Modifier.align(Alignment.TopStart).width(100.dp)
+                    .fillMaxHeight().padding(start = 4.dp, top = 8.dp, bottom = 12.dp)
             ) {
                 pivotUi.availableYears.forEach { y ->
                     val selected = y == pivotUi.selectedYear
