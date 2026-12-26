@@ -6382,7 +6382,9 @@ fun LedgerContent(
             }
         }
         val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
-        if (rememberIsLandscapeWide()) {
+        if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            // ★ 73.29 橫屏日期選擇器：淨用方向判斷，唔再要求闊度>=600dp
+            // （73.28 用 rememberIsLandscapeWide，真機橫屏仍出舊直向彈窗）
             // ★ 73.28 橫屏日期選擇器重新設計：左邊大日期、右邊月曆格、
             // 底部取消／確定掣完整可見（原本直向 DatePicker 橫屏底部裁切㩒唔到）
             var selYear by remember(initialKey) { mutableIntStateOf(parsedInit?.year ?: currentYear) }
@@ -6572,7 +6574,12 @@ fun LedgerContent(
             if (listViewportTopInRoot == 0f && rootTopInRoot == 0f) return@derivedStateOf null
             val pinRootY = if (filterMode) {
                 if (headerHeightPx <= 0f) return@derivedStateOf null
-                headerTopInRoot + headerHeightPx
+                // ★ 73.29 橫屏篩選：列表 contentPadding 頂 = header 底+8dp，
+                // 篩選區收起時 pin 線同 Header 一齊上移，Header 永遠差 8dp
+                // 到唔到 pin 線、唔識凍結俾裁走。判斷線加返 8dp，Header
+                // 一貼住篩選區底就凍結；直屏唔郁。
+                headerTopInRoot + headerHeightPx +
+                    if (isLandscapeLedger) with(density) { 8.dp.toPx() } else 0f
             } else if (isLandscapeLedger) {
                 // ★ 73.24 橫屏：TopStats 已搬去左欄，右欄頂就係快速輸入；
                 // 日期 Header 停右欄頂（root＋狀態欄 inset＋3dp），唔跟左欄底。
@@ -6723,7 +6730,12 @@ fun LedgerContent(
             statusInsetPxForPin +
             // ★ 73.24 橫屏冇 TopStats 喺右欄頂，下限唔再預 42dp chips 高
             with(density) { if (isLandscapeLedger && !filterMode) 3.dp.toPx() else 42.dp.toPx() }
-        maxOf(
+        // ★ 73.29 橫屏篩選：帶頂用最新量度嘅 header 底，唔用
+        // clampedPinRootY 嘅 max(舊快照,最新)——篩選區收起後舊快照
+        // pin 位低好多，夾住帶頂落去下面，帶高俾下一個 Header 計到 0，
+        // 置頂 Header 成個消失、真 Header 碌走俾裁一半（真機截圖）。
+        if (isLandscapeLedger && filterMode) freshPinRootY
+        else maxOf(
             LayerMath.clampedPinRootY(state.pinRootY, freshPinRootY),
             if (filterMode) 0f else minPinRootY
         )
@@ -7859,7 +7871,11 @@ fun LedgerContent(
                 val nextRootY = if (nextVisible != null) {
                     LayerMath.itemRootY(listViewportTopInRoot, info.beforeContentPadding, nextVisible.offset)
                 } else null
-                LayerMath.livePinnedGeometry(nextRootY, bandTop, headerHeightPxForBand, maxBandPx)
+                // ★ 73.29 橫屏篩選：下一個 Header 位置計到去帶頂上面
+                // （量度未更新）唔准令帶高變 0 消失，當佢未埋身處理
+                val safeNextRootY = if (isLandscapeLedger && filterMode &&
+                    nextRootY != null && nextRootY <= bandTop) null else nextRootY
+                LayerMath.livePinnedGeometry(safeNextRootY, bandTop, headerHeightPxForBand, maxBandPx)
             }
             val pinnedStat = dayStats[pinnedKey] ?: DayStat(0.0, 0.0, false)
             Box(
