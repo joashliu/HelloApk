@@ -8343,19 +8343,21 @@ private fun LandscapeStatsRail(
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
+                // ★ 73.28 左標題同右數值顏色統一、深色啲（TEXT_PRIMARY），
+                // 唔好標題淺色過數值
                 filterExtra.split(" · ").forEach { item ->
                     val parts = item.split(" ", limit = 2)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = if (parts.size > 1) parts[0] else item,
                             fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                            color = TEXT_TERTIARY, maxLines = 1,
+                            color = TEXT_PRIMARY, maxLines = 1,
                             modifier = Modifier.weight(1f)
                         )
                         if (parts.size > 1) Text(
                             text = parts[1],
                             fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                            color = TEXT_SECONDARY, maxLines = 1
+                            color = TEXT_PRIMARY, maxLines = 1
                         )
                     }
                 }
