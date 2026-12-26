@@ -1,6 +1,8 @@
 package com.example.hello
 
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
@@ -3494,15 +3496,23 @@ LaunchedEffect(showKeyboard) {
             )
 
             // ===== 4 個頁面容器（🟢 下拉檢查 GitHub 更新） =====
-            PullToRefreshBox(
-                isRefreshing = gitHubUpdate.isChecking,
-                onRefresh = {
-                    // 轉場中唔好觸發，避免動畫打架
-                    if (leavingPage == null) {
-                        gitHubUpdate.triggerCheck(context, scope)
-                    }
-                },
+            // ★ 73.23：淨係記賬頁（page 0）先允許下拉檢查更新；
+            // 比較／月曆／透視下拉唔觸發、唔顯示 refresh 指示。
+            // PullToRefreshBox 呢版冇 enabled，改用 pullToRefresh modifier。
+            val pullRefreshState = rememberPullToRefreshState()
+            val pullRefreshEnabled = currentPage == 0 && leavingPage == null
+            Box(
                 modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()
+                    .pullToRefresh(
+                        isRefreshing = gitHubUpdate.isChecking && currentPage == 0,
+                        state = pullRefreshState,
+                        onRefresh = {
+                            if (pullRefreshEnabled) {
+                                gitHubUpdate.triggerCheck(context, scope)
+                            }
+                        },
+                        enabled = pullRefreshEnabled
+                    )
             ) {
                 Box(Modifier.fillMaxSize().drawWithContent {
                     // 唔好喺 draw 階段寫 state（72.6 navBlurFrame++）：每幀寫入
@@ -3674,7 +3684,15 @@ LaunchedEffect(showKeyboard) {
                     }
                 }
                 }   // 🟢 閉合內層 Box(Modifier.fillMaxSize())
-            }       // 🟢 閉合 PullToRefreshBox
+                // ★ 73.23：refresh 指示淨係記賬頁顯示
+                if (currentPage == 0) {
+                    PullToRefreshDefaults.Indicator(
+                        state = pullRefreshState,
+                        isRefreshing = gitHubUpdate.isChecking,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                }
+            }       // 🟢 閉合 pullToRefresh Box
         }   // 閉合內容 Column
             if (isLandscapeWide) {
                 LandscapeNavRail(
