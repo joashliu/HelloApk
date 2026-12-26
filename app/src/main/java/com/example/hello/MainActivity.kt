@@ -11260,7 +11260,7 @@ fun CalendarContent(
                     // 闊度同透明度跟收窄進度一齊收，月份拍緊置中
                     val arrowWidth = (28f * (1f - calLeftShrinkP)).dp
                     val arrowAlpha = 1f - calLeftShrinkP
-                    Surface(onClick = { monthDirection = -1; onMonthChange(shiftMonthKey(currentMonthKey, -1)) },
+                    if (calLeftShrinkP < 0.99f) Surface(onClick = { if (calLeftShrinkP < 0.5f) { monthDirection = -1; onMonthChange(shiftMonthKey(currentMonthKey, -1)) } },
                         modifier = Modifier.width(arrowWidth).height(28.dp)
                             .clipToBounds().graphicsLayer { alpha = arrowAlpha },
                         shape = CircleShape, color = SURFACE_CARD,
@@ -11272,7 +11272,7 @@ fun CalendarContent(
                         Text("${month}月", fontSize = (22f - 2f * calLeftShrinkP).sp,
                             fontWeight = FontWeight.Bold, color = TEXT_PRIMARY, maxLines = 1)
                     }
-                    Surface(onClick = { monthDirection = 1; onMonthChange(shiftMonthKey(currentMonthKey, 1)) },
+                    if (calLeftShrinkP < 0.99f) Surface(onClick = { if (calLeftShrinkP < 0.5f) { monthDirection = 1; onMonthChange(shiftMonthKey(currentMonthKey, 1)) } },
                         modifier = Modifier.width(arrowWidth).height(28.dp)
                             .clipToBounds().graphicsLayer { alpha = arrowAlpha },
                         shape = CircleShape, color = SURFACE_CARD,
