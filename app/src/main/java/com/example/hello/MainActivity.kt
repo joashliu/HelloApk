@@ -14524,44 +14524,7 @@ fun CalendarDayCell(
                     }
                 }
                 1 -> {
-                    if (isSelected) {
-                        val count = records.size
-                        val summaryText = when {
-                            count == 0 -> ""
-                            count == 1 -> records.first().note.ifBlank { "(無)" }
-                            else -> "${count} 筆"
-                        }
-                        if (summaryText.isNotEmpty()) {
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(((if (cellCompact) 13f else 16f) * contentScale.coerceIn(0.55f, 1.4f)).dp)
-                                    .padding(horizontal = 2.dp)
-                            ) {
-                                FadedText(
-                                    text = summaryText,
-                                    color = TEXT_PRIMARY,
-                                    fontSize = (9f * contentScale.coerceIn(0.7f, 1.25f)).sp,
-                                    fontWeight = FontWeight.Medium,
-                                    fadeWidth = 6.dp,
-                                    modifier = Modifier.weight(1f).alignByBaseline()
-                                )
-                                if (absNet > 0) {
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = summary.compactNet,
-                                        fontSize = (9f * contentScale.coerceIn(0.7f, 1.25f)).sp,
-                                        lineHeight = 11.sp,
-                                        color = if (net >= 0) COLOR_INCOME else COLOR_EXPENSE,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.alignByBaseline()
-                                    )
-                                }
-                            }
-                        }
-                    } else {
+                    // ★ 73.25 項目模式選日後保留原本項目列表，唔變「X筆 金額」（直橫屏一樣）
                         summary.sortedAsc.forEach { r ->
                             Row(Modifier.fillMaxWidth().height(((if (cellCompact) 13f else 16f) * contentScale.coerceIn(0.55f, 1.4f)).dp)) {
                                 FadedText(
@@ -14590,7 +14553,6 @@ fun CalendarDayCell(
                             }
                         }
                         Spacer(Modifier.height(4.dp))
-                    }
                 }
                 2 -> {
                     summary.chunked3.forEach { row ->
