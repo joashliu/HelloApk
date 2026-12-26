@@ -1752,7 +1752,9 @@ fun FanMenuOverlay(
     val boxPositionInRoot = remember { mutableStateOf(Offset.Zero) }
 
     val progress = progressProvider()
-    if (progress <= 0.001f) return
+    // ★ 73.31 唔准 early-return：Box 要常駐量度 boxPositionInRoot，
+    // 否則旋轉後第一次開 pie 嗰幀用返舊方向嘅位置，畫出嚟嘅掣同
+    // 手指位置對唔上。progress=0 時淨係唔畫掣，Box 本身唔食觸控。
 
     val centerRoot = centerProvider()
     val center = centerRoot - boxPositionInRoot.value
@@ -1799,7 +1801,7 @@ fun FanMenuOverlay(
                 boxPositionInRoot.value = coords.boundsInRoot().topLeft
             }
     ) {
-        FAN_MENU_ACTIONS.forEachIndexed { i, action ->
+        if (progress > 0.001f) FAN_MENU_ACTIONS.forEachIndexed { i, action ->
             val angle = arcCenterAngle - 60f + i * 40f
             val angleRad = Math.toRadians(angle.toDouble())
             val currentRadius = radiusPx * progress
@@ -6261,29 +6263,34 @@ fun LedgerContent(
     val fanMenuProgress = animateFloatAsState(if (activeFanRecord != null) 1f else 0f, spring(0.65f, Spring.StiffnessMediumLow))
     val minFanRadiusPx = remember(density) { with(density) { 16.dp.toPx() } }
 
-    val handleFanStart = remember { { r: Record, offset: Offset -> activeFanRecord = r; fanMenuCenterState.value = offset; fanMenuTouchState.value = offset } }
-    val handleFanDrag = remember { { rootPos: Offset -> fanMenuTouchState.value = rootPos } }
+    // ★ 73.31 handleFan* 唔准用 remember{} 包住：remember 會凍結第一次
+    // composition 捕捉嘅 screenWidthPx。直屏開 App 再轉橫屏，放手判定
+    // 用返直屏闊度計 arc（center.x 超過舊闊度 → 誤判貼右邊 → 成條弧
+    // 轉 -80°），但 overlay 畫掣用即時闊度（0°），結果手指喺複製判
+    // 篩選、編輯判刪除、篩選／刪除喺判定弧外冇反應。唔包 remember，
+    // 每次 recomposition 都捕捉最新闊度；item 嗰邊用 rememberUpdatedState
+    // 攞最新 lambda，高亮同放手用同一組 center/touch/arc/radius。
+    val handleFanStart = { r: Record, offset: Offset -> activeFanRecord = r; fanMenuCenterState.value = offset; fanMenuTouchState.value = offset }
+    val handleFanDrag = { rootPos: Offset -> fanMenuTouchState.value = rootPos }
     val latestOnCopy by rememberUpdatedState(onCopyClick)
     val latestOnEdit by rememberUpdatedState(onEditClick)
     val latestOnFilterByName by rememberUpdatedState(onFilterByName)
     val latestOnDelete by rememberUpdatedState(onDeleteClick)
 
-    val handleFanEnd = remember {
-        {
-            val center = fanMenuCenterState.value
-            val arcCenterAngle = fanArcCenterAngle(center.x, screenWidthPx, fanEdgeThreshold)
-            val hovered = getHoveredActionIndexWithCenter(center, fanMenuTouchState.value, minFanRadiusPx, arcCenterAngle, fanRadiusPx, with(density) { 56.dp.toPx() })
-            val targetRecord = activeFanRecord
-            activeFanRecord = null
-            if (targetRecord != null && hovered != null) {
-                scope.launch {
-                    delay(120)
-                    when (hovered) {
-                        0 -> latestOnCopy(targetRecord)
-                        1 -> latestOnEdit(targetRecord)
-                        2 -> latestOnFilterByName(targetRecord.note)
-                        3 -> latestOnDelete(targetRecord)
-                    }
+    val handleFanEnd = {
+        val center = fanMenuCenterState.value
+        val arcCenterAngle = fanArcCenterAngle(center.x, screenWidthPx, fanEdgeThreshold)
+        val hovered = getHoveredActionIndexWithCenter(center, fanMenuTouchState.value, minFanRadiusPx, arcCenterAngle, fanRadiusPx, with(density) { 56.dp.toPx() })
+        val targetRecord = activeFanRecord
+        activeFanRecord = null
+        if (targetRecord != null && hovered != null) {
+            scope.launch {
+                delay(120)
+                when (hovered) {
+                    0 -> latestOnCopy(targetRecord)
+                    1 -> latestOnEdit(targetRecord)
+                    2 -> latestOnFilterByName(targetRecord.note)
+                    3 -> latestOnDelete(targetRecord)
                 }
             }
         }
@@ -9977,35 +9984,31 @@ fun CalendarContent(
     val latestOnEditCal by rememberUpdatedState(onEditClick)
     val latestOnFilterCal by rememberUpdatedState(onFilterClick)
     val latestOnDeleteCal by rememberUpdatedState(onDeleteClick)
-    val handleFanStartCal = remember {
-        { r: Record, offset: Offset ->
-            activeFanRecord = r
-            fanMenuCenterState.value = offset
-            fanMenuTouchState.value = offset
-        }
+    // ★ 73.31 同記賬頁：唔包 remember{}，唔凍結舊方向 screenWidthPxCal，
+    // 放手判定同 overlay 高亮用同一組最新參數。
+    val handleFanStartCal = { r: Record, offset: Offset ->
+        activeFanRecord = r
+        fanMenuCenterState.value = offset
+        fanMenuTouchState.value = offset
     }
-    val handleFanDragCal = remember {
-        { rootPos: Offset -> fanMenuTouchState.value = rootPos }
-    }
-    val handleFanEndCal = remember {
-        {
-            val center = fanMenuCenterState.value
-            val arcCenterAngle = fanArcCenterAngle(center.x, screenWidthPxCal, fanEdgeThresholdCal)
-            val hovered = getHoveredActionIndexWithCenter(
-                center, fanMenuTouchState.value, minFanRadiusPxCal,
-                arcCenterAngle, fanRadiusPxCal, with(densityCal) { 56.dp.toPx() }
-            )
-            val targetRecord = activeFanRecord
-            activeFanRecord = null
-            if (targetRecord != null && hovered != null) {
-                scopeCal.launch {
-                    delay(120)
-                    when (hovered) {
-                        0 -> latestOnCopyCal(targetRecord)
-                        1 -> latestOnEditCal(targetRecord)
-                        2 -> latestOnFilterCal(targetRecord)
-                        3 -> latestOnDeleteCal(targetRecord)
-                    }
+    val handleFanDragCal = { rootPos: Offset -> fanMenuTouchState.value = rootPos }
+    val handleFanEndCal = {
+        val center = fanMenuCenterState.value
+        val arcCenterAngle = fanArcCenterAngle(center.x, screenWidthPxCal, fanEdgeThresholdCal)
+        val hovered = getHoveredActionIndexWithCenter(
+            center, fanMenuTouchState.value, minFanRadiusPxCal,
+            arcCenterAngle, fanRadiusPxCal, with(densityCal) { 56.dp.toPx() }
+        )
+        val targetRecord = activeFanRecord
+        activeFanRecord = null
+        if (targetRecord != null && hovered != null) {
+            scopeCal.launch {
+                delay(120)
+                when (hovered) {
+                    0 -> latestOnCopyCal(targetRecord)
+                    1 -> latestOnEditCal(targetRecord)
+                    2 -> latestOnFilterCal(targetRecord)
+                    3 -> latestOnDeleteCal(targetRecord)
                 }
             }
         }
