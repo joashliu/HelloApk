@@ -9048,11 +9048,10 @@ fun FilterDeckArea(
         val monthSlotInfos = monthLayout.first
         val totalMonthSlots = monthLayout.second
         val monthRows = (totalMonthSlots + columns - 1) / columns
-        val hasStackedLayers = monthSlotInfos.any { it.isStackedInYear && it.stackLayer > 0 }
 
+        // ★ 73.30 年份收起唔再露層次邊，唔使再預多 2dp 畀後面嗰層
         val expandedHeight = (catRows * (chipH + gap).value).dp + 8.dp +
-            (monthRows * (chipH + gap).value).dp +
-            if (hasStackedLayers) 2.dp else 0.dp
+            (monthRows * (chipH + gap).value).dp
         val collapsedHeight = chipH + 8.dp
         val density = LocalDensity.current
         LaunchedEffect(expandedHeight, collapsedHeight) {
@@ -9082,8 +9081,9 @@ fun FilterDeckArea(
                 val slotInfo = monthSlotInfos[idx]
                 val col = slotInfo.slotIndex % columns
                 val row = slotInfo.slotIndex / columns
-                val yearStaggerX = if (slotInfo.isStackedInYear) slotInfo.stackLayer * 2f else 0f
-                val yearStaggerY = if (slotInfo.isStackedInYear) slotInfo.stackLayer * 3f else 0f
+                // ★ 73.30 堆疊改箭嘴：年份收起唔再露層次邊，後面月份完全藏喺面嗰張後面
+                val yearStaggerX = 0f
+                val yearStaggerY = 0f
                 map[DeckChipKey(true, m)] = Offset(
                     col * (chipW + gap).value + yearStaggerX,
                     monthStartY + row * (chipH + gap).value + yearStaggerY
@@ -9096,15 +9096,13 @@ fun FilterDeckArea(
             selectedCategory, selectedMonth, catDeckX, monthDeckX
         ) {
             val map = mutableMapOf<DeckChipKey, Offset>()
-            safeCategories.forEachIndexed { idx, cat ->
-                val staggerX = if (cat == selectedCategory) 0f else (idx % 3) * 2f
-                val staggerY = if (cat == selectedCategory) 0f else (idx % 3) * 3f
-                map[DeckChipKey(false, cat)] = Offset(catDeckX + staggerX, staggerY)
+            // ★ 73.30 收起唔再堆疊露邊：全部收埋去同一位，非已選跟收起進度淡走，
+            // 淨留已選一張，右邊加箭嘴示意可以展開
+            safeCategories.forEach { cat ->
+                map[DeckChipKey(false, cat)] = Offset(catDeckX, 0f)
             }
-            monthList.forEachIndexed { idx, m ->
-                val staggerX = if (m == selectedMonth) 0f else (idx % 3) * 2f
-                val staggerY = if (m == selectedMonth) 0f else (idx % 3) * 3f
-                map[DeckChipKey(true, m)] = Offset(monthDeckX + staggerX, staggerY)
+            monthList.forEach { m ->
+                map[DeckChipKey(true, m)] = Offset(monthDeckX, 0f)
             }
             map.toMap()
         }
@@ -9218,7 +9216,8 @@ fun FilterDeckArea(
                                     lerp(expPos.y, collPos.y, progress) else pos.y
                                 translationX = px.dp.toPx()
                                 translationY = py.dp.toPx()
-                                this.alpha = alpha
+                                // 非已選收起時淡走，唔留堆疊層次
+                                this.alpha = alpha * if (isSelected) 1f else (1f - progress)
                             }
                             .width(chipW)
                             .height(chipH)
@@ -9226,6 +9225,7 @@ fun FilterDeckArea(
                         AnimatedFilterChip(
                             selected = isSelected,
                             label = cat ?: "全部",
+                            showArrow = !isExpanded && isSelected,
                             // ★ 73.30 篩選類別 chips 前面加對應 icon（跟返 CATEGORY_STYLES，
                             // 「全部」用 Category）；月份 chips 唔加
                             icon = cat?.let { CATEGORY_STYLES[it]?.icon } ?: Icons.Default.Category,
@@ -9285,7 +9285,13 @@ fun FilterDeckArea(
                                     lerp(expPos.y, collPos.y, progress) else pos.y
                                 translationX = px.dp.toPx()
                                 translationY = py.dp.toPx()
-                                this.alpha = alpha
+                                // 非已選收起淡走；年份堆疊後面月份完全唔露邊
+                                this.alpha = alpha * when {
+                                    slotInfo != null && isExpanded && slotInfo.isStackedInYear ->
+                                        if (slotInfo.isYearStackTop) 1f else 0f
+                                    isSelected -> 1f
+                                    else -> (1f - progress)
+                                }
                             }
                             .width(chipW)
                             .height(chipH)
@@ -9293,6 +9299,8 @@ fun FilterDeckArea(
                         AnimatedFilterChip(
                             selected = isSelected,
                             label = chipLabel,
+                            showArrow = (!isExpanded && isSelected) ||
+                                (isExpanded && slotInfo?.isStackedInYear == true && slotInfo.isYearStackTop),
                             fillWidth = true,
                             onClick = {
                                 if (isCurrent && slotInfo != null) {
@@ -11414,22 +11422,17 @@ fun CalendarContent(
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                // 類別真堆疊：已選最面，後面露邊；㩒落展開揀
+                // ★ 73.30 堆疊改箭嘴：收起淨留已選一張，右邊箭嘴，唔再露層次邊
                 val deckKeys = listOf<String?>(null) + visibleCategories
-                Box(Modifier.fillMaxWidth().height(48.dp)) {
-                    deckKeys.take(4).forEachIndexed { i, cat ->
-                        Box(
-                            Modifier.offset(x = (i * 3).dp, y = (i * 3).dp)
-                                .width(deckChipWidth).zIndex((4 - i).toFloat())
-                        ) {
-                            CalendarFilterChip(
-                                modifier = Modifier.fillMaxWidth(),
-                                selected = i == 0,
-                                label = if (i == 0) (filterCategory ?: "全部") else (cat ?: "全部"),
-                                onClick = { calDeckExpanded = !calDeckExpanded }
-                            )
-                        }
-                    }
+                Box(Modifier.fillMaxWidth().height(40.dp)) {
+                    CalendarFilterChip(
+                        modifier = Modifier.width(deckChipWidth),
+                        selected = true,
+                        label = filterCategory ?: "全部",
+                        showArrow = true,
+                        arrowExpanded = calDeckExpanded,
+                        onClick = { calDeckExpanded = !calDeckExpanded }
+                    )
                 }
                 // ★ 73.15 堆疊展開流暢動畫（跟篩選頁一樣 expand+fade spring）
                 androidx.compose.animation.AnimatedVisibility(
@@ -11465,28 +11468,35 @@ fun CalendarContent(
                     }
                 }
                 Spacer(Modifier.height(14.dp))
-                // ★ 73.15 金額／項目／圖標 Toggle 同類別一樣堆疊卡，㩒開流暢展開
+                // ★ 73.30 金額／項目／圖標收起淨留已選一張，右邊箭嘴，唔再堆疊露邊
                 var modeDeckExpanded by remember { mutableStateOf(false) }
-                val orderedModes = SEGMENTED_MODES.sortedByDescending { it.third == displayMode }
-                Box(Modifier.fillMaxWidth().height(48.dp)) {
-                    orderedModes.take(3).forEachIndexed { i, (label, icon, mode) ->
-                        Surface(
-                            onClick = { modeDeckExpanded = !modeDeckExpanded },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (i == 0) BRAND_PRIMARY else SURFACE_CARD,
-                            border = if (i == 0) null else BorderStroke(0.5.dp, DIVIDER_COLOR),
-                            modifier = Modifier.offset(x = (i * 3).dp, y = (i * 3).dp)
-                                .width(deckChipWidth).height(40.dp).zIndex((3 - i).toFloat())
-                        ) {
-                            Row(Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Icon(icon, label,
-                                    tint = if (i == 0) Color(0xFFFDFDFD) else TEXT_SECONDARY,
-                                    modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                                    color = if (i == 0) Color(0xFFFDFDFD) else TEXT_SECONDARY)
-                            }
+                val currentMode = SEGMENTED_MODES.firstOrNull { it.third == displayMode }
+                    ?: SEGMENTED_MODES.first()
+                Box(Modifier.fillMaxWidth().height(40.dp)) {
+                    Surface(
+                        onClick = { modeDeckExpanded = !modeDeckExpanded },
+                        shape = RoundedCornerShape(14.dp),
+                        color = BRAND_PRIMARY,
+                        modifier = Modifier.width(deckChipWidth).height(40.dp)
+                    ) {
+                        Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(currentMode.second, currentMode.first,
+                                tint = Color(0xFFFDFDFD),
+                                modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(currentMode.first, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                color = Color(0xFFFDFDFD))
+                            Spacer(Modifier.weight(1f))
+                            val modeArrowRotation by animateFloatAsState(
+                                targetValue = if (modeDeckExpanded) 180f else 0f,
+                                animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                label = "modeDeckArrow"
+                            )
+                            Icon(Icons.Default.KeyboardArrowDown, "展開",
+                                tint = Color(0xFFFDFDFD),
+                                modifier = Modifier.size(18.dp)
+                                    .graphicsLayer { rotationZ = modeArrowRotation })
                         }
                     }
                 }
@@ -13306,6 +13316,7 @@ fun AnimatedFilterChip(
     modifier: Modifier = Modifier, fillWidth: Boolean = false,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     iconTint: Color? = null,
+    showArrow: Boolean = false,
 ) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
@@ -13341,6 +13352,12 @@ fun AnimatedFilterChip(
                     color = textColor, fontWeight = fontWeight,
                     style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)))
             }
+            if (showArrow) {
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "展開",
+                    tint = textColor,
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                        .padding(end = 3.dp).size(16.dp))
+            }
         }
     }
 }
@@ -13349,6 +13366,8 @@ fun AnimatedFilterChip(
 fun CalendarFilterChip(
     selected: Boolean, label: String, onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    showArrow: Boolean = false,
+    arrowExpanded: Boolean = false,
 ) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
@@ -13391,6 +13410,18 @@ fun CalendarFilterChip(
                 fontWeight = fontWeight,
                 style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
             )
+            if (showArrow) {
+                val arrowRotation by animateFloatAsState(
+                    targetValue = if (arrowExpanded) 180f else 0f,
+                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                    label = "calendarChipArrow"
+                )
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "展開",
+                    tint = textColor,
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                        .padding(end = 2.dp).size(16.dp)
+                        .graphicsLayer { rotationZ = arrowRotation })
+            }
         }
     }
 }
@@ -16401,29 +16432,30 @@ fun PivotContent(
                 Modifier.align(Alignment.TopStart).width(100.dp)
                     .fillMaxHeight().padding(start = 4.dp, top = 8.dp, bottom = 12.dp)
             ) {
-                // ★ 73.28 年份選擇堆疊埋一齊（好似月曆類別堆疊）：
-                // 已選年份最面，後面露邊；㩒落展開揀，揀完收埋
+                // ★ 73.30 年份收起淨留已選一張，右邊箭嘴，唔再堆疊露邊
                 var yearDeckExpanded by remember { mutableStateOf(false) }
-                val orderedYears = pivotUi.availableYears
-                    .sortedByDescending { it == pivotUi.selectedYear }
-                Box(Modifier.fillMaxWidth().height(48.dp)) {
-                    orderedYears.take(3).forEachIndexed { i, y ->
-                        Surface(
-                            onClick = { yearDeckExpanded = !yearDeckExpanded },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (i == 0) BRAND_PRIMARY else SURFACE_ELEVATED,
-                            border = if (i == 0) null
-                            else BorderStroke(0.5.dp, DIVIDER_COLOR),
-                            modifier = Modifier.offset(x = (i * 3).dp, y = (i * 3).dp)
-                                .width(88.dp).height(40.dp)
-                                .zIndex((3 - i).toFloat())
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    "$y", fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                                    color = if (i == 0) Color(0xFFFDFDFD) else TEXT_PRIMARY
-                                )
-                            }
+                Box(Modifier.fillMaxWidth().height(40.dp)) {
+                    Surface(
+                        onClick = { yearDeckExpanded = !yearDeckExpanded },
+                        shape = RoundedCornerShape(12.dp),
+                        color = BRAND_PRIMARY,
+                        modifier = Modifier.fillMaxWidth().height(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                "${pivotUi.selectedYear}", fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold, color = Color(0xFFFDFDFD)
+                            )
+                            val yearArrowRotation by animateFloatAsState(
+                                targetValue = if (yearDeckExpanded) 180f else 0f,
+                                animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                label = "yearDeckArrow"
+                            )
+                            Icon(Icons.Default.KeyboardArrowDown, "展開",
+                                tint = Color(0xFFFDFDFD),
+                                modifier = Modifier.align(Alignment.CenterEnd)
+                                    .padding(end = 3.dp).size(18.dp)
+                                    .graphicsLayer { rotationZ = yearArrowRotation })
                         }
                     }
                 }
