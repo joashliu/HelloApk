@@ -8335,10 +8335,11 @@ private fun LandscapeStatsRail(
             // ★ 73.25 資訊泡分行排：一項一行（筆數／間隔／均時分開），
             // 左標籤右數值，唔再塞埋一串睇到亂
             Column(
+                // ★ 73.27 左欄幾粒泡泡圓角統一 30dp（同結餘／收入／支出一樣）
                 modifier = Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(SURFACE_CARD.copy(alpha = 0.82f))
-                    .border(0.5.dp, DIVIDER_COLOR, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(30.dp))
+                    .background(SURFACE_CARD)
+                    .border(0.5.dp, DIVIDER_COLOR, RoundedCornerShape(30.dp))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
