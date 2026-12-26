@@ -14709,7 +14709,7 @@ fun CompareValueCell(
     }
 }
 
-// 73.19 比較頁開關：同時顯示/隱藏收入、百分比同餘額
+// 73.22 比較頁開關：開=收入+百分比+餘額；關=隱藏收入+百分比，底行改總支出
 @Composable
 fun PctBalanceToggle(selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
@@ -14722,7 +14722,7 @@ fun PctBalanceToggle(selected: Boolean, onClick: () -> Unit, modifier: Modifier 
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 Icons.Default.Percent,
-                contentDescription = if (selected) "隱藏收入、百分比同餘額" else "顯示收入、百分比同餘額",
+                contentDescription = if (selected) "隱藏收入同百分比，底行顯示總支出" else "顯示收入、百分比同餘額",
                 tint = if (selected) Color(0xFFFDFDFD) else TEXT_SECONDARY,
                 modifier = Modifier.size(22.dp)
             )
@@ -14760,7 +14760,7 @@ fun CompareContent(
     val monthlyKeysThisYear = compareUi.monthlyKeysThisYear
     // false = 兩個月對比；true = 一次顯示全年各月欄
     var showAllMonths by rememberSaveable { mutableStateOf(false) }
-    // 73.19：收入＋百分比＋餘額同時顯示/隱藏，fraction 驅動表格流暢收放
+    // 73.22：收入＋百分比跟 fraction 收放；底行常駐，餘額/總支出交叉淡入切換
     var showPctBalance by rememberSaveable { mutableStateOf(true) }
     val pctFraction by animateFloatAsState(
         targetValue = if (showPctBalance) 1f else 0f,
@@ -15003,28 +15003,48 @@ fun CompareContent(
                                     }
                                 }
                             }
-                            AnimatedVisibility(
-                                visible = showPctBalance,
-                                enter = expandVertically(spring(0.88f, 280f)) + fadeIn(tween(240)),
-                                exit = shrinkVertically(spring(0.88f, 280f)) + fadeOut(tween(180))
-                            ) {
+                            // 73.22 底行常駐唔再成行隱藏：開關開=餘額，關=總支出
+                            // （上便所有支出類別加埋）；標籤同數值交叉淡入，行高不變唔跳
                             Column {
                             HorizontalDivider(color = DIVIDER_COLOR, thickness = 0.5.dp)
                             Row(
                                 Modifier.fillMaxWidth().background(SURFACE_CARD).padding(horizontal = 10.dp, vertical = if (isLandscapeCompare) 6.dp else 14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                // ★ 餘額冇 icon，都要預留返 26.dp icon + 7.dp 間距，等「餘額」同上面類別文字對齊
+                                // ★ 底行冇 icon，預留 26.dp icon + 7.dp 間距對齊上面類別文字
                                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                                     Spacer(Modifier.size(26.dp))
                                     Spacer(Modifier.width(7.dp))
-                                    Text("餘額", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = BRAND_PRIMARY_DARK)
+                                    AnimatedContent(
+                                        targetState = showPctBalance,
+                                        transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
+                                        label = "bottomLabel"
+                                    ) { showBal ->
+                                        Text(if (showBal) "餘額" else "總支出", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = BRAND_PRIMARY_DARK, maxLines = 1)
+                                    }
                                 }
                                 Spacer(Modifier.weight(0.65f))
-                                CompareValueCell(balanceA, balanceA >= 0, null, animateValues, Modifier.weight(1.55f))
+                                val totalExpA = displayCategories.filter { it != INCOME_CATEGORY }.sumOf { sumLocal(it, selectedMonthA) }
+                                val totalExpB = displayCategories.filter { it != INCOME_CATEGORY }.sumOf { sumLocal(it, selectedMonthB) }
+                                AnimatedContent(
+                                    targetState = showPctBalance,
+                                    modifier = Modifier.weight(1.55f),
+                                    transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
+                                    label = "bottomValA"
+                                ) { showBal ->
+                                    if (showBal) CompareValueCell(balanceA, balanceA >= 0, null, animateValues)
+                                    else CompareValueCell(totalExpA, false, null, animateValues)
+                                }
                                 Spacer(Modifier.width(6.dp))
-                                CompareValueCell(balanceB, balanceB >= 0, null, animateValues, Modifier.weight(1.55f))
-                            }
+                                AnimatedContent(
+                                    targetState = showPctBalance,
+                                    modifier = Modifier.weight(1.55f),
+                                    transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
+                                    label = "bottomValB"
+                                ) { showBal ->
+                                    if (showBal) CompareValueCell(balanceB, balanceB >= 0, null, animateValues)
+                                    else CompareValueCell(totalExpB, false, null, animateValues)
+                                }
                             }
                             }
                         }
@@ -15180,14 +15200,10 @@ fun CompareContent(
                                     }
                                 }
                             }
-                            AnimatedVisibility(
-                                visible = showPctBalance,
-                                enter = expandVertically(spring(0.88f, 280f)) + fadeIn(tween(240)),
-                                exit = shrinkVertically(spring(0.88f, 280f)) + fadeOut(tween(180))
-                            ) {
+                            // 73.22 全年底行常駐：開關開=餘額，關=總支出，交叉淡入唔跳
                             Column {
                             HorizontalDivider(color = DIVIDER_COLOR, thickness = 0.5.dp)
-                            // 全年餘額列
+                            // 全年餘額/總支出列
                             Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -15202,12 +15218,19 @@ fun CompareContent(
                                 ) {
                                     Spacer(Modifier.size(22.dp))
                                     Spacer(Modifier.width(5.dp))
-                                    Text(
-                                        "餘額",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
-                                        color = BRAND_PRIMARY_DARK
-                                    )
+                                    AnimatedContent(
+                                        targetState = showPctBalance,
+                                        transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
+                                        label = "yearBottomLabel"
+                                    ) { showBal ->
+                                        Text(
+                                            if (showBal) "餘額" else "總支出",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            color = BRAND_PRIMARY_DARK,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                                 Row(
                                     Modifier
@@ -15222,27 +15245,39 @@ fun CompareContent(
                                             .filter { it != INCOME_CATEGORY }
                                             .sumOf { sumLocal(it, mk) }
                                         val bal = inc - exp
-                                        val balText = when {
-                                            bal == 0.0 && inc == 0.0 -> "—"
-                                            bal >= 0 -> formatAmountNoDecimal(bal)
-                                            else -> "(${formatAmountNoDecimal(abs(bal))})"
-                                        }
-                                        Text(
-                                            text = balText,
+                                        AnimatedContent(
+                                            targetState = showPctBalance,
                                             modifier = Modifier.width(monthColW),
-                                            textAlign = TextAlign.End,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = when {
-                                                bal > 0 -> COLOR_INCOME
-                                                bal < 0 -> COLOR_EXPENSE
-                                                else -> TEXT_TERTIARY
-                                            },
-                                            maxLines = 1
-                                        )
+                                            transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
+                                            label = "yearBottomVal_$mk"
+                                        ) { showBal ->
+                                            val (txt, col) = if (showBal) {
+                                                (when {
+                                                    bal == 0.0 && inc == 0.0 -> "—"
+                                                    bal >= 0 -> formatAmountNoDecimal(bal)
+                                                    else -> "(${formatAmountNoDecimal(abs(bal))})"
+                                                }) to (when {
+                                                    bal > 0 -> COLOR_INCOME
+                                                    bal < 0 -> COLOR_EXPENSE
+                                                    else -> TEXT_TERTIARY
+                                                })
+                                            } else {
+                                                // 總支出 = 上便所有支出類別加埋
+                                                (if (exp == 0.0) "—" else "(${formatAmountNoDecimal(exp)})") to
+                                                    (if (exp == 0.0) TEXT_TERTIARY else COLOR_EXPENSE)
+                                            }
+                                            Text(
+                                                text = txt,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                textAlign = TextAlign.End,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = col,
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
                                 }
-                            }
                             }
                             }
                         }
