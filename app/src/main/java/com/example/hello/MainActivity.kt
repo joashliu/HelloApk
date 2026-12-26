@@ -1673,6 +1673,28 @@ fun getDominantMutedColor(bitmap: Bitmap): Color {
     return Color(android.graphics.Color.HSVToColor(hsv))
 }
 
+// ★ 73.25 pie 幾何單一來源：畫掣、高亮、放手判定全部用同一條
+// arcCenterAngle（root 座標計），唔准各自用唔同座標系計 rotation，
+// 否則橫屏右欄偏移時高亮篩選、放手變刪除。
+fun fanArcCenterAngle(centerXRoot: Float, screenWidthPx: Float, edgeThresholdPx: Float): Float {
+    val leftSpace = centerXRoot
+    val rightSpace = screenWidthPx - centerXRoot
+    val rotation = when {
+        leftSpace < edgeThresholdPx -> (1f - leftSpace / edgeThresholdPx).coerceIn(0f, 1f) * 80f
+        rightSpace < edgeThresholdPx -> -(1f - rightSpace / edgeThresholdPx).coerceIn(0f, 1f) * 80f
+        else -> 0f
+    }
+    return -90f + rotation
+}
+
+fun fanButtonCenter(center: Offset, arcCenterAngle: Float, radiusPx: Float, index: Int): Offset {
+    val angleRad = Math.toRadians((arcCenterAngle - 60f + index * 40f).toDouble())
+    return Offset(
+        center.x + radiusPx * kotlin.math.cos(angleRad).toFloat(),
+        center.y + radiusPx * kotlin.math.sin(angleRad).toFloat()
+    )
+}
+
 fun getHoveredActionIndexWithCenter(
     center: Offset,
     touch: Offset,
@@ -1681,47 +1703,37 @@ fun getHoveredActionIndexWithCenter(
     radiusPx: Float,
     hitRadiusPx: Float
 ): Int? {
-    val dx = touch.x - center.x
-    val dy = touch.y - center.y
-    val distFromCenter = kotlin.math.hypot(dx, dy)
-
+    val distFromCenter = (touch - center).getDistance()
     if (distFromCenter < minRadiusPx) return null
 
-    val touchAngleRad = kotlin.math.atan2(dy, dx)
-    var touchAngleDeg = Math.toDegrees(touchAngleRad.toDouble()).toFloat()
-    if (touchAngleDeg < 0) touchAngleDeg += 360f
-
+    // ★ 73.25 指邊個就邊個：先計手指同四粒掣中心嘅實際距離，
+    // 最近嗰粒喺命中半徑內就係佢（舊版淨睇角度、容差 60°，
+    // 手指明明喺篩選掣上面，角度差少少就判咗刪除）。
     var bestIndex: Int? = null
-    var minAngleDiff = Float.MAX_VALUE
-
+    var bestDist = Float.MAX_VALUE
     for (i in 0 until 4) {
-        var btnAngle = arcCenterAngle - 60f + i * 40f
-        btnAngle = (btnAngle % 360f + 360f) % 360f
+        val d = (touch - fanButtonCenter(center, arcCenterAngle, radiusPx, i)).getDistance()
+        if (d < bestDist) { bestDist = d; bestIndex = i }
+    }
+    if (bestDist <= hitRadiusPx) return bestIndex
 
+    // 扇形後備：手指喺弧帶範圍內（唔太近中心、唔太遠）先用角度，
+    // 而且角度差唔可以大過掣距一半（20°），掃去弧外唔會誤觸刪除。
+    if (distFromCenter > radiusPx + hitRadiusPx) return null
+    var touchAngleDeg = Math.toDegrees(
+        kotlin.math.atan2(touch.y - center.y, touch.x - center.x).toDouble()
+    ).toFloat()
+    if (touchAngleDeg < 0) touchAngleDeg += 360f
+    var sectorIndex: Int? = null
+    var minAngleDiff = Float.MAX_VALUE
+    for (i in 0 until 4) {
+        var btnAngle = (arcCenterAngle - 60f + i * 40f) % 360f
+        if (btnAngle < 0) btnAngle += 360f
         var diff = kotlin.math.abs(touchAngleDeg - btnAngle)
         if (diff > 180f) diff = 360f - diff
-
-        if (diff < minAngleDiff) {
-            minAngleDiff = diff
-            bestIndex = i
-        }
+        if (diff < minAngleDiff) { minAngleDiff = diff; sectorIndex = i }
     }
-
-    if (minAngleDiff <= 60f) {
-        return bestIndex
-    }
-
-    for (i in 0 until 4) {
-        val angleRad = Math.toRadians((arcCenterAngle - 60f + i * 40f).toDouble())
-        val cx = center.x + radiusPx * kotlin.math.cos(angleRad).toFloat()
-        val cy = center.y + radiusPx * kotlin.math.sin(angleRad).toFloat()
-        val dist = (touch - Offset(cx, cy)).getDistance()
-        if (dist <= hitRadiusPx) {
-            return i
-        }
-    }
-
-    return null
+    return if (minAngleDiff <= 20f) sectorIndex else null
 }
 
 private val FAN_MENU_ACTIONS = listOf(
@@ -1742,7 +1754,8 @@ fun FanMenuOverlay(
     val progress = progressProvider()
     if (progress <= 0.001f) return
 
-    val center = centerProvider() - boxPositionInRoot.value
+    val centerRoot = centerProvider()
+    val center = centerRoot - boxPositionInRoot.value
     val currentTouch = touchProvider() - boxPositionInRoot.value
 
     val density = LocalDensity.current
@@ -1752,25 +1765,19 @@ fun FanMenuOverlay(
     val minRadiusPx = remember(density) { with(density) { 16.dp.toPx() } }
     val radiusPx = remember(density) { with(density) { 105.dp.toPx() } } 
     val halfBtnPx = remember(density) { with(density) { 24.dp.toPx() } }
-    val hitRadiusPx = remember(density) { with(density) { 40.dp.toPx() } }
 
-    val edgeThreshold = radiusPx + halfBtnPx
-    val leftSpace = center.x
-    val rightSpace = screenWidthPx - center.x
-    val rotation = when {
-        leftSpace < edgeThreshold -> (1f - leftSpace / edgeThreshold).coerceIn(0f, 1f) * 80f
-        rightSpace < edgeThreshold -> -(1f - rightSpace / edgeThreshold).coerceIn(0f, 1f) * 80f
-        else -> 0f
-    }
-    val arcCenterAngle = -90f + rotation
+    // ★ 73.25 rotation 用 root 座標計，同放手判定完全一致；
+    // 舊版用 overlay local 座標，橫屏右欄偏移令畫出嚟嘅弧同判定弧唔同
+    val arcCenterAngle = fanArcCenterAngle(centerRoot.x, screenWidthPx, radiusPx + halfBtnPx)
 
     val hoveredIndex = getHoveredActionIndexWithCenter(
         center = center,
         touch = currentTouch,
         minRadiusPx = minRadiusPx,
         arcCenterAngle = arcCenterAngle,
-        radiusPx = radiusPx * progress,
-        hitRadiusPx = hitRadiusPx
+        // ★ 73.25 高亮判定用完整半徑，同放手判定一致（唔乘 progress）
+        radiusPx = radiusPx,
+        hitRadiusPx = with(density) { 56.dp.toPx() }
     )
 
     val haptic = LocalHapticFeedback.current
@@ -1799,7 +1806,7 @@ fun FanMenuOverlay(
             val cx = center.x + currentRadius * kotlin.math.cos(angleRad).toFloat()
             val cy = center.y + currentRadius * kotlin.math.sin(angleRad).toFloat()
             val isHovered = hoveredIndex == i
-            val btnScale = if (isHovered) 1.25f else 1f
+            val btnScale = if (isHovered) 1.4f else 1f
             val btnAlpha = progress.coerceIn(0f, 1f)
 
             Box(
@@ -1811,9 +1818,12 @@ fun FanMenuOverlay(
                         scaleY = btnScale * progress
                         alpha = btnAlpha
                     }
-                    .shadow(if (isHovered) 4.dp else 0.dp, CircleShape)
+                    .shadow(if (isHovered) 10.dp else 0.dp, CircleShape)
                     .clip(CircleShape)
                     .background(action.third)
+                    // ★ 73.25 放手前高亮確認：白圈＋放大＋標籤，
+                    // 高亮邊粒放手就執行邊粒，唔會估錯
+                    .then(if (isHovered) Modifier.border(3.dp, Color.White, CircleShape) else Modifier)
                     .padding(12.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -4469,7 +4479,7 @@ private fun BoxScope.KeyboardAndFabLayer(
                 // ★ 73.24 橫屏記賬頁左欄泡泡卡佔左邊通道，篩選搜尋列
                 // 起點推右避開左欄（右邊篩選／FAB 位置不變）；其他頁／直屏原樣
                 .padding(
-                    start = if (isLandscapeWideKb && currentPage == 0) 236.dp else 16.dp,
+                    start = if (isLandscapeWideKb && currentPage == 0) 264.dp else 16.dp,
                     end = 16.dp, bottom = bottomChromePad
                 )
                 .height(56.dp)
@@ -6252,7 +6262,7 @@ fun LedgerContent(
     val minFanRadiusPx = remember(density) { with(density) { 16.dp.toPx() } }
 
     val handleFanStart = remember { { r: Record, offset: Offset -> activeFanRecord = r; fanMenuCenterState.value = offset; fanMenuTouchState.value = offset } }
-    val handleFanDrag = remember { { dragAmount: Offset -> fanMenuTouchState.value += dragAmount } }
+    val handleFanDrag = remember { { rootPos: Offset -> fanMenuTouchState.value = rootPos } }
     val latestOnCopy by rememberUpdatedState(onCopyClick)
     val latestOnEdit by rememberUpdatedState(onEditClick)
     val latestOnFilterByName by rememberUpdatedState(onFilterByName)
@@ -6261,15 +6271,8 @@ fun LedgerContent(
     val handleFanEnd = remember {
         {
             val center = fanMenuCenterState.value
-            val leftSpace = center.x
-            val rightSpace = screenWidthPx - center.x
-            val rotation = when {
-                leftSpace < fanEdgeThreshold -> (1f - leftSpace / fanEdgeThreshold).coerceIn(0f, 1f) * 80f
-                rightSpace < fanEdgeThreshold -> -(1f - rightSpace / fanEdgeThreshold).coerceIn(0f, 1f) * 80f
-                else -> 0f
-            }
-            val arcCenterAngle = -90f + rotation
-            val hovered = getHoveredActionIndexWithCenter(center, fanMenuTouchState.value, minFanRadiusPx, arcCenterAngle, fanRadiusPx, with(density) { 40.dp.toPx() })
+            val arcCenterAngle = fanArcCenterAngle(center.x, screenWidthPx, fanEdgeThreshold)
+            val hovered = getHoveredActionIndexWithCenter(center, fanMenuTouchState.value, minFanRadiusPx, arcCenterAngle, fanRadiusPx, with(density) { 56.dp.toPx() })
             val targetRecord = activeFanRecord
             activeFanRecord = null
             if (targetRecord != null && hovered != null) {
@@ -7719,7 +7722,8 @@ fun LedgerContent(
                     .zIndex(2f)
                     .width(LANDSCAPE_STATS_RAIL_WIDTH)
                     .fillMaxHeight()
-                    .padding(top = topInsetDp + 8.dp, bottom = 12.dp)
+                    // ★ 73.25 左邊留 12dp 呼吸位，泡泡卡／陰影唔貼邊唔裁切
+                    .padding(start = 12.dp, top = topInsetDp + 6.dp, bottom = 10.dp)
             )
         }
 
@@ -8332,11 +8336,11 @@ private fun LandscapeStatsRail(
                 Text(
                     text = filterExtra,
                     fontSize = 11.sp, fontWeight = FontWeight.Medium,
-                    color = TEXT_SECONDARY, maxLines = 3, lineHeight = 15.sp
+                    color = TEXT_SECONDARY, maxLines = 2, lineHeight = 14.sp
                 )
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(6.dp))
 
         // 結餘：最大粒，實色卡＋收入／支出比例條
         LandscapeStatBubble(
@@ -8346,35 +8350,35 @@ private fun LandscapeStatsRail(
             amountColor = balanceColor,
             containerColor = SURFACE_CARD,
             iconContainerColor = balanceColor.copy(alpha = 0.12f),
-            amountFontSize = 30.sp,
+            amountFontSize = 24.sp,
             showShareBar = true,
             income = income,
             expense = expense,
             modifier = Modifier.fillMaxWidth().weight(1.3f)
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(6.dp))
         LandscapeStatBubble(
             icon = Icons.Default.TrendingUp,
             label = "收入",
             amount = income,
             amountColor = COLOR_INCOME,
-            containerColor = COLOR_INCOME.copy(alpha = 0.10f),
+            containerColor = COLOR_INCOME.copy(alpha = 0.16f),
             iconContainerColor = COLOR_INCOME.copy(alpha = 0.16f),
-            amountFontSize = 24.sp,
+            amountFontSize = 20.sp,
             showShareBar = false,
             income = income,
             expense = expense,
             modifier = Modifier.fillMaxWidth().weight(1f)
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(6.dp))
         LandscapeStatBubble(
             icon = Icons.Default.TrendingDown,
             label = "支出",
             amount = expense,
             amountColor = COLOR_EXPENSE,
-            containerColor = COLOR_EXPENSE.copy(alpha = 0.10f),
+            containerColor = COLOR_EXPENSE.copy(alpha = 0.16f),
             iconContainerColor = COLOR_EXPENSE.copy(alpha = 0.16f),
-            amountFontSize = 24.sp,
+            amountFontSize = 20.sp,
             showShareBar = false,
             income = income,
             expense = expense,
@@ -8404,12 +8408,14 @@ private fun LandscapeStatBubble(
             .clip(bubbleShape)
             .background(containerColor)
             .border(1.dp, Color.White.copy(alpha = 0.85f), bubbleShape)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            // ★ 73.25 橫屏高度有限：上下 padding 收窄，金額唔再俾
+            // 泡泡底裁走／遮住，完整清晰顯示
+            .padding(horizontal = 14.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                modifier = Modifier.size(30.dp).clip(CircleShape)
+                modifier = Modifier.size(26.dp).clip(CircleShape)
                     .background(iconContainerColor),
                 contentAlignment = Alignment.Center
             ) {
@@ -8536,6 +8542,8 @@ private fun OdometerAmountText(
         TextStyle(
             fontSize = fontSize,
             fontWeight = fontWeight,
+            // ★ 73.25 lineHeight 留足，數字下半截唔俾裁切
+            lineHeight = fontSize * 1.2f,
             fontFeatureSettings = "tnum"
         )
     }
@@ -9836,22 +9844,15 @@ fun CalendarContent(
         }
     }
     val handleFanDragCal = remember {
-        { dragAmount: Offset -> fanMenuTouchState.value += dragAmount }
+        { rootPos: Offset -> fanMenuTouchState.value = rootPos }
     }
     val handleFanEndCal = remember {
         {
             val center = fanMenuCenterState.value
-            val leftSpace = center.x
-            val rightSpace = screenWidthPxCal - center.x
-            val rotation = when {
-                leftSpace < fanEdgeThresholdCal -> (1f - leftSpace / fanEdgeThresholdCal).coerceIn(0f, 1f) * 80f
-                rightSpace < fanEdgeThresholdCal -> -(1f - rightSpace / fanEdgeThresholdCal).coerceIn(0f, 1f) * 80f
-                else -> 0f
-            }
-            val arcCenterAngle = -90f + rotation
+            val arcCenterAngle = fanArcCenterAngle(center.x, screenWidthPxCal, fanEdgeThresholdCal)
             val hovered = getHoveredActionIndexWithCenter(
                 center, fanMenuTouchState.value, minFanRadiusPxCal,
-                arcCenterAngle, fanRadiusPxCal, with(densityCal) { 40.dp.toPx() }
+                arcCenterAngle, fanRadiusPxCal, with(densityCal) { 56.dp.toPx() }
             )
             val targetRecord = activeFanRecord
             activeFanRecord = null
@@ -11597,12 +11598,19 @@ fun SwipeableRecordItem(
                 } else {
                     detectDragGesturesAfterLongPress(
                         onDragStart = { localOffset ->
-                            val globalTopLeft = layoutCoordsHolder[0]?.boundsInRoot()?.topLeft ?: Offset.Zero
-                            latestOnFanStart(latestRecord, globalTopLeft + localOffset)
+                            // ★ 73.25 用 localToRoot 絕對座標（計埋 scale／偏移），
+                            // 唔用 boundsInRoot.topLeft＋local 估算
+                            val rootOffset = layoutCoordsHolder[0]?.localToRoot(localOffset)
+                                ?: localOffset
+                            latestOnFanStart(latestRecord, rootOffset)
                         },
-                        onDrag = { change, dragAmount ->
+                        onDrag = { change, _ ->
                             change.consume()
-                            latestOnFanDrag(dragAmount)
+                            // ★ 73.25 每下都報手指絕對 root 位置，唔累加 dragAmount：
+                            // 累加會受 item scale（1.03）／列表移動影響逐漸漂移，
+                            // 橫屏滑去篩選位都判咗刪除就係咁嚟
+                            val rootPos = layoutCoordsHolder[0]?.localToRoot(change.position)
+                            if (rootPos != null) latestOnFanDrag(rootPos)
                         },
                         onDragEnd = { latestOnFanEnd() },
                         onDragCancel = { latestOnFanEnd() }
