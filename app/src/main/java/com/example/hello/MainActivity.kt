@@ -8283,7 +8283,7 @@ private fun LandscapeStatsRail(
         var railButtonsShown by remember { mutableStateOf(false) }
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 2.dp)
-                .heightIn(min = 20.dp)
+                .heightIn(min = if (railButtonsShown) 34.dp else 0.dp)
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures { change, drag ->
                         change.consume()
@@ -8293,23 +8293,8 @@ private fun LandscapeStatsRail(
                 },
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (!isFilterMode) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "本月總覽",
-                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                        color = TEXT_TERTIARY, maxLines = 1
-                    )
-                    Text(
-                        text = title,
-                        fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
-                        color = TEXT_PRIMARY, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            } else {
-                Spacer(Modifier.weight(1f))
-            }
+            // ★ 73.26 「本月總覽」同年月唔顯示，左欄頂唔留空位
+            Spacer(Modifier.weight(1f))
             androidx.compose.animation.AnimatedVisibility(
                 visible = railButtonsShown,
                 enter = fadeIn(tween(180)) + androidx.compose.animation.expandHorizontally(tween(220)),
@@ -8347,7 +8332,6 @@ private fun LandscapeStatsRail(
             }
         }
         if (filterExtra != null) {
-            Spacer(Modifier.height(6.dp))
             // ★ 73.25 資訊泡分行排：一項一行（筆數／間隔／均時分開），
             // 左標籤右數值，唔再塞埋一串睇到亂
             Column(
@@ -8386,11 +8370,10 @@ private fun LandscapeStatsRail(
             amountColor = balanceColor,
             containerColor = SURFACE_CARD,
             iconContainerColor = balanceColor.copy(alpha = 0.12f),
-            amountFontSize = 24.sp,
-            showShareBar = true,
+            amountFontSize = 22.sp,
             income = income,
             expense = expense,
-            modifier = Modifier.fillMaxWidth().weight(1.3f)
+            modifier = Modifier.fillMaxWidth().weight(1f)
         )
         Spacer(Modifier.height(6.dp))
         LandscapeStatBubble(
@@ -8400,8 +8383,7 @@ private fun LandscapeStatsRail(
             amountColor = COLOR_INCOME,
             containerColor = COLOR_INCOME.copy(alpha = 0.16f),
             iconContainerColor = COLOR_INCOME.copy(alpha = 0.16f),
-            amountFontSize = 20.sp,
-            showShareBar = false,
+            amountFontSize = 22.sp,
             income = income,
             expense = expense,
             modifier = Modifier.fillMaxWidth().weight(1f)
@@ -8414,8 +8396,7 @@ private fun LandscapeStatsRail(
             amountColor = COLOR_EXPENSE,
             containerColor = COLOR_EXPENSE.copy(alpha = 0.16f),
             iconContainerColor = COLOR_EXPENSE.copy(alpha = 0.16f),
-            amountFontSize = 20.sp,
-            showShareBar = false,
+            amountFontSize = 22.sp,
             income = income,
             expense = expense,
             modifier = Modifier.fillMaxWidth().weight(1f)
@@ -8432,7 +8413,6 @@ private fun LandscapeStatBubble(
     containerColor: Color,
     iconContainerColor: Color,
     amountFontSize: TextUnit,
-    showShareBar: Boolean,
     income: Double,
     expense: Double,
     modifier: Modifier = Modifier
@@ -8446,8 +8426,8 @@ private fun LandscapeStatBubble(
             .border(1.dp, Color.White.copy(alpha = 0.85f), bubbleShape)
             // ★ 73.25 橫屏高度有限：上下 padding 收窄，金額唔再俾
             // 泡泡底裁走／遮住，完整清晰顯示
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -8479,31 +8459,6 @@ private fun LandscapeStatBubble(
                 fontSize = fittedSize,
                 fontWeight = FontWeight.ExtraBold
             )
-            if (showShareBar) {
-                Spacer(Modifier.height(10.dp))
-                // 收入／支出比例條：綠段＝收入佔比、紅段＝支出佔比，
-                // 兩邊都係 0 就淨係一條淺灰軌
-                val total = income + expense
-                val incomeFrac = if (total > 0.0) (income / total).toFloat().coerceIn(0f, 1f) else 0f
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(6.dp)
-                        .clip(CircleShape).background(DIVIDER_COLOR.copy(alpha = 0.5f))
-                ) {
-                    if (incomeFrac > 0f) {
-                        Box(
-                            Modifier.fillMaxHeight().weight(incomeFrac.coerceAtLeast(0.001f))
-                                .background(COLOR_INCOME)
-                        )
-                    }
-                    if (incomeFrac < 1f && total > 0.0) {
-                        Box(
-                            Modifier.fillMaxHeight()
-                                .weight((1f - incomeFrac).coerceAtLeast(0.001f))
-                                .background(COLOR_EXPENSE)
-                        )
-                    }
-                }
-            }
         }
     }
 }
