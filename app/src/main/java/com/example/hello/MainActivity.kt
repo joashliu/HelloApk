@@ -8277,67 +8277,103 @@ private fun LandscapeStatsRail(
 
     Column(modifier = modifier) {
         // 標題行：月份／篩選條件 ＋ 眼（顯示未來）／設定兩個圓掣
-        // （直屏要橫掃 TopStats 先出，橫屏左欄有位就直接放出嚟）
+        // ★ 73.25 隱藏／設定掣默認收埋：喺左欄頂部橫掃先顯示，
+        // 再掃收返（同直屏掃 TopStats 一樣），唔長期霸位。
+        // 篩選模式左上「篩選／年月」文字唔顯示，畀位資訊泡同泡泡卡。
+        var railButtonsShown by remember { mutableStateOf(false) }
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 2.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 2.dp)
+                .heightIn(min = 20.dp)
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures { change, drag ->
+                        change.consume()
+                        if (drag < -6f) railButtonsShown = true
+                        else if (drag > 6f) railButtonsShown = false
+                    }
+                },
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = if (isFilterMode) "篩選" else "本月總覽",
-                    fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    color = TEXT_TERTIARY, maxLines = 1
-                )
-                Text(
-                    text = title,
-                    fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
-                    color = TEXT_PRIMARY, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            if (!isFilterMode) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "本月總覽",
+                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        color = TEXT_TERTIARY, maxLines = 1
+                    )
+                    Text(
+                        text = title,
+                        fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
+                        color = TEXT_PRIMARY, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                Spacer(Modifier.weight(1f))
             }
-            Box(
-                modifier = Modifier.size(34.dp).clip(CircleShape)
-                    .background(SURFACE_CARD.copy(alpha = 0.82f))
-                    .border(0.5.dp, DIVIDER_COLOR, CircleShape)
-                    .clickable { onToggleFuture() },
-                contentAlignment = Alignment.Center
+            androidx.compose.animation.AnimatedVisibility(
+                visible = railButtonsShown,
+                enter = fadeIn(tween(180)) + androidx.compose.animation.expandHorizontally(tween(220)),
+                exit = fadeOut(tween(150)) + androidx.compose.animation.shrinkHorizontally(tween(200))
             ) {
-                Icon(
-                    if (showFuture) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                    "顯示未來項目",
-                    tint = if (showFuture) BRAND_PRIMARY else TEXT_TERTIARY,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Box(
-                modifier = Modifier.size(34.dp).clip(CircleShape)
-                    .background(SURFACE_CARD.copy(alpha = 0.82f))
-                    .border(0.5.dp, DIVIDER_COLOR, CircleShape)
-                    .clickable { onSettingsClick() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Default.Settings, "設定",
-                    tint = TEXT_SECONDARY, modifier = Modifier.size(18.dp)
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier.size(34.dp).clip(CircleShape)
+                            .background(SURFACE_CARD.copy(alpha = 0.82f))
+                            .border(0.5.dp, DIVIDER_COLOR, CircleShape)
+                            .clickable { onToggleFuture() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            if (showFuture) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                            "顯示未來項目",
+                            tint = if (showFuture) BRAND_PRIMARY else TEXT_TERTIARY,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier.size(34.dp).clip(CircleShape)
+                            .background(SURFACE_CARD.copy(alpha = 0.82f))
+                            .border(0.5.dp, DIVIDER_COLOR, CircleShape)
+                            .clickable { onSettingsClick() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.Settings, "設定",
+                            tint = TEXT_SECONDARY, modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
         }
         if (filterExtra != null) {
             Spacer(Modifier.height(6.dp))
-            // ★ 73.24 篩選額外資訊做成一粒圓角資訊泡，貼齊下面三粒泡泡卡語言
-            Box(
+            // ★ 73.25 資訊泡分行排：一項一行（筆數／間隔／均時分開），
+            // 左標籤右數值，唔再塞埋一串睇到亂
+            Column(
                 modifier = Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
                     .background(SURFACE_CARD.copy(alpha = 0.82f))
                     .border(0.5.dp, DIVIDER_COLOR, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                Text(
-                    text = filterExtra,
-                    fontSize = 11.sp, fontWeight = FontWeight.Medium,
-                    color = TEXT_SECONDARY, maxLines = 2, lineHeight = 14.sp
-                )
+                filterExtra.split(" · ").forEach { item ->
+                    val parts = item.split(" ", limit = 2)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (parts.size > 1) parts[0] else item,
+                            fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            color = TEXT_TERTIARY, maxLines = 1,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (parts.size > 1) Text(
+                            text = parts[1],
+                            fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                            color = TEXT_SECONDARY, maxLines = 1
+                        )
+                    }
+                }
             }
         }
         Spacer(Modifier.height(6.dp))
