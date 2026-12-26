@@ -6382,7 +6382,115 @@ fun LedgerContent(
             }
         }
         val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
-        DatePickerDialog(
+        if (rememberIsLandscapeWide()) {
+            // ★ 73.28 橫屏日期選擇器重新設計：左邊大日期、右邊月曆格、
+            // 底部取消／確定掣完整可見（原本直向 DatePicker 橫屏底部裁切㩒唔到）
+            var selYear by remember(initialKey) { mutableIntStateOf(parsedInit?.year ?: currentYear) }
+            var selMonth by remember(initialKey) { mutableIntStateOf(parsedInit?.month ?: 1) }
+            var selDay by remember(initialKey) { mutableIntStateOf(parsedInit?.day ?: 1) }
+            var viewYear by remember(initialKey) { mutableIntStateOf(selYear) }
+            var viewMonth by remember(initialKey) { mutableIntStateOf(selMonth) }
+            val daysInMonth = java.time.YearMonth.of(viewYear, viewMonth).lengthOfMonth()
+            val firstDow = java.time.LocalDate.of(viewYear, viewMonth, 1).dayOfWeek.value % 7 // 0=日
+            val selDowLabel = listOf("日", "一", "二", "三", "四", "五", "六")[
+                java.time.LocalDate.of(selYear, selMonth, selDay).dayOfWeek.value % 7]
+            Dialog(
+                onDismissRequest = { dateJumpInitialKey = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp), color = SURFACE_CARD,
+                    modifier = Modifier.width(640.dp).height(360.dp)
+                ) {
+                    Column(Modifier.fillMaxSize().padding(20.dp)) {
+                        Row(Modifier.weight(1f).fillMaxWidth()) {
+                            // 左：大日期
+                            Column(
+                                Modifier.width(200.dp).fillMaxHeight(),
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Text("跳去日期", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TEXT_SECONDARY)
+                                Spacer(Modifier.height(12.dp))
+                                Text("${selYear}年", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TEXT_SECONDARY)
+                                Text("${selMonth}月${selDay}日", fontSize = 44.sp, fontWeight = FontWeight.ExtraBold, color = TEXT_PRIMARY)
+                                Text("星期$selDowLabel", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = BRAND_PRIMARY)
+                            }
+                            Spacer(Modifier.width(16.dp))
+                            // 右：月曆格
+                            Column(Modifier.weight(1f).fillMaxHeight()) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = {
+                                        if (viewMonth == 1) { viewMonth = 12; viewYear-- } else viewMonth--
+                                    }) { Icon(Icons.Default.ChevronLeft, "上個月", tint = TEXT_PRIMARY) }
+                                    Text("${viewYear}年${viewMonth}月", fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold, color = TEXT_PRIMARY,
+                                        modifier = Modifier.weight(1f),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                    IconButton(onClick = {
+                                        if (viewMonth == 12) { viewMonth = 1; viewYear++ } else viewMonth++
+                                    }) { Icon(Icons.Default.ChevronRight, "下個月", tint = TEXT_PRIMARY) }
+                                }
+                                Row(Modifier.fillMaxWidth()) {
+                                    listOf("日", "一", "二", "三", "四", "五", "六").forEach {
+                                        Text(it, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                            color = TEXT_SECONDARY, modifier = Modifier.weight(1f),
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                    }
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                val cells = firstDow + daysInMonth
+                                val rows = (cells + 6) / 7
+                                Column(Modifier.weight(1f).fillMaxWidth()) {
+                                    for (r in 0 until rows) {
+                                        Row(Modifier.weight(1f).fillMaxWidth()) {
+                                            for (c in 0 until 7) {
+                                                val d = r * 7 + c - firstDow + 1
+                                                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                                                    if (d in 1..daysInMonth) {
+                                                        val selected = viewYear == selYear && viewMonth == selMonth && d == selDay
+                                                        Surface(
+                                                            onClick = { selYear = viewYear; selMonth = viewMonth; selDay = d },
+                                                            shape = CircleShape,
+                                                            color = if (selected) BRAND_PRIMARY else Color.Transparent,
+                                                            modifier = Modifier.size(40.dp)
+                                                        ) {
+                                                            Box(contentAlignment = Alignment.Center) {
+                                                                Text("$d", fontSize = 16.sp,
+                                                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Normal,
+                                                                    color = if (selected) Color.White else TEXT_PRIMARY)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        // 底：取消／確定完整可見
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = { dateJumpInitialKey = null }) {
+                                Text("取消", color = TEXT_SECONDARY, fontSize = 16.sp)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            TextButton(onClick = {
+                                val targetKey = "%04d-%02d-%02d".format(selYear, selMonth, selDay)
+                                dateJumpInitialKey = null
+                                val keys = headerIndexByDate.keys.sortedDescending()
+                                val jumpKey = keys.firstOrNull { it <= targetKey } ?: keys.lastOrNull()
+                                val jumpIndex = jumpKey?.let { headerIndexByDate[it] }
+                                if (jumpIndex != null) {
+                                    scope.launch {
+                                        try { listState.scrollToItem(jumpIndex) } catch (_: Exception) {}
+                                    }
+                                }
+                            }) { Text("跳去", color = BRAND_PRIMARY, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+                        }
+                    }
+                }
+            }
+        } else DatePickerDialog(
             onDismissRequest = { dateJumpInitialKey = null },
             confirmButton = {
                 TextButton(onClick = {
@@ -8331,7 +8439,20 @@ private fun LandscapeStatsRail(
                 }
             }
         }
-        if (filterExtra != null) {
+        // ★ 73.28 入／出篩選左欄卡片大小流暢無縫過渡：資訊泡
+        // expand/shrink spring 動畫，三粒泡泡 weight 跟住平滑變大細，
+        // 唔閃一下；退出時保留最後內容做收起動畫
+        var lastFilterExtra by remember { mutableStateOf<String?>(null) }
+        if (filterExtra != null) lastFilterExtra = filterExtra
+        androidx.compose.animation.AnimatedVisibility(
+            visible = filterExtra != null,
+            enter = androidx.compose.animation.expandVertically(
+                animationSpec = spring(dampingRatio = 0.9f, stiffness = 300f),
+                expandFrom = Alignment.Top) + fadeIn(tween(200)),
+            exit = androidx.compose.animation.shrinkVertically(
+                animationSpec = spring(dampingRatio = 0.9f, stiffness = 340f),
+                shrinkTowards = Alignment.Top) + fadeOut(tween(150))
+        ) {
             // ★ 73.25 資訊泡分行排：一項一行（筆數／間隔／均時分開），
             // 左標籤右數值，唔再塞埋一串睇到亂
             Column(
@@ -8343,19 +8464,21 @@ private fun LandscapeStatsRail(
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                filterExtra.split(" · ").forEach { item ->
+                // ★ 73.28 左標題同右數值顏色統一、深色啲（TEXT_PRIMARY），
+                // 唔好標題淺色過數值
+                (filterExtra ?: lastFilterExtra ?: "").split(" · ").forEach { item ->
                     val parts = item.split(" ", limit = 2)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = if (parts.size > 1) parts[0] else item,
                             fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                            color = TEXT_TERTIARY, maxLines = 1,
+                            color = TEXT_PRIMARY, maxLines = 1,
                             modifier = Modifier.weight(1f)
                         )
                         if (parts.size > 1) Text(
                             text = parts[1],
                             fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                            color = TEXT_SECONDARY, maxLines = 1
+                            color = TEXT_PRIMARY, maxLines = 1
                         )
                     }
                 }
@@ -16246,25 +16369,64 @@ fun PivotContent(
                 Modifier.align(Alignment.TopStart).width(100.dp)
                     .fillMaxHeight().padding(start = 4.dp, top = 8.dp, bottom = 12.dp)
             ) {
-                pivotUi.availableYears.forEach { y ->
-                    val selected = y == pivotUi.selectedYear
-                    Surface(
-                        onClick = { onYearChange(y) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (selected) BRAND_PRIMARY else SURFACE_ELEVATED,
-                        border = if (selected) null
-                        else BorderStroke(0.5.dp, DIVIDER_COLOR),
-                        modifier = Modifier.fillMaxWidth().height(40.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                "$y", fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                                color = if (selected) Color(0xFFFDFDFD) else TEXT_PRIMARY
-                            )
+                // ★ 73.28 年份選擇堆疊埋一齊（好似月曆類別堆疊）：
+                // 已選年份最面，後面露邊；㩒落展開揀，揀完收埋
+                var yearDeckExpanded by remember { mutableStateOf(false) }
+                val orderedYears = pivotUi.availableYears
+                    .sortedByDescending { it == pivotUi.selectedYear }
+                Box(Modifier.fillMaxWidth().height(48.dp)) {
+                    orderedYears.take(3).forEachIndexed { i, y ->
+                        Surface(
+                            onClick = { yearDeckExpanded = !yearDeckExpanded },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (i == 0) BRAND_PRIMARY else SURFACE_ELEVATED,
+                            border = if (i == 0) null
+                            else BorderStroke(0.5.dp, DIVIDER_COLOR),
+                            modifier = Modifier.offset(x = (i * 3).dp, y = (i * 3).dp)
+                                .width(88.dp).height(40.dp)
+                                .zIndex((3 - i).toFloat())
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    "$y", fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                    color = if (i == 0) Color(0xFFFDFDFD) else TEXT_PRIMARY
+                                )
+                            }
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
                 }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = yearDeckExpanded,
+                    enter = androidx.compose.animation.expandVertically(
+                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 320f),
+                        expandFrom = Alignment.Top) + fadeIn(tween(220)),
+                    exit = androidx.compose.animation.shrinkVertically(
+                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
+                        shrinkTowards = Alignment.Top) + fadeOut(tween(160))
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        pivotUi.availableYears.forEach { y ->
+                            val selected = y == pivotUi.selectedYear
+                            Surface(
+                                onClick = { onYearChange(y); yearDeckExpanded = false },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) BRAND_PRIMARY else SURFACE_ELEVATED,
+                                border = if (selected) null
+                                else BorderStroke(0.5.dp, DIVIDER_COLOR),
+                                modifier = Modifier.fillMaxWidth().height(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        "$y", fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                        color = if (selected) Color(0xFFFDFDFD) else TEXT_PRIMARY
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 Surface(
                     onClick = { showTotalColumn = !showTotalColumn },
                     shape = RoundedCornerShape(12.dp),
