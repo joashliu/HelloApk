@@ -16248,25 +16248,64 @@ fun PivotContent(
                 Modifier.align(Alignment.TopStart).width(100.dp)
                     .fillMaxHeight().padding(start = 4.dp, top = 8.dp, bottom = 12.dp)
             ) {
-                pivotUi.availableYears.forEach { y ->
-                    val selected = y == pivotUi.selectedYear
-                    Surface(
-                        onClick = { onYearChange(y) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (selected) BRAND_PRIMARY else SURFACE_ELEVATED,
-                        border = if (selected) null
-                        else BorderStroke(0.5.dp, DIVIDER_COLOR),
-                        modifier = Modifier.fillMaxWidth().height(40.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                "$y", fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                                color = if (selected) Color(0xFFFDFDFD) else TEXT_PRIMARY
-                            )
+                // ★ 73.28 年份選擇堆疊埋一齊（好似月曆類別堆疊）：
+                // 已選年份最面，後面露邊；㩒落展開揀，揀完收埋
+                var yearDeckExpanded by remember { mutableStateOf(false) }
+                val orderedYears = pivotUi.availableYears
+                    .sortedByDescending { it == pivotUi.selectedYear }
+                Box(Modifier.fillMaxWidth().height(48.dp)) {
+                    orderedYears.take(3).forEachIndexed { i, y ->
+                        Surface(
+                            onClick = { yearDeckExpanded = !yearDeckExpanded },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (i == 0) BRAND_PRIMARY else SURFACE_ELEVATED,
+                            border = if (i == 0) null
+                            else BorderStroke(0.5.dp, DIVIDER_COLOR),
+                            modifier = Modifier.offset(x = (i * 3).dp, y = (i * 3).dp)
+                                .width(88.dp).height(40.dp)
+                                .zIndex((3 - i).toFloat())
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    "$y", fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                    color = if (i == 0) Color(0xFFFDFDFD) else TEXT_PRIMARY
+                                )
+                            }
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
                 }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = yearDeckExpanded,
+                    enter = androidx.compose.animation.expandVertically(
+                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 320f),
+                        expandFrom = Alignment.Top) + fadeIn(tween(220)),
+                    exit = androidx.compose.animation.shrinkVertically(
+                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
+                        shrinkTowards = Alignment.Top) + fadeOut(tween(160))
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        pivotUi.availableYears.forEach { y ->
+                            val selected = y == pivotUi.selectedYear
+                            Surface(
+                                onClick = { onYearChange(y); yearDeckExpanded = false },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) BRAND_PRIMARY else SURFACE_ELEVATED,
+                                border = if (selected) null
+                                else BorderStroke(0.5.dp, DIVIDER_COLOR),
+                                modifier = Modifier.fillMaxWidth().height(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        "$y", fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                        color = if (selected) Color(0xFFFDFDFD) else TEXT_PRIMARY
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 Surface(
                     onClick = { showTotalColumn = !showTotalColumn },
                     shape = RoundedCornerShape(12.dp),
