@@ -8371,8 +8371,6 @@ private fun LandscapeStatsRail(
             containerColor = SURFACE_CARD,
             iconContainerColor = balanceColor.copy(alpha = 0.12f),
             amountFontSize = 22.sp,
-            income = income,
-            expense = expense,
             modifier = Modifier.fillMaxWidth().weight(1f)
         )
         Spacer(Modifier.height(6.dp))
@@ -8381,11 +8379,12 @@ private fun LandscapeStatsRail(
             label = "收入",
             amount = income,
             amountColor = COLOR_INCOME,
-            containerColor = COLOR_INCOME.copy(alpha = 0.16f),
-            iconContainerColor = COLOR_INCOME.copy(alpha = 0.16f),
+            // ★ 73.27 實色底（唔用半透明）：半透明底俾泡泡自己嘅陰影
+            // 透出嚟，外圈暗、內層淺，好似有個內層正方形 box。
+            // 溝白做實色，成粒同一顏色、一層過，跟結餘泡泡一樣。
+            containerColor = lerp(SURFACE_CARD, COLOR_INCOME, 0.16f),
+            iconContainerColor = lerp(SURFACE_CARD, COLOR_INCOME, 0.28f),
             amountFontSize = 22.sp,
-            income = income,
-            expense = expense,
             modifier = Modifier.fillMaxWidth().weight(1f)
         )
         Spacer(Modifier.height(6.dp))
@@ -8394,11 +8393,10 @@ private fun LandscapeStatsRail(
             label = "支出",
             amount = expense,
             amountColor = COLOR_EXPENSE,
-            containerColor = COLOR_EXPENSE.copy(alpha = 0.16f),
-            iconContainerColor = COLOR_EXPENSE.copy(alpha = 0.16f),
+            // ★ 73.27 同收入：實色底，成粒同一顏色，冇內層 box
+            containerColor = lerp(SURFACE_CARD, COLOR_EXPENSE, 0.16f),
+            iconContainerColor = lerp(SURFACE_CARD, COLOR_EXPENSE, 0.28f),
             amountFontSize = 22.sp,
-            income = income,
-            expense = expense,
             modifier = Modifier.fillMaxWidth().weight(1f)
         )
     }
@@ -8413,8 +8411,6 @@ private fun LandscapeStatBubble(
     containerColor: Color,
     iconContainerColor: Color,
     amountFontSize: TextUnit,
-    income: Double,
-    expense: Double,
     modifier: Modifier = Modifier
 ) {
     val bubbleShape = RoundedCornerShape(30.dp)
@@ -8427,7 +8423,9 @@ private fun LandscapeStatBubble(
             // ★ 73.25 橫屏高度有限：上下 padding 收窄，金額唔再俾
             // 泡泡底裁走／遮住，完整清晰顯示
             .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.Center,
+        // ★ 73.27 圖標+標籤+金額成組置中
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
