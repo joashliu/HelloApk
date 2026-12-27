@@ -11426,8 +11426,8 @@ fun CalendarContent(
                 Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
                     // ★ 73.24 詳情開時左右切換箭咀暫時隱藏、唔留佔位：
                     // 闊度同透明度跟收窄進度一齊收，月份拍緊置中
-                    val arrowWidth = (28f * (1f - calLeftShrinkP)).dp
-                    val arrowAlpha = 1f - calLeftShrinkP
+                    val arrowWidth = if (detailOpened) 0.dp else (28f * (1f - calLeftShrinkP)).dp // ★ 詳情開箭咀完全消失
+                    val arrowAlpha = if (detailOpened) 0f else 1f - calLeftShrinkP
                     if (calLeftShrinkP < 0.99f) Surface(onClick = { if (calLeftShrinkP < 0.5f) { monthDirection = -1; onMonthChange(shiftMonthKey(currentMonthKey, -1)) } },
                         modifier = Modifier.width(arrowWidth).height(28.dp)
                             .clipToBounds().graphicsLayer { alpha = arrowAlpha },
