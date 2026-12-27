@@ -6702,7 +6702,7 @@ fun LedgerContent(
                             placementSpec = listPlacementSpec
                         )
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(SURFACE_CARD)) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(34.dp)).background(SURFACE_CARD)) // ★ 73.34 項目卡同上面大圓角一致 {
                             val activeCount = if (deletingIds.isEmpty()) dayRecords.size else dayRecords.count { it.id !in deletingIds }
                             var renderedVisibleIdx = 0
                             for (r in dayRecords) {
@@ -9427,7 +9427,7 @@ fun WeeklyExpenseChart(
         Box(
             Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(34.dp)) // ★ 73.34 同上面卡片大圓角一致
                 .background(SURFACE_CARD.copy(alpha = 0.82f))
         ) {
             Column(
