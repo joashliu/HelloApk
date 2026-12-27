@@ -3466,7 +3466,7 @@ LaunchedEffect(showKeyboard) {
     val repayBannerActive = !repaymentBannerDismissed && repaymentReminder != null
     val statusTopInsetDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val pageTopInsetDp by animateDpAsState(
-        targetValue = if (repayBannerActive) 0.dp else statusTopInsetDp,
+        targetValue = if (repayBannerActive) 8.dp else statusTopInsetDp, // ★ 73.34 有橫幅先加間距，冇橫幅原樣
         animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
         label = "pageTopInset"
     )
@@ -3483,7 +3483,25 @@ LaunchedEffect(showKeyboard) {
     Box(Modifier.fillMaxSize().background(SURFACE_BG)
         .onSizeChanged { rootHeightPx = it.height.toFloat() }) {
 
-        Row(Modifier.fillMaxSize().nestedScroll(remember {
+        // ★ 73.34 還款橫幅全寬（橫屏唔再畀左 padding 同右導航欄收窄）
+        Column(Modifier.fillMaxSize()) {
+        // ===== 全局最頂到期還錢提示條 =====
+        RepaymentReminderBanner(
+            info = repaymentReminder,
+            visible = !repaymentBannerDismissed,
+            onDismiss = { repaymentBannerDismissed = true },
+            onTapToPay = { item ->
+                goLedgerAndAdd {
+                openKeyboardForNew(
+                    note = item.note,
+                    amount = item.amount.takeIf { it > 0.0 },
+                    forceCategory = "還錢"
+                )
+                }
+            }
+        )
+
+        Row(Modifier.weight(1f).fillMaxWidth().nestedScroll(remember {
             object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
                 override fun onPostScroll(consumed: Offset, available: Offset,
                     source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
@@ -3496,22 +3514,6 @@ LaunchedEffect(showKeyboard) {
             }
         })) {
         Column(Modifier.weight(1f).fillMaxHeight().padding(start = landscapeStartPadDp)) {
-            // ===== 全局最頂到期還錢提示條 =====
-            RepaymentReminderBanner(
-                info = repaymentReminder,
-                visible = !repaymentBannerDismissed,
-                onDismiss = { repaymentBannerDismissed = true },
-                onTapToPay = { item ->
-                    goLedgerAndAdd {
-                        openKeyboardForNew(
-                            note = item.note,
-                            amount = item.amount.takeIf { it > 0.0 },
-                            forceCategory = "還錢"
-                        )
-                    }
-                }
-            )
-
             // ===== 4 個頁面容器（🟢 下拉檢查 GitHub 更新） =====
             // ★ 73.23：淨係記賬頁（page 0）先允許下拉檢查更新；
             // 比較／月曆／透視下拉唔觸發、唔顯示 refresh 指示。
@@ -3723,6 +3725,7 @@ LaunchedEffect(showKeyboard) {
                 )
             }
         }   // 閉合 Row（內容 + 橫屏右直欄）
+        }   // 閉合全寬橫幅 Column
 
         AnimatedVisibility(
             visible = showUndoToast,
@@ -4564,7 +4567,7 @@ private fun BoxScope.KeyboardAndFabLayer(
                     // ★ 73.16 橫屏篩選掣放正 FAB 上便：同 FAB 同一垂直中線
                     // FAB 中心離右邊 20+28=48dp；篩選 44dp，右邊距要 26dp
                     // （Row end 16 + spacedBy 10 + spacer 0），下面 spacer 橫屏歸零達成
-                    .offset(y = if (isLandscapeWideKb) (-64).dp + with(LocalDensity.current) { FabScrollState.hidePx.toDp() } else 0.dp)
+                    .offset(y = if (isLandscapeWideKb) with(LocalDensity.current) { FabScrollState.hidePx.toDp() } else 0.dp) // ★ 73.34 篩選喺 FAB 左邊
                     .graphicsLayer {
                         // 橫屏跟 FAB 一齊淡出隱藏（直屏原樣）
                         alpha = if (isLandscapeWideKb)
@@ -4589,7 +4592,7 @@ private fun BoxScope.KeyboardAndFabLayer(
             }
 
             // 橫屏 spacer 歸零：篩選掣中線正正對齊 FAB 中線；直屏保留 60dp 原位
-            Spacer(modifier = Modifier.width(if (isLandscapeWideKb) 0.dp else 60.dp))
+            Spacer(modifier = Modifier.width(60.dp))
         }
 
         // [2] 實體鍵盤面板層 (底層) —— 使用 Initial Pass 攔截垂直拖曳，完全跟手且不影響按鍵點擊
@@ -4938,7 +4941,8 @@ private fun AnimatedFabLayer(
 
     Row(
         modifier = modifier
-            .padding(bottom = bottomPadding, end = 20.dp)
+            .padding(bottom = bottomPadding, end = if (fabLandscape) 16.dp else 20.dp)
+            .offset(x = if (fabLandscape) 72.dp else 0.dp) // ★ 73.34 橫屏 FAB 移右下角
             .graphicsLayer {
                 alpha = fadeAlpha * (1f - (fabHidePx / 160f).coerceIn(0f, 1f))
                 translationY = fabHidePx
@@ -4999,7 +5003,8 @@ private fun AnimatedFabLayer(
                     scaleY = fabPressScale
                 }
                 .clip(CircleShape)
-                .background(if (fabPressed) BRAND_PRIMARY_DARK else BRAND_PRIMARY)
+                .background(if (fabLandscape) Color.White.copy(alpha = 0.62f) else if (fabPressed) BRAND_PRIMARY_DARK else BRAND_PRIMARY)
+                .border(1.dp, Color.White.copy(alpha = if (fabLandscape) 0.85f else 0f), CircleShape) // ★ 同導航欄玻璃風格
                 .combinedClickable(
                     interactionSource = fabInteractionSource,
                     indication = null,
@@ -5016,7 +5021,7 @@ private fun AnimatedFabLayer(
                 Icon(
                     if (pressed) Icons.Default.Mic else Icons.Default.Add,
                     contentDescription = if (pressed) "語音記帳（放開手指取消）" else "新增（長按語音）",
-                    tint = Color(0xFFFDFDFD),
+                    tint = if (fabLandscape) BRAND_PRIMARY_DARK else Color(0xFFFDFDFD),
                     modifier = Modifier
                         .size(24.dp)
                         .graphicsLayer {
@@ -6702,7 +6707,7 @@ fun LedgerContent(
                             placementSpec = listPlacementSpec
                         )
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(SURFACE_CARD)) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(34.dp)).background(SURFACE_CARD)) { // ★ 73.34 項目卡大圓角
                             val activeCount = if (deletingIds.isEmpty()) dayRecords.size else dayRecords.count { it.id !in deletingIds }
                             var renderedVisibleIdx = 0
                             for (r in dayRecords) {
@@ -8587,7 +8592,7 @@ private fun LandscapeStatBubble(
             .border(1.dp, Color.White.copy(alpha = 0.85f), bubbleShape)
             // ★ 73.25 橫屏高度有限：上下 padding 收窄，金額唔再俾
             // 泡泡底裁走／遮住，完整清晰顯示
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.Center,
         // ★ 73.27 圖標+標籤+金額成組置中
         horizontalAlignment = Alignment.CenterHorizontally
@@ -8611,9 +8616,10 @@ private fun LandscapeStatBubble(
             // 金額大到塞唔落 184dp 欄就自動細一級，唔截斷唔換行
             val amountText = formatAmountNoDecimal(amount)
             val fittedSize = when {
-                amountText.length <= 8 -> amountFontSize
-                amountText.length <= 10 -> amountFontSize * 0.82f
-                else -> amountFontSize * 0.68f
+                amountText.length <= 6 -> amountFontSize
+                amountText.length <= 8 -> amountFontSize * 0.82f
+                amountText.length <= 10 -> amountFontSize * 0.68f
+                else -> amountFontSize * 0.56f
             }
             OdometerAmountText(
                 text = if (amountText.startsWith("-")) "-\$" + amountText.substring(1)
@@ -9163,7 +9169,7 @@ fun FilterDeckArea(
             displayedHeightF = startHeight
             Animatable(0f).animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 450, easing = DeckEaseInOut)
+                animationSpec = tween(durationMillis = 280, easing = DeckEaseInOut) // ★ 月份切換即時順滑重排
             ) {
                 val progress = value
                 displayedPositions = allKeys.associateWith { k ->
@@ -9427,7 +9433,7 @@ fun WeeklyExpenseChart(
         Box(
             Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(34.dp)) // ★ 73.34 同上面卡片大圓角一致
                 .background(SURFACE_CARD.copy(alpha = 0.82f))
         ) {
             Column(
@@ -10607,7 +10613,7 @@ fun CalendarContent(
     BoxWithConstraints(Modifier.fillMaxSize().background(SURFACE_BG)) {
         // ★ 73.15 橫屏詳情右邊：默認唔顯示，click 日期先動畫讓出右半，
         // bar 可左右拉調整（0.3–0.7，默認平均 0.5）
-        val detailFracState = remember { mutableFloatStateOf(0.5f) }
+        val detailFracState = remember { mutableFloatStateOf(0.7f) } // ★ 73.34 詳情默認最大闊（clamp 到格仔完整顯示上限）
         var detailFrac by detailFracState
         // ★ 73.17 bar 下限：左邊格仔最窄都要每格金額完整顯示。
         // 按今個月最長金額字串（日淨額＋每筆金額，11sp Black 最大字）
@@ -10659,7 +10665,7 @@ fun CalendarContent(
                 // ★ 73.24 詳情開時左欄收窄 36dp，格仔起點同步推左用返啲位
                 if (isLandscapeCal) Modifier.padding(
                     start = 148.dp - 36.dp * calLeftShrinkP,
-                    end = 12.dp + maxWidth * detailAnim
+                    end = 76.dp + maxWidth * detailAnim // ★ 73.34 右留 FAB/篩選位唔遮格仔
                 )
                 else Modifier
             )
@@ -11414,14 +11420,14 @@ fun CalendarContent(
             Column(
                 Modifier.align(Alignment.TopStart).width(140.dp - 36.dp * calLeftShrinkP)
                     .fillMaxHeight()
-                    .padding(start = 8.dp - 2.dp * calLeftShrinkP, top = 8.dp, bottom = 12.dp)
+                    .padding(start = 8.dp - 2.dp * calLeftShrinkP, top = 0.dp, bottom = 12.dp) // ★ 月份同星期行對齊
             ) {
                 // ★ 73.15 月份拍齊左欄頂，格仔頂到最頂
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
                     // ★ 73.24 詳情開時左右切換箭咀暫時隱藏、唔留佔位：
                     // 闊度同透明度跟收窄進度一齊收，月份拍緊置中
-                    val arrowWidth = (28f * (1f - calLeftShrinkP)).dp
-                    val arrowAlpha = 1f - calLeftShrinkP
+                    val arrowWidth = if (detailOpened) 0.dp else (28f * (1f - calLeftShrinkP)).dp // ★ 詳情開箭咀完全消失
+                    val arrowAlpha = if (detailOpened) 0f else 1f - calLeftShrinkP
                     if (calLeftShrinkP < 0.99f) Surface(onClick = { if (calLeftShrinkP < 0.5f) { monthDirection = -1; onMonthChange(shiftMonthKey(currentMonthKey, -1)) } },
                         modifier = Modifier.width(arrowWidth).height(28.dp)
                             .clipToBounds().graphicsLayer { alpha = arrowAlpha },
@@ -11476,7 +11482,7 @@ fun CalendarContent(
                     ) {
                         deckKeys.forEach { cat ->
                             CalendarFilterChip(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.width(deckChipWidth), // ★ 73.34 展開闊度同掣一樣
                                 selected = filterCategory == cat,
                                 label = cat ?: "全部",
                                 onClick = {
@@ -11538,7 +11544,7 @@ fun CalendarContent(
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (selected) BRAND_PRIMARY else SURFACE_CARD,
                                 border = if (selected) null else BorderStroke(0.5.dp, DIVIDER_COLOR),
-                                modifier = Modifier.fillMaxWidth().height(40.dp)
+                                modifier = Modifier.width(deckChipWidth).height(40.dp)
                             ) {
                                 Row(Modifier.fillMaxSize().padding(horizontal = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
@@ -12432,7 +12438,7 @@ fun LedgerKeyboardPanel(
             var suggestionsModeHeightPx by remember { mutableIntStateOf(0) }
             val densityPanel = LocalDensity.current
             // 數字鍵盤 Column 固定 190.dp；建議區真高由下面無限高度量度回報
-            val numericModeHeightPx = with(densityPanel) { 190.dp.roundToPx() }
+            val numericModeHeightPx = with(densityPanel) { (if (isLandscapePanel) 150.dp else 190.dp).roundToPx() } // ★ 73.34 橫屏數字鍵盤矮啲
             // 首次未量到建議高之前用數字鍵盤高做容器，唔好第一幀先縮咗先
             val syncedHeightDp = if (isLandscapePanel &&
                 (showNoteSuggestions || imeProgress > 0f)) {
@@ -12584,8 +12590,8 @@ fun LedgerKeyboardPanel(
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .height(190.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                .height(if (isLandscapePanel) 150.dp else 190.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             KEYBOARD_ROWS.forEach { row ->
                                 Row(
@@ -13486,6 +13492,11 @@ fun CalendarFilterChip(
         interactionSource = src
     ) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(CATEGORY_STYLES[label]?.icon ?: Icons.Default.Category, null,
+                tint = if (selected) Color(0xFFFDFDFD) else (CATEGORY_STYLES[label]?.fgColor ?: TEXT_PRIMARY),
+                modifier = Modifier.size(14.dp)) // ★ 類別 icon 喺前面
+            Spacer(Modifier.width(4.dp))
             Text(
                 label,
                 textAlign = TextAlign.Center,
@@ -13495,6 +13506,7 @@ fun CalendarFilterChip(
                 fontWeight = fontWeight,
                 style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
             )
+            }
             if (showArrow) {
                 val arrowRotation by animateFloatAsState(
                     targetValue = if (arrowExpanded) 180f else 0f,
@@ -15381,7 +15393,7 @@ fun PctBalanceToggle(selected: Boolean, onClick: () -> Unit, modifier: Modifier 
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
-                Icons.Default.Percent,
+                if (selected) Icons.Default.Visibility else Icons.Default.VisibilityOff, // ★ 73.34 眼睛代表顯示／隱藏收入
                 contentDescription = if (selected) "隱藏收入同百分比，底行顯示總支出" else "顯示收入、百分比同餘額",
                 tint = if (selected) Color(0xFFFDFDFD) else TEXT_SECONDARY,
                 modifier = Modifier.size(22.dp)
@@ -15951,15 +15963,18 @@ fun CompareContent(
                     Modifier.width(72.dp).fillMaxHeight().padding(start = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    // ★ 73.34 近兩月／全年一組 Toggle（一個外框入面兩格）
+                    Surface(shape = RoundedCornerShape(18.dp), color = SURFACE_CARD,
+                        border = BorderStroke(0.5.dp, DIVIDER_COLOR),
+                        modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(4.dp)) {
                     listOf("近兩月" to false, "全年" to true).forEach { (label, all) ->
                         val selected = showAllMonths == all
                         Surface(
                             onClick = { showAllMonths = all },
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (selected) BRAND_PRIMARY else SURFACE_CARD,
-                            border = if (selected) null
-                            else BorderStroke(0.5.dp, DIVIDER_COLOR),
-                            modifier = Modifier.fillMaxWidth().height(44.dp)
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) BRAND_PRIMARY else Color.Transparent,
+                            modifier = Modifier.fillMaxWidth().height(40.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
@@ -15971,8 +15986,10 @@ fun CompareContent(
                                 )
                             }
                         }
-                        Spacer(Modifier.height(8.dp))
                     }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
                     // 橫屏右欄：收入＋百分比＋餘額開關，跟上面兩個掣同欄
                     PctBalanceToggle(
                         selected = showPctBalance,
