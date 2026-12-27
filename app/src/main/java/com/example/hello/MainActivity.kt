@@ -2167,7 +2167,7 @@ fun LightweightEntryApp(
                 shape = CircleShape,
                 color = BRAND_PRIMARY_LIGHT
             ) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), // ★ 73.34 篩選左欄數字完整顯示 verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.OpenInFull, null, modifier = Modifier.size(16.dp), tint = BRAND_PRIMARY_DARK)
                     Spacer(Modifier.width(6.dp))
                     Text("完整模式", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = BRAND_PRIMARY_DARK)
@@ -8614,9 +8614,10 @@ private fun LandscapeStatBubble(
             // 金額大到塞唔落 184dp 欄就自動細一級，唔截斷唔換行
             val amountText = formatAmountNoDecimal(amount)
             val fittedSize = when {
-                amountText.length <= 8 -> amountFontSize
-                amountText.length <= 10 -> amountFontSize * 0.82f
-                else -> amountFontSize * 0.68f
+                amountText.length <= 6 -> amountFontSize
+                amountText.length <= 8 -> amountFontSize * 0.82f
+                amountText.length <= 10 -> amountFontSize * 0.68f
+                else -> amountFontSize * 0.56f
             }
             OdometerAmountText(
                 text = if (amountText.startsWith("-")) "-\$" + amountText.substring(1)
@@ -15954,15 +15955,18 @@ fun CompareContent(
                     Modifier.width(72.dp).fillMaxHeight().padding(start = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    // ★ 73.34 近兩月／全年一組 Toggle（一個外框入面兩格）
+                    Surface(shape = RoundedCornerShape(18.dp), color = SURFACE_CARD,
+                        border = BorderStroke(0.5.dp, DIVIDER_COLOR),
+                        modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(4.dp)) {
                     listOf("近兩月" to false, "全年" to true).forEach { (label, all) ->
                         val selected = showAllMonths == all
                         Surface(
                             onClick = { showAllMonths = all },
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (selected) BRAND_PRIMARY else SURFACE_CARD,
-                            border = if (selected) null
-                            else BorderStroke(0.5.dp, DIVIDER_COLOR),
-                            modifier = Modifier.fillMaxWidth().height(44.dp)
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) BRAND_PRIMARY else Color.Transparent,
+                            modifier = Modifier.fillMaxWidth().height(40.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
@@ -15974,8 +15978,10 @@ fun CompareContent(
                                 )
                             }
                         }
-                        Spacer(Modifier.height(8.dp))
                     }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
                     // 橫屏右欄：收入＋百分比＋餘額開關，跟上面兩個掣同欄
                     PctBalanceToggle(
                         selected = showPctBalance,
