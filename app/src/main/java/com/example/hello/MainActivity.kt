@@ -10663,7 +10663,7 @@ fun CalendarContent(
                 // ★ 73.24 詳情開時左欄收窄 36dp，格仔起點同步推左用返啲位
                 if (isLandscapeCal) Modifier.padding(
                     start = 148.dp - 36.dp * calLeftShrinkP,
-                    end = 12.dp + maxWidth * detailAnim
+                    end = 76.dp + maxWidth * detailAnim // ★ 73.34 右留 FAB/篩選位唔遮格仔
                 )
                 else Modifier
             )
