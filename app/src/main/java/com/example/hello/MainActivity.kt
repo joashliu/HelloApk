@@ -4567,7 +4567,7 @@ private fun BoxScope.KeyboardAndFabLayer(
                     // ★ 73.16 橫屏篩選掣放正 FAB 上便：同 FAB 同一垂直中線
                     // FAB 中心離右邊 20+28=48dp；篩選 44dp，右邊距要 26dp
                     // （Row end 16 + spacedBy 10 + spacer 0），下面 spacer 橫屏歸零達成
-                    .offset(y = if (isLandscapeWideKb) (-64).dp + with(LocalDensity.current) { FabScrollState.hidePx.toDp() } else 0.dp)
+                    .offset(y = if (isLandscapeWideKb) with(LocalDensity.current) { FabScrollState.hidePx.toDp() } else 0.dp) // ★ 73.34 篩選喺 FAB 左邊
                     .graphicsLayer {
                         // 橫屏跟 FAB 一齊淡出隱藏（直屏原樣）
                         alpha = if (isLandscapeWideKb)
@@ -4592,7 +4592,7 @@ private fun BoxScope.KeyboardAndFabLayer(
             }
 
             // 橫屏 spacer 歸零：篩選掣中線正正對齊 FAB 中線；直屏保留 60dp 原位
-            Spacer(modifier = Modifier.width(if (isLandscapeWideKb) 0.dp else 60.dp))
+            Spacer(modifier = Modifier.width(60.dp))
         }
 
         // [2] 實體鍵盤面板層 (底層) —— 使用 Initial Pass 攔截垂直拖曳，完全跟手且不影響按鍵點擊
@@ -4941,7 +4941,8 @@ private fun AnimatedFabLayer(
 
     Row(
         modifier = modifier
-            .padding(bottom = bottomPadding, end = 20.dp)
+            .padding(bottom = bottomPadding, end = if (fabLandscape) 16.dp else 20.dp)
+            .offset(x = if (fabLandscape) 72.dp else 0.dp) // ★ 73.34 橫屏 FAB 移右下角
             .graphicsLayer {
                 alpha = fadeAlpha * (1f - (fabHidePx / 160f).coerceIn(0f, 1f))
                 translationY = fabHidePx
@@ -5002,7 +5003,8 @@ private fun AnimatedFabLayer(
                     scaleY = fabPressScale
                 }
                 .clip(CircleShape)
-                .background(if (fabPressed) BRAND_PRIMARY_DARK else BRAND_PRIMARY)
+                .background(if (fabLandscape) Color.White.copy(alpha = 0.62f) else if (fabPressed) BRAND_PRIMARY_DARK else BRAND_PRIMARY)
+                .border(1.dp, Color.White.copy(alpha = if (fabLandscape) 0.85f else 0f), CircleShape) // ★ 同導航欄玻璃風格
                 .combinedClickable(
                     interactionSource = fabInteractionSource,
                     indication = null,
@@ -5019,7 +5021,7 @@ private fun AnimatedFabLayer(
                 Icon(
                     if (pressed) Icons.Default.Mic else Icons.Default.Add,
                     contentDescription = if (pressed) "語音記帳（放開手指取消）" else "新增（長按語音）",
-                    tint = Color(0xFFFDFDFD),
+                    tint = if (fabLandscape) BRAND_PRIMARY_DARK else Color(0xFFFDFDFD),
                     modifier = Modifier
                         .size(24.dp)
                         .graphicsLayer {
@@ -12436,7 +12438,7 @@ fun LedgerKeyboardPanel(
             var suggestionsModeHeightPx by remember { mutableIntStateOf(0) }
             val densityPanel = LocalDensity.current
             // 數字鍵盤 Column 固定 190.dp；建議區真高由下面無限高度量度回報
-            val numericModeHeightPx = with(densityPanel) { 190.dp.roundToPx() }
+            val numericModeHeightPx = with(densityPanel) { (if (isLandscapePanel) 150.dp else 190.dp).roundToPx() } // ★ 73.34 橫屏數字鍵盤矮啲
             // 首次未量到建議高之前用數字鍵盤高做容器，唔好第一幀先縮咗先
             val syncedHeightDp = if (isLandscapePanel &&
                 (showNoteSuggestions || imeProgress > 0f)) {
@@ -12588,8 +12590,8 @@ fun LedgerKeyboardPanel(
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .height(190.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                .height(if (isLandscapePanel) 150.dp else 190.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             KEYBOARD_ROWS.forEach { row ->
                                 Row(
