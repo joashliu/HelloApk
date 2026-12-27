@@ -15385,7 +15385,7 @@ fun PctBalanceToggle(selected: Boolean, onClick: () -> Unit, modifier: Modifier 
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
-                Icons.Default.Percent,
+                if (selected) Icons.Default.Visibility else Icons.Default.VisibilityOff, // ★ 73.34 眼睛代表顯示／隱藏收入
                 contentDescription = if (selected) "隱藏收入同百分比，底行顯示總支出" else "顯示收入、百分比同餘額",
                 tint = if (selected) Color(0xFFFDFDFD) else TEXT_SECONDARY,
                 modifier = Modifier.size(22.dp)
