@@ -10613,7 +10613,7 @@ fun CalendarContent(
     BoxWithConstraints(Modifier.fillMaxSize().background(SURFACE_BG)) {
         // ★ 73.15 橫屏詳情右邊：默認唔顯示，click 日期先動畫讓出右半，
         // bar 可左右拉調整（0.3–0.7，默認平均 0.5）
-        val detailFracState = remember { mutableFloatStateOf(0.5f) }
+        val detailFracState = remember { mutableFloatStateOf(0.7f) } // ★ 73.34 詳情默認最大闊（clamp 到格仔完整顯示上限）
         var detailFrac by detailFracState
         // ★ 73.17 bar 下限：左邊格仔最窄都要每格金額完整顯示。
         // 按今個月最長金額字串（日淨額＋每筆金額，11sp Black 最大字）
@@ -11420,10 +11420,10 @@ fun CalendarContent(
             Column(
                 Modifier.align(Alignment.TopStart).width(140.dp - 36.dp * calLeftShrinkP)
                     .fillMaxHeight()
-                    .padding(start = 8.dp - 2.dp * calLeftShrinkP, top = 8.dp, bottom = 12.dp)
+                    .padding(start = 8.dp - 2.dp * calLeftShrinkP, top = 0.dp, bottom = 12.dp) // ★ 月份同星期行對齊
             ) {
                 // ★ 73.15 月份拍齊左欄頂，格仔頂到最頂
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
                     // ★ 73.24 詳情開時左右切換箭咀暫時隱藏、唔留佔位：
                     // 闊度同透明度跟收窄進度一齊收，月份拍緊置中
                     val arrowWidth = (28f * (1f - calLeftShrinkP)).dp
