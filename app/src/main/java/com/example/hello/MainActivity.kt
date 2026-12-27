@@ -9169,7 +9169,7 @@ fun FilterDeckArea(
             displayedHeightF = startHeight
             Animatable(0f).animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 450, easing = DeckEaseInOut)
+                animationSpec = tween(durationMillis = 280, easing = DeckEaseInOut) // ★ 月份切換即時順滑重排
             ) {
                 val progress = value
                 displayedPositions = allKeys.associateWith { k ->
@@ -13492,6 +13492,11 @@ fun CalendarFilterChip(
         interactionSource = src
     ) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(CATEGORY_STYLES[label]?.icon ?: Icons.Default.Category, null,
+                tint = if (selected) Color(0xFFFDFDFD) else (CATEGORY_STYLES[label]?.fgColor ?: TEXT_PRIMARY),
+                modifier = Modifier.size(14.dp)) // ★ 類別 icon 喺前面
+            Spacer(Modifier.width(4.dp))
             Text(
                 label,
                 textAlign = TextAlign.Center,
@@ -13501,6 +13506,7 @@ fun CalendarFilterChip(
                 fontWeight = fontWeight,
                 style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
             )
+            }
             if (showArrow) {
                 val arrowRotation by animateFloatAsState(
                     targetValue = if (arrowExpanded) 180f else 0f,
