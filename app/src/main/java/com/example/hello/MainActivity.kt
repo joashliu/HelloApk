@@ -11843,8 +11843,8 @@ fun SwipeableRecordItem(
                 .height(72.dp)
                 .offset { IntOffset(offsetX.roundToInt(), 0) }
                 .background(backgroundColor)
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(start = 16.dp, end = 16.dp, top = 16.dp),
+            verticalAlignment = Alignment.Top
         ) {
             IconView(record.iconUrl, record.note)
             Spacer(Modifier.width(12.dp))
