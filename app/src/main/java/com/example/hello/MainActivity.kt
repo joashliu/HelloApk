@@ -2167,7 +2167,7 @@ fun LightweightEntryApp(
                 shape = CircleShape,
                 color = BRAND_PRIMARY_LIGHT
             ) {
-                Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), // ★ 73.34 篩選左欄數字完整顯示 verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.OpenInFull, null, modifier = Modifier.size(16.dp), tint = BRAND_PRIMARY_DARK)
                     Spacer(Modifier.width(6.dp))
                     Text("完整模式", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = BRAND_PRIMARY_DARK)
@@ -6707,7 +6707,7 @@ fun LedgerContent(
                             placementSpec = listPlacementSpec
                         )
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(34.dp)).background(SURFACE_CARD)) // ★ 73.34 項目卡同上面大圓角一致 {
+                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(34.dp)).background(SURFACE_CARD)) { // ★ 73.34 項目卡大圓角
                             val activeCount = if (deletingIds.isEmpty()) dayRecords.size else dayRecords.count { it.id !in deletingIds }
                             var renderedVisibleIdx = 0
                             for (r in dayRecords) {
@@ -8592,7 +8592,7 @@ private fun LandscapeStatBubble(
             .border(1.dp, Color.White.copy(alpha = 0.85f), bubbleShape)
             // ★ 73.25 橫屏高度有限：上下 padding 收窄，金額唔再俾
             // 泡泡底裁走／遮住，完整清晰顯示
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.Center,
         // ★ 73.27 圖標+標籤+金額成組置中
         horizontalAlignment = Alignment.CenterHorizontally
