@@ -3483,7 +3483,25 @@ LaunchedEffect(showKeyboard) {
     Box(Modifier.fillMaxSize().background(SURFACE_BG)
         .onSizeChanged { rootHeightPx = it.height.toFloat() }) {
 
-        Row(Modifier.fillMaxSize().nestedScroll(remember {
+        // ★ 73.34 還款橫幅全寬（橫屏唔再畀左 padding 同右導航欄收窄）
+        Column(Modifier.fillMaxSize()) {
+        // ===== 全局最頂到期還錢提示條 =====
+        RepaymentReminderBanner(
+            info = repaymentReminder,
+            visible = !repaymentBannerDismissed,
+            onDismiss = { repaymentBannerDismissed = true },
+            onTapToPay = { item ->
+                goLedgerAndAdd {
+                openKeyboardForNew(
+                    note = item.note,
+                    amount = item.amount.takeIf { it > 0.0 },
+                    forceCategory = "還錢"
+                )
+                }
+            }
+        )
+
+        Row(Modifier.weight(1f).fillMaxWidth().nestedScroll(remember {
             object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
                 override fun onPostScroll(consumed: Offset, available: Offset,
                     source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
@@ -3496,22 +3514,6 @@ LaunchedEffect(showKeyboard) {
             }
         })) {
         Column(Modifier.weight(1f).fillMaxHeight().padding(start = landscapeStartPadDp)) {
-            // ===== 全局最頂到期還錢提示條 =====
-            RepaymentReminderBanner(
-                info = repaymentReminder,
-                visible = !repaymentBannerDismissed,
-                onDismiss = { repaymentBannerDismissed = true },
-                onTapToPay = { item ->
-                    goLedgerAndAdd {
-                        openKeyboardForNew(
-                            note = item.note,
-                            amount = item.amount.takeIf { it > 0.0 },
-                            forceCategory = "還錢"
-                        )
-                    }
-                }
-            )
-
             // ===== 4 個頁面容器（🟢 下拉檢查 GitHub 更新） =====
             // ★ 73.23：淨係記賬頁（page 0）先允許下拉檢查更新；
             // 比較／月曆／透視下拉唔觸發、唔顯示 refresh 指示。
@@ -3723,6 +3725,7 @@ LaunchedEffect(showKeyboard) {
                 )
             }
         }   // 閉合 Row（內容 + 橫屏右直欄）
+        }   // 閉合全寬橫幅 Column
 
         AnimatedVisibility(
             visible = showUndoToast,
