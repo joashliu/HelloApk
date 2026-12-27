@@ -3466,7 +3466,7 @@ LaunchedEffect(showKeyboard) {
     val repayBannerActive = !repaymentBannerDismissed && repaymentReminder != null
     val statusTopInsetDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val pageTopInsetDp by animateDpAsState(
-        targetValue = if (repayBannerActive) 0.dp else statusTopInsetDp,
+        targetValue = if (repayBannerActive) 8.dp else statusTopInsetDp, // ★ 73.34 有橫幅先加間距，冇橫幅原樣
         animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
         label = "pageTopInset"
     )
@@ -11482,7 +11482,7 @@ fun CalendarContent(
                     ) {
                         deckKeys.forEach { cat ->
                             CalendarFilterChip(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.width(deckChipWidth), // ★ 73.34 展開闊度同掣一樣
                                 selected = filterCategory == cat,
                                 label = cat ?: "全部",
                                 onClick = {
@@ -11544,7 +11544,7 @@ fun CalendarContent(
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (selected) BRAND_PRIMARY else SURFACE_CARD,
                                 border = if (selected) null else BorderStroke(0.5.dp, DIVIDER_COLOR),
-                                modifier = Modifier.fillMaxWidth().height(40.dp)
+                                modifier = Modifier.width(deckChipWidth).height(40.dp)
                             ) {
                                 Row(Modifier.fillMaxSize().padding(horizontal = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
