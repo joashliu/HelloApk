@@ -1491,22 +1491,9 @@ fun displayAmount(record: Record): String =
 fun amountColor(category: String): Color =
     if (category == INCOME_CATEGORY) COLOR_INCOME else COLOR_EXPENSE
 
-fun relativeDayLabel(timestamp: Long): String {
-    val todayStart = getTodayStartMillis()
-    val recStart = getTimestampMeta(timestamp).startOfDayMillis
-    val diff = ((todayStart - recStart) / 86_400_000L).toInt()
-    return when {
-        diff < 0 -> "未來"
-        diff == 0 -> "今日"
-        diff == 1 -> "琴日"
-        diff == 2 -> "前日"
-        else -> "${diff}日前"
-    }
-}
-
 fun formatRecordTime(timestamp: Long): String {
-    val meta = getTimestampMeta(timestamp)
-    return "${meta.timePart}．${relativeDayLabel(timestamp)}" // ★ 73.35 唔重複星期/相對日
+    // ★ 73.35 項目副標只留類別＋時間：星期同相對日（琴日／幾日前）Header 已顯示，唔重複
+    return getTimestampMeta(timestamp).timePart
 }
 
 fun formatDatePart(timestamp: Long): String = getTimestampMeta(timestamp).datePart
