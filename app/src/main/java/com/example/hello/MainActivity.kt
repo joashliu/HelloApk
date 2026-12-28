@@ -10673,7 +10673,7 @@ fun CalendarContent(
                 // 右 76dp 留畀 FAB，格仔用晒中間垂直空間；直屏唔改
                 // ★ 73.24 詳情開時左欄收窄 36dp，格仔起點同步推左用返啲位
                 if (isLandscapeCal) Modifier.padding(
-                    start = 172.dp - 36.dp * calLeftShrinkP,
+                    start = 160.dp - 32.dp * calLeftShrinkP,
                     end = 28.dp + maxWidth * detailAnim // ★ 73.37 格同詳情間距收窄
                 )
                 else Modifier
@@ -11440,11 +11440,11 @@ fun CalendarContent(
             var calDeckExpanded by remember { mutableStateOf(false) }
             // ★ 73.24 詳情開時左邊成組收窄（140→104dp）兼向左移少少
             // （start 8→2dp），全部跟 calLeftShrinkP 連續郁，關閉回復原闊
-            val deckChipWidth = (140f - 36f * calLeftShrinkP).dp // ★ 73.37 同左欄內容同闊
+            val deckChipWidth = (138f - 32f * calLeftShrinkP).dp // ★ 73.38 左欄移左收窄少少，留鏡頭位
             Column(
-                Modifier.align(Alignment.TopStart).width(164.dp - 36.dp * calLeftShrinkP)
+                Modifier.align(Alignment.TopStart).width(156.dp - 32.dp * calLeftShrinkP)
                     .fillMaxHeight()
-                    .padding(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 12.dp) // ★ 月份同星期行對齊
+                    .padding(start = 8.dp, end = 10.dp, top = 0.dp, bottom = 12.dp) // ★ 月份同星期行對齊，左留鏡頭位
             ) {
                 // ★ 73.15 月份拍齊左欄頂，格仔頂到最頂
                 // ★ 73.38 橫屏月曆唔顯示左右箭嘴（滑動切月）；月份切換標題方向滑動動畫
