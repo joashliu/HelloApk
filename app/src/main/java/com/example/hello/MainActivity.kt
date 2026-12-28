@@ -16511,7 +16511,9 @@ fun PivotContent(
                                                 "總計",
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = BRAND_PRIMARY_DARK
+                                                color = BRAND_PRIMARY_DARK,
+                                                maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
+                                                modifier = Modifier.padding(horizontal = 2.dp)
                                             )
                                         }
                                     }
@@ -16606,7 +16608,8 @@ fun PivotContent(
                                                         fontSize = 13.sp,
                                                         fontWeight = FontWeight.Bold,
                                                         color = COLOR_EXPENSE,
-                                                        maxLines = 1
+                                                        maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
+                                                        modifier = Modifier.padding(horizontal = 2.dp)
                                                     )
                                                 }
                                             }
@@ -16635,9 +16638,11 @@ fun PivotContent(
                         modifier = Modifier.fillMaxWidth().height(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
+                            // ★ 73.38 文字中心=(總闊-箭嘴佔位)/2
                             Text(
                                 "${pivotUi.selectedYear}", fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold, color = Color(0xFFFDFDFD)
+                                fontWeight = FontWeight.Bold, color = Color(0xFFFDFDFD),
+                                modifier = Modifier.padding(end = 21.dp)
                             )
                             val yearArrowRotation by animateFloatAsState(
                                 targetValue = if (yearDeckExpanded) 180f else 0f,
@@ -16940,7 +16945,8 @@ private fun PivotCategoryStickyRow(
                             fontSize = 12.sp,
                             color = BRAND_PRIMARY_DARK,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 2.dp)
                         )
                     }
                 }
@@ -17029,7 +17035,8 @@ private fun PivotNoteRow(
                             fontSize = 12.sp,
                             color = BRAND_PRIMARY_DARK,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 2.dp)
                         )
                     }
                 }
