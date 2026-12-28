@@ -13673,7 +13673,7 @@ fun AnimatedCalendarCategoryChips(
     BoxWithConstraints(Modifier.fillMaxWidth().height(height)) {
         val gap = 4.dp
         val chipW = (maxWidth - gap * (cols - 1)) / cols
-        val selX = (chipW + gap) * (selIdx % cols)
+        val selX = (maxWidth - chipW) / 2 // ★ 73.42 縮埋移去中間，唔淨上移
         targetKeys.forEachIndexed { idx, cat ->
             // ★ 73.39 逐個 delay：每粒進度錯開，展開/堆疊逐粒郁唔同時
             val span = 1f + (targetKeys.size - 1).coerceAtLeast(0) * 0.06f
