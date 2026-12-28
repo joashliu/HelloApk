@@ -1506,7 +1506,7 @@ fun relativeDayLabel(timestamp: Long): String {
 
 fun formatRecordTime(timestamp: Long): String {
     val meta = getTimestampMeta(timestamp)
-    return "${meta.weekTimePrefix}．${relativeDayLabel(timestamp)}"
+    return "${meta.timePart}．${relativeDayLabel(timestamp)}" // ★ 73.35 唔重複星期/相對日
 }
 
 fun formatDatePart(timestamp: Long): String = getTimestampMeta(timestamp).datePart
