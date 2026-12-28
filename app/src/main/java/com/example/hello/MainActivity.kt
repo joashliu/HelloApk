@@ -13534,9 +13534,9 @@ fun AnimatedFilterChip(
 @Composable
 private fun StaggerExpandItem(index: Int, content: @Composable () -> Unit) {
     var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { delay(index * 35L); shown = true }
-    val a by animateFloatAsState(if (shown) 1f else 0f, tween(180), label = "stagger")
-    Box(Modifier.graphicsLayer { alpha = a; translationY = (1f - a) * 8.dp.toPx() }) { content() }
+    LaunchedEffect(Unit) { delay(index * 75L); shown = true } // ★ 73.37 逐個delay明顯
+    val a by animateFloatAsState(if (shown) 1f else 0f, tween(220), label = "stagger")
+    Box(Modifier.graphicsLayer { alpha = a; translationY = (1f - a) * 14.dp.toPx(); scaleX = 0.92f + 0.08f*a; scaleY = 0.92f + 0.08f*a }) { content() }
 }
 
 @Composable
