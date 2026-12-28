@@ -10772,14 +10772,28 @@ fun CalendarContent(
                                     .padding(horizontal = if (isLandscapeCal) 4.dp else 10.dp)
                             ) {
                                 Spacer(Modifier.height(4.dp))
+                                // ★ 73.36 詳情拉上：chips跟手堆疊到已選底下，統計卡跟住收起；
+                                // 過一半吸附縮晒、未過彈返，唔停中間
+                                val calCollapsePx = with(LocalDensity.current) { 190.dp.toPx() }
+                                val calCollapseP = (bodyScrollState.value / calCollapsePx).coerceIn(0f, 1f)
+                                LaunchedEffect(bodyScrollState.isScrollInProgress) {
+                                    if (!bodyScrollState.isScrollInProgress && calCollapseP > 0.01f && calCollapseP < 0.99f) {
+                                        bodyScrollState.animateScrollTo(
+                                            if (calCollapseP > 0.5f) calCollapsePx.toInt() else 0)
+                                    }
+                                }
                                 AnimatedCalendarCategoryChips(
                                     visibleCategories = visibleCategories,
                                     filterCategory = filterCategory,
-                                    onFilterCategoryChange = onFilterCategoryChange
+                                    onFilterCategoryChange = onFilterCategoryChange,
+                                    collapseProgress = calCollapseP,
+                                    onExpandRequest = { scope.launch { bodyScrollState.animateScrollTo(0) } }
                                 )
-                                Spacer(Modifier.height(14.dp))
+                                Spacer(Modifier.height((14 * (1f - calCollapseP)).dp))
                                 Row(
-                                    Modifier.fillMaxWidth(),
+                                    Modifier.fillMaxWidth()
+                                        .height((64 * (1f - calCollapseP)).dp)
+                                        .graphicsLayer { alpha = 1f - calCollapseP },
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     AnimatedInfoChip(
@@ -12176,8 +12190,6 @@ fun LedgerKeyboardPanel(
             // 右邊收起/下一步直欄；高度一屏完整唔切底。直屏原佈局。
             @Composable
             fun DateTimeSection() {
-            val dateText = remember(state.timestamp) { formatDatePart(state.timestamp) }
-            val timeText = remember(state.timestamp) { formatTimePart(state.timestamp) }
 
             // ★ 73.36 橫屏日期時間最左直欄；直屏橫排原樣
             if (isLandscapePanel) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -12191,6 +12203,8 @@ fun LedgerKeyboardPanel(
         }
         @Composable
         fun DateTimeSurfaces() {
+            val dateText = remember(state.timestamp) { formatDatePart(state.timestamp) }
+            val timeText = remember(state.timestamp) { formatTimePart(state.timestamp) }
                 Surface(
                     modifier = if (isLandscapePanel) Modifier.fillMaxWidth().height(52.dp) else Modifier.fillMaxWidth(0.58f).fillMaxHeight()
                         .clip(RoundedCornerShape(14.dp))
@@ -13481,6 +13495,8 @@ fun AnimatedFilterChip(
             contentAlignment = Alignment.Center
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                // ★ 73.36 箭嘴等寬左佔位，icon+文字+箭嘴成組視覺置中
+                if (showArrow) Spacer(Modifier.width(19.dp))
                 if (icon != null) {
                     Icon(icon, contentDescription = null,
                         // 已選取底色深，icon 跟文字白色；未選用類別色
@@ -13551,6 +13567,7 @@ fun CalendarFilterChip(
     ) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+            if (showArrow) Spacer(Modifier.width(18.dp))
             Icon(CATEGORY_STYLES[label]?.icon ?: Icons.Default.Category, null,
                 tint = if (selected) Color(0xFFFDFDFD) else (CATEGORY_STYLES[label]?.fgColor ?: TEXT_PRIMARY),
                 modifier = Modifier.size(16.dp)) // ★ 類別 icon 喺前面
@@ -13586,55 +13603,39 @@ fun AnimatedCalendarCategoryChips(
     visibleCategories: List<String>,
     filterCategory: String?,
     onFilterCategoryChange: (String?) -> Unit,
+    collapseProgress: Float = 0f,
+    onExpandRequest: () -> Unit = {},
 ) {
     val targetKeys = remember(visibleCategories) { listOf<String?>(null) + visibleCategories }
-
-    // 1. 計算 Grid 需要的動態總高度（每行最少 5 個）
     val cols = 5
     val rowCount = (targetKeys.size + cols - 1) / cols
-    // +2.dp 避免末行 chips 底部被裁少少
-    val targetHeight = if (rowCount == 0) 0.dp else (40.dp * rowCount) + (6.dp * (rowCount - 1)) + 2.dp
-
-    val animatedHeight by animateDpAsState(
-        targetValue = targetHeight,
-        animationSpec = tween(durationMillis = 450, easing = DeckEaseInOut),
-        label = "calChipsGridHeight"
-    )
-
-    // 2. 使用 LazyVerticalGrid，等分寬度，一行 5 個
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(cols),
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(animatedHeight),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        userScrollEnabled = false
-    ) {
-        items(
-            items = targetKeys,
-            key = { it ?: "all_categories_key" }
-        ) { cat ->
-            // 唔再做入場放大（避免每次重入月曆重播）；
-            // animateItem 保留切換月份時嘅移動／淡入淡出
+    val fullHeight = if (rowCount == 0) 0.dp else (40.dp * rowCount) + (6.dp * (rowCount - 1)) + 2.dp
+    val p = collapseProgress.coerceIn(0f, 1f)
+    val height = fullHeight + (42.dp - fullHeight) * p
+    val selIdx = targetKeys.indexOf(filterCategory).coerceAtLeast(0)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(height)) {
+        val gap = 4.dp
+        val chipW = (maxWidth - gap * (cols - 1)) / cols
+        val selX = (chipW + gap) * (selIdx % cols)
+        targetKeys.forEachIndexed { idx, cat ->
+            val gx = (chipW + gap) * (idx % cols)
+            val gy = 46.dp * (idx / cols)
+            val x = gx + (selX - gx) * p
+            val y = gy * (1f - p)
+            val selected = filterCategory == cat
             Box(
-                modifier = Modifier
-                    .height(40.dp)
-                    // 已選取 Chip 全程最高層級，移動時唔會俾其他 Chip 遮住
-                    .zIndex(if (filterCategory == cat) 10f else 1f)
-                    .animateItem(
-                        fadeInSpec = tween(120, easing = FastOutSlowInEasing),
-                        fadeOutSpec = tween(80, easing = FastOutSlowInEasing),
-                        placementSpec = tween(120, easing = FastOutSlowInEasing)
-                    ),
-                contentAlignment = Alignment.Center
+                Modifier.offset(x = x, y = y).width(chipW).height(40.dp)
+                    .zIndex(if (selected) 10f else 1f)
+                    .graphicsLayer { alpha = if (selected) 1f else 1f - p * 0.25f }
             ) {
                 CalendarFilterChip(
                     modifier = Modifier.fillMaxSize(),
-                    selected = filterCategory == cat,
+                    selected = selected,
                     label = cat ?: "全部",
                     onClick = {
-                        onFilterCategoryChange(if (filterCategory == cat) null else cat)
+                        // ★ 73.36 堆疊狀態㩒已選chip展開返所有chips（同篩選一樣）
+                        if (p > 0.5f && selected) onExpandRequest()
+                        else onFilterCategoryChange(if (selected) null else cat)
                     }
                 )
             }
