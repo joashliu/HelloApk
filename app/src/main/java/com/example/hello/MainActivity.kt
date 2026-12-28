@@ -8540,6 +8540,11 @@ private fun LandscapeStatsRail(
         }
         Spacer(Modifier.height(6.dp))
 
+        // ★ 73.38 結餘/收入/支出金額字體統一：按三者最長金額計同一字號
+        val unifiedAmountSize = run {
+            val maxLen = listOf(balance, income, expense).maxOf { formatAmountNoDecimal(it).length }
+            22.sp * when { maxLen <= 5 -> 0.82f; maxLen <= 7 -> 0.66f; maxLen <= 9 -> 0.56f; else -> 0.48f }
+        }
         // 結餘：最大粒，實色卡＋收入／支出比例條
         LandscapeStatBubble(
             icon = Icons.Default.AccountBalanceWallet,
@@ -8548,7 +8553,7 @@ private fun LandscapeStatsRail(
             amountColor = balanceColor,
             containerColor = SURFACE_CARD,
             iconContainerColor = balanceColor.copy(alpha = 0.12f),
-            amountFontSize = 22.sp,
+            amountFontSize = unifiedAmountSize,
             modifier = Modifier.fillMaxWidth().weight(1f)
         )
         Spacer(Modifier.height(6.dp))
@@ -8562,7 +8567,7 @@ private fun LandscapeStatsRail(
             // 溝白做實色，成粒同一顏色、一層過，跟結餘泡泡一樣。
             containerColor = lerp(SURFACE_CARD, COLOR_INCOME, 0.16f),
             iconContainerColor = lerp(SURFACE_CARD, COLOR_INCOME, 0.28f),
-            amountFontSize = 22.sp,
+            amountFontSize = unifiedAmountSize,
             modifier = Modifier.fillMaxWidth().weight(1f)
         )
         Spacer(Modifier.height(6.dp))
@@ -8574,7 +8579,7 @@ private fun LandscapeStatsRail(
             // ★ 73.27 同收入：實色底，成粒同一顏色，冇內層 box
             containerColor = lerp(SURFACE_CARD, COLOR_EXPENSE, 0.16f),
             iconContainerColor = lerp(SURFACE_CARD, COLOR_EXPENSE, 0.28f),
-            amountFontSize = 22.sp,
+            amountFontSize = unifiedAmountSize,
             modifier = Modifier.fillMaxWidth().weight(1f)
         )
     }
@@ -8622,12 +8627,7 @@ private fun LandscapeStatBubble(
         Spacer(Modifier.weight(1f))
         Column {
             val amountText = formatAmountNoDecimal(amount)
-            val fittedSize = when {
-                amountText.length <= 5 -> amountFontSize * 0.82f
-                amountText.length <= 7 -> amountFontSize * 0.66f
-                amountText.length <= 9 -> amountFontSize * 0.56f
-                else -> amountFontSize * 0.48f
-            }
+            val fittedSize = amountFontSize // ★ 73.38 三粒統一字號，唔再按各自長度縮
             OdometerAmountText(
                 text = if (amountText.startsWith("-")) "-\$" + amountText.substring(1)
                        else "\$" + amountText,
@@ -10620,7 +10620,7 @@ fun CalendarContent(
     BoxWithConstraints(Modifier.fillMaxSize().background(SURFACE_BG)) {
         // ★ 73.15 橫屏詳情右邊：默認唔顯示，click 日期先動畫讓出右半，
         // bar 可左右拉調整（0.3–0.7，默認平均 0.5）
-        val detailFracState = remember { mutableFloatStateOf(0.7f) } // ★ 73.34 詳情默認最大闊（clamp 到格仔完整顯示上限）
+        val detailFracState = remember { mutableFloatStateOf(0.78f) } // ★ 73.34 詳情默認最大闊（clamp 到格仔完整顯示上限）
         var detailFrac by detailFracState
         // ★ 73.17 bar 下限：左邊格仔最窄都要每格金額完整顯示。
         // 按今個月最長金額字串（日淨額＋每筆金額，11sp Black 最大字）
@@ -10646,7 +10646,7 @@ fun CalendarContent(
         val minGridWidthDp = minCellWidthDp * 7f + 42.dp
         // 詳情比例上限：容器 - 左欄148 - 右邊12 - 格仔最小闊
         val maxDetailFrac = if (maxWidth > 0.dp)
-            ((maxWidth - 184.dp - minGridWidthDp).value / maxWidth.value).coerceIn(0.15f, 0.7f)
+            ((maxWidth - 164.dp - minGridWidthDp).value / maxWidth.value).coerceIn(0.15f, 0.78f) // ★ 73.38 明細預設最闊完整，唔切字切icon
         else 0.7f
         val minDetailFrac = minOf(0.3f, maxDetailFrac)
         LaunchedEffect(maxDetailFrac) {
