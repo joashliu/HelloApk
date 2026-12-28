@@ -2442,10 +2442,10 @@ private fun RepaymentReminderBanner(
                 }
                 drawRect(color = bg)
                 // ★ 73.36 banner底邊漸變融入背景，唔留橫分割線
-                val fadeH = 14.dp.toPx().coerceAtMost(size.height)
+                val fadeH = 30.dp.toPx().coerceAtMost(size.height)
                 drawRect(
                     brush = Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, SURFACE_BG),
+                        colorStops = arrayOf(0f to Color.Transparent, 0.35f to SURFACE_BG.copy(alpha=0.25f), 0.65f to SURFACE_BG.copy(alpha=0.65f), 0.88f to SURFACE_BG.copy(alpha=0.80f), 1f to SURFACE_BG.copy(alpha=0.88f)),
                         startY = size.height - fadeH, endY = size.height
                     ),
                     topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - fadeH),
@@ -2470,7 +2470,7 @@ private fun RepaymentReminderBanner(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(end = 6.dp),
+                    .padding(end = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -2577,6 +2577,7 @@ private fun RepaymentReminderBanner(
 //  層次／藥丸邏輯照舊；旋轉唔重置（Manifest configChanges）。
 // =========================================================
 // ★ 73.15 FAB 滾動隱藏：向下滾即時跟手向下消失，向上滾即顯示
+object FabBoundsState { val centerRootState = mutableStateOf<androidx.compose.ui.geometry.Offset?>(null); val sizePxState = mutableFloatStateOf(0f) }
 object FabScrollState { val hidePxState = mutableFloatStateOf(0f); var hidePx: Float get() = hidePxState.floatValue; set(v) { hidePxState.floatValue = v } }
 
 // ★ 73.24 橫屏記賬頁左欄：三粒泡泡卡通道闊 184dp，右欄內容
@@ -2695,12 +2696,8 @@ private fun LandscapeNavRail(
                     val sel = idx == selectedIndex
                     val tint = if (sel) BRAND_PRIMARY_DARK else Color(0xFF636366)
                     Box(Modifier.width(60.dp).height(54.dp), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.height(2.dp))
-                            Text(item.label, fontSize = 11.sp, color = tint,
-                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium)
-                        }
+                        // ★ 73.37 橫屏導航淨icon唔show文字，icon放大置中
+                        Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(24.dp))
                     }
                 }
             }
@@ -3463,7 +3460,7 @@ LaunchedEffect(showKeyboard) {
     val repayBannerActive = !repaymentBannerDismissed && repaymentReminder != null
     val statusTopInsetDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val pageTopInsetDp by animateDpAsState(
-        targetValue = if (repayBannerActive) 8.dp else statusTopInsetDp, // ★ 73.34 有橫幅先加間距，冇橫幅原樣
+        targetValue = if (repayBannerActive) 0.dp else statusTopInsetDp, // ★ 73.37 banner同內容貼齊唔留白位斷層
         animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
         label = "pageTopInset"
     )
@@ -3801,7 +3798,7 @@ LaunchedEffect(showKeyboard) {
                                 androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
                                 androidx.compose.ui.graphics.Paint()
                             )
-                            withTransform({ translate(0f, -(rootHeightPx - size.height) + navBlurOffsetPx) }) {
+                            withTransform({ translate(0f, size.height - navBlurLayer.size.height.toFloat()) }) { // ★ 73.37 用錄影層自己高度對齊底邊：root高過錄影層（banner），舊式底截冇模糊副本露清楚項目；零偏離唔加offset
                                 drawLayer(navBlurLayer)
                             }
                             drawRect(
@@ -4842,7 +4839,7 @@ private fun AnimatedFabLayer(
     val currentP = progressProvider()
     // ★ 73.17 豎屏 FAB 固定原位唔跟手隱藏，隱藏只限橫屏
     val fabLandscape = rememberIsLandscapeWide()
-    val fabHidePx = if (fabLandscape) FabScrollState.hidePx else 0f
+    val fabHidePx = 0f // ★ 73.37 橫屏下滑FAB唔消失，淨篩選掣消失
 
     // Morph：進度一離開 0，鍵盤面板本身就係由 FAB 圓形變出嚟（同位置、同大細、同顏色），
     // FAB 本體即刻隱藏避免雙重影；收返到 0 嗰陣 morph 圓形同 FAB 完全重合，先至交返畀 FAB
@@ -4995,6 +4992,10 @@ private fun AnimatedFabLayer(
         Box(
             modifier = Modifier
                 .size(56.dp)
+                .onGloballyPositioned { c ->
+                    FabBoundsState.centerRootState.value = c.positionInRoot() + androidx.compose.ui.geometry.Offset(c.size.width/2f, c.size.height/2f)
+                    FabBoundsState.sizePxState.floatValue = c.size.width.toFloat()
+                }
                 .graphicsLayer {
                     scaleX = fabPressScale
                     scaleY = fabPressScale
@@ -5084,8 +5085,10 @@ private fun AnimatedKeyboardLayer(
         fabBottomPadding.value + 28f - (baseBottom + extraBottomPadding).value
 
     val isLandscapeWidePanel = rememberIsLandscapeWide()
+    var panelPosRoot by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
+    var outerPosRoot by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     val panelMaxHeight = (LocalConfiguration.current.screenHeightDp - 20).coerceAtLeast(120).dp
-    Box(modifier = modifier.fillMaxWidth()) {
+    Box(modifier = modifier.fillMaxWidth().onGloballyPositioned { outerPosRoot = it.positionInRoot() }) {
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -5096,25 +5099,29 @@ private fun AnimatedKeyboardLayer(
                     end = 16.dp,
                     start = 16.dp
                 )
+                .onGloballyPositioned { panelPosRoot = it.positionInRoot() }
                 .graphicsLayer {
                     val w = size.width
                     val h = size.height
                     if (w > 0f && h > 0f) {
                         // 變形原點 = FAB 圓心喺面板座標入面嘅位置，成個動畫圓心唔郁
-                        val ox = ((w - fabCenterFromPanelRightDp.dp.toPx()) / w)
-                            .coerceIn(0.02f, 0.98f)
-                        val oy = ((h - fabCenterFromPanelBottomDp.dp.toPx()) / h)
-                            .coerceIn(0.02f, 0.98f)
+                        // ★ 73.37 用FAB實際量度中心（root座標）計原點，橫屏中心喺面板外都唔clamp
+                        val fabC = FabBoundsState.centerRootState.value
+                        val pPos = panelPosRoot
+                        val oxPxM = if (fabC != null && pPos != null) fabC.x - pPos.x else w - fabCenterFromPanelRightDp.dp.toPx()
+                        val oyPxM = if (fabC != null && pPos != null) fabC.y - pPos.y else h - fabCenterFromPanelBottomDp.dp.toPx()
+                        val ox = oxPxM / w
+                        val oy = oyPxM / h
                         transformOrigin = TransformOrigin(ox, oy)
 
                         // 非等比縮放：起點闊高都正正係 FAB 嘅 56.dp
-                        val fabPx = 56.dp.toPx()
+                        val fabPx = FabBoundsState.sizePxState.floatValue.takeIf { it > 0f } ?: 56.dp.toPx()
                         scaleX = androidx.compose.ui.util.lerp(fabPx / w, 1f, p)
                         scaleY = androidx.compose.ui.util.lerp(fabPx / h, 1f, p)
                         // 縮放後矩形中心唔等於變形原點，要平移補返，
                         // 令縮到最細嗰陣圓心正正同 FAB 圓心重合，唔再閃去最終位置
-                        val oxPx = w - fabCenterFromPanelRightDp.dp.toPx()
-                        val oyPx = h - fabCenterFromPanelBottomDp.dp.toPx()
+                        val oxPx = oxPxM
+                        val oyPx = oyPxM
                         val scaledCenterX = oxPx + (w / 2f - oxPx) * scaleX
                         val scaledCenterY = oyPx + (h / 2f - oyPx) * scaleY
                         translationX = (oxPx - scaledCenterX) * (1f - pClamped)
@@ -5175,11 +5182,15 @@ private fun AnimatedKeyboardLayer(
                 contentDescription = null,
                 tint = Color(0xFFFDFDFD),
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(
-                        end = if (isLandscapeWidePanel) 38.dp else 36.dp,
-                        bottom = fabBottomPadding + 16.dp
-                    )
+                    .align(Alignment.TopStart)
+                    .offset {
+                        val fabC = FabBoundsState.centerRootState.value
+                        val pPos = outerPosRoot
+                        if (fabC != null && pPos != null) androidx.compose.ui.unit.IntOffset(
+                            (fabC.x - pPos.x - 12.dp.toPx()).toInt(),
+                            (fabC.y - pPos.y - 12.dp.toPx()).toInt()
+                        ) else androidx.compose.ui.unit.IntOffset(0, 0)
+                    }
                     .size(24.dp)
                     .graphicsLayer {
                         alpha = plusAlpha
@@ -6209,7 +6220,7 @@ fun LedgerContent(
             try {
                 isAutoAnimating = true
                 // 放手 settle：喺最頂先展開返快速輸入，中途一律收埋，唔准中途彈出
-                val target = if (atListTop) 0f else maxCollapsePx
+                val target = if (isLandscapeLedger) (if (quickInputCollapseOffset > maxCollapsePx/2f) maxCollapsePx else 0f) else if (atListTop) 0f else maxCollapsePx // ★ 橫屏跟手1:1過半縮晒未過彈返
                 val a = Animatable(quickInputCollapseOffset)
                 a.animateTo(target, spring(dampingRatio = 0.85f, stiffness = 400f)) {
                     quickInputCollapseOffset = this.value
@@ -7530,7 +7541,7 @@ fun LedgerContent(
                                 noteIconMap = noteIconMap,
                                 noteCategoryMap = noteCategoryMap,
                                 noteUsageCount = noteUsageCount,
-                                maxRowsPerPage = 4,
+                                maxRowsPerPage = if (rememberIsLandscapeWide()) 3 else 4, // ★ 73.37 橫屏最多3行
                                 skipAppearAnimation = !isFirstShow || isModeSwitching,
                                 collapseProgressProvider = effectiveCollapseProgressProvider,
                                 onFullHeightPxChanged = { px -> quickInputFullHeightPx = px },
@@ -7610,7 +7621,7 @@ fun LedgerContent(
                                     )
                             ) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text("時間範圍", fontSize = if (isLandscapeLedger) 12.sp else 13.sp, color = TEXT_SECONDARY, fontWeight = FontWeight.Medium)
+                                        Text("時間範圍", fontSize = if (isLandscapeLedger) 12.sp else 13.sp, color = TEXT_SECONDARY, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
                                         Text("${formatTimeMin(filterStartTimeMin)} - ${formatTimeMin(filterEndTimeMin)}",
                                              fontSize = 13.sp, color = BRAND_PRIMARY, fontWeight = FontWeight.Bold)
                                     }
@@ -7870,7 +7881,7 @@ fun LedgerContent(
                     .width(LANDSCAPE_STATS_RAIL_WIDTH)
                     .fillMaxHeight()
                     // ★ 73.25 左邊留 12dp 呼吸位，泡泡卡／陰影唔貼邊唔裁切
-                    .padding(start = 12.dp, top = topInsetDp + 6.dp, bottom = 10.dp)
+                    .padding(start = 4.dp, top = topInsetDp + 6.dp, bottom = 10.dp) // ★ 73.37 左卡向左拉闊少少，右邊不動，鏡頭位由外層pad留
             )
         }
 
@@ -8589,7 +8600,7 @@ private fun LandscapeStatBubble(
             .border(1.dp, Color.White.copy(alpha = 0.85f), bubbleShape)
             // ★ 73.25 橫屏高度有限：上下 padding 收窄，金額唔再俾
             // 泡泡底裁走／遮住，完整清晰顯示
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
         // ★ 73.35 一行：標籤左、數字右，唔再上下排俾底裁走
     ) {
@@ -8612,10 +8623,10 @@ private fun LandscapeStatBubble(
         Column {
             val amountText = formatAmountNoDecimal(amount)
             val fittedSize = when {
-                amountText.length <= 5 -> amountFontSize * 0.86f
-                amountText.length <= 7 -> amountFontSize * 0.74f
-                amountText.length <= 9 -> amountFontSize * 0.62f
-                else -> amountFontSize * 0.52f
+                amountText.length <= 5 -> amountFontSize * 0.82f
+                amountText.length <= 7 -> amountFontSize * 0.66f
+                amountText.length <= 9 -> amountFontSize * 0.56f
+                else -> amountFontSize * 0.48f
             }
             OdometerAmountText(
                 text = if (amountText.startsWith("-")) "-\$" + amountText.substring(1)
@@ -9089,8 +9100,8 @@ fun FilterDeckArea(
 
         // ── Chips 重排動畫：單一共享進度驅動全部 Chip ──
         // 目標位置（dp 浮點座標）：類別 + 月份一齊計，全部同步移動
-        val catDeckX = (totalWidth.value / 4) - (chipW.value / 2)
-        val monthDeckX = (totalWidth.value * 3 / 4) - (chipW.value / 2)
+        val catDeckX = if (columns > 4) 0f else (totalWidth.value / 4) - (chipW.value / 2)
+        val monthDeckX = if (columns > 4) totalWidth.value - chipW.value else (totalWidth.value * 3 / 4) - (chipW.value / 2)
         val monthStartY = catRows * (chipH + gap).value + 8f
 
         val expandedPositions = remember(
@@ -10635,7 +10646,7 @@ fun CalendarContent(
         val minGridWidthDp = minCellWidthDp * 7f + 42.dp
         // 詳情比例上限：容器 - 左欄148 - 右邊12 - 格仔最小闊
         val maxDetailFrac = if (maxWidth > 0.dp)
-            ((maxWidth - 160.dp - minGridWidthDp).value / maxWidth.value).coerceIn(0.15f, 0.7f)
+            ((maxWidth - 184.dp - minGridWidthDp).value / maxWidth.value).coerceIn(0.15f, 0.7f)
         else 0.7f
         val minDetailFrac = minOf(0.3f, maxDetailFrac)
         LaunchedEffect(maxDetailFrac) {
@@ -10644,6 +10655,8 @@ fun CalendarContent(
         }
         val detailOpenedState = remember { mutableStateOf(false) }
         var detailOpened by detailOpenedState
+        // ★ 73.37 詳情預設完整展開，手動拖先縮細
+        LaunchedEffect(detailOpened) { if (detailOpened) detailFracState.floatValue = maxDetailFrac }
         val detailAnim by animateFloatAsState(
             targetValue = if (isLandscapeCal && detailOpened && selectedDay != null) detailFrac else 0f,
             animationSpec = spring(dampingRatio = 0.9f, stiffness = 320f), label = "calDetailFrac")
@@ -10660,8 +10673,8 @@ fun CalendarContent(
                 // 右 76dp 留畀 FAB，格仔用晒中間垂直空間；直屏唔改
                 // ★ 73.24 詳情開時左欄收窄 36dp，格仔起點同步推左用返啲位
                 if (isLandscapeCal) Modifier.padding(
-                    start = 148.dp - 36.dp * calLeftShrinkP,
-                    end = 76.dp + maxWidth * detailAnim // ★ 73.34 右留 FAB/篩選位唔遮格仔
+                    start = 172.dp - 36.dp * calLeftShrinkP,
+                    end = 28.dp + maxWidth * detailAnim // ★ 73.37 格同詳情間距收窄
                 )
                 else Modifier
             )
@@ -11427,17 +11440,17 @@ fun CalendarContent(
             var calDeckExpanded by remember { mutableStateOf(false) }
             // ★ 73.24 詳情開時左邊成組收窄（140→104dp）兼向左移少少
             // （start 8→2dp），全部跟 calLeftShrinkP 連續郁，關閉回復原闊
-            val deckChipWidth = (122f - 40f * calLeftShrinkP).dp
+            val deckChipWidth = (140f - 36f * calLeftShrinkP).dp // ★ 73.37 同左欄內容同闊
             Column(
-                Modifier.align(Alignment.TopStart).width(140.dp - 36.dp * calLeftShrinkP)
+                Modifier.align(Alignment.TopStart).width(164.dp - 36.dp * calLeftShrinkP)
                     .fillMaxHeight()
-                    .padding(start = 8.dp - 2.dp * calLeftShrinkP, top = 0.dp, bottom = 12.dp) // ★ 月份同星期行對齊
+                    .padding(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 12.dp) // ★ 月份同星期行對齊
             ) {
                 // ★ 73.15 月份拍齊左欄頂，格仔頂到最頂
                 Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
                     // ★ 73.24 詳情開時左右切換箭咀暫時隱藏、唔留佔位：
                     // 闊度同透明度跟收窄進度一齊收，月份拍緊置中
-                    val arrowWidth = if (detailOpened) 0.dp else (28f * (1f - calLeftShrinkP)).dp // ★ 詳情開箭咀完全消失
+                    val arrowWidth = if (detailOpened) 0.dp else (24f * (1f - calLeftShrinkP)).dp // ★ 詳情開箭咀完全消失
                     val arrowAlpha = if (detailOpened) 0f else 1f - calLeftShrinkP
                     if (calLeftShrinkP < 0.99f) Surface(onClick = { if (calLeftShrinkP < 0.5f) { monthDirection = -1; onMonthChange(shiftMonthKey(currentMonthKey, -1)) } },
                         modifier = Modifier.width(arrowWidth).height(28.dp)
@@ -11446,7 +11459,7 @@ fun CalendarContent(
                         border = BorderStroke(0.5.dp, DIVIDER_COLOR)) {
                         Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronLeft, "上個月", tint = TEXT_PRIMARY, modifier = Modifier.size(18.dp)) }
                     }
-                    Text("${year}年${month}月", fontSize = (18f - 2f * calLeftShrinkP).sp,
+                    Text("${year}年${month}月", fontSize = (16f - 1f * calLeftShrinkP).sp, softWrap = false,
                         fontWeight = FontWeight.Bold, color = TEXT_PRIMARY, maxLines = 1,
                         textAlign = TextAlign.Center, modifier = Modifier.weight(1f)) // ★ 73.35 月份一行完整顯示
                     if (calLeftShrinkP < 0.99f) Surface(onClick = { if (calLeftShrinkP < 0.5f) { monthDirection = 1; onMonthChange(shiftMonthKey(currentMonthKey, 1)) } },
@@ -11515,7 +11528,7 @@ fun CalendarContent(
                         color = BRAND_PRIMARY,
                         modifier = Modifier.width(deckChipWidth).height(40.dp)
                     ) {
-                        Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 4.dp),
+                        Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 26.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                             Icon(currentMode.second, currentMode.first,
                                 tint = Color(0xFFFDFDFD),
@@ -11945,7 +11958,7 @@ fun DayDetailPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text(headerText, fontSize = 14.sp,
+                Text(headerText, fontSize = 13.sp, maxLines = 1, softWrap = false,
                     fontWeight = FontWeight.Bold, color = TEXT_PRIMARY)
                 Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -13490,12 +13503,12 @@ fun AnimatedFilterChip(
         interactionSource = src
     ) {
         Box(
-            modifier = if (fillWidth) Modifier.fillMaxWidth() else Modifier.padding(horizontal = 14.dp),
+            modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier.padding(horizontal = 14.dp))
+                .then(if (showArrow) Modifier.padding(end = 19.dp) else Modifier), // ★ 文字中心=(總闊-箭嘴闊)/2
             contentAlignment = Alignment.Center
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // ★ 73.36 箭嘴等寬左佔位，icon+文字+箭嘴成組視覺置中
-                if (showArrow) Spacer(Modifier.width(19.dp))
                 if (icon != null) {
                     Icon(icon, contentDescription = null,
                         // 已選取底色深，icon 跟文字白色；未選用類別色
@@ -13521,9 +13534,9 @@ fun AnimatedFilterChip(
 @Composable
 private fun StaggerExpandItem(index: Int, content: @Composable () -> Unit) {
     var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { delay(index * 35L); shown = true }
-    val a by animateFloatAsState(if (shown) 1f else 0f, tween(180), label = "stagger")
-    Box(Modifier.graphicsLayer { alpha = a; translationY = (1f - a) * 8.dp.toPx() }) { content() }
+    LaunchedEffect(Unit) { delay(index * 75L); shown = true } // ★ 73.37 逐個delay明顯
+    val a by animateFloatAsState(if (shown) 1f else 0f, tween(220), label = "stagger")
+    Box(Modifier.graphicsLayer { alpha = a; translationY = (1f - a) * 14.dp.toPx(); scaleX = 0.92f + 0.08f*a; scaleY = 0.92f + 0.08f*a }) { content() }
 }
 
 @Composable
@@ -13564,9 +13577,8 @@ fun CalendarFilterChip(
         color = bgColor,
         interactionSource = src
     ) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().padding(start = 6.dp, end = if (showArrow) 24.dp else 6.dp), contentAlignment = Alignment.Center) { // ★ 文字中心=(總闊-箭嘴闊)/2
             Row(verticalAlignment = Alignment.CenterVertically) {
-            if (showArrow) Spacer(Modifier.width(18.dp))
             Icon(CATEGORY_STYLES[label]?.icon ?: Icons.Default.Category, null,
                 tint = if (selected) Color(0xFFFDFDFD) else (CATEGORY_STYLES[label]?.fgColor ?: TEXT_PRIMARY),
                 modifier = Modifier.size(16.dp)) // ★ 類別 icon 喺前面
@@ -15780,6 +15792,12 @@ fun CompareContent(
                         // ===== 全年：一次顯示所有月份欄 =====
                         val hScroll = rememberScrollState()
                         val monthColW = 84.dp
+                        val densityCmp = LocalDensity.current
+                        LaunchedEffect(monthlyKeysThisYear) {
+                            val nowM = getTimestampMeta(System.currentTimeMillis())
+                            val idx = monthlyKeysThisYear.indexOfFirst { it.substringAfter("-").toIntOrNull() == nowM.month }
+                            if (idx > 0) hScroll.animateScrollTo(with(densityCmp){(monthColW*idx).roundToPx()}.coerceAtMost(hScroll.maxValue.coerceAtLeast(0)))
+                        }
                         val catColW = 88.dp
                         Column(Modifier.fillMaxSize()) {
                             // Header
@@ -16335,7 +16353,7 @@ fun PivotContent(
                 .then(
                     // ★ 73.13 橫屏透視左欄：年份/總計/類別搬左欄，
                     // 表格用盡高度，右留 FAB 位；直屏原樣
-                    if (isLandscapePivot) Modifier.padding(start = 100.dp, end = 4.dp)
+                    if (isLandscapePivot) Modifier.padding(start = 92.dp, end = 12.dp) // ★ 73.37 左欄微收窄（左留鏡頭位唔改太多），右間距加闊平衡
                     else Modifier
                 )
                 .padding(
@@ -16602,8 +16620,8 @@ fun PivotContent(
 
         if (isLandscapePivot) {
             Column(
-                Modifier.align(Alignment.TopStart).width(100.dp)
-                    .fillMaxHeight().padding(start = 4.dp, top = 8.dp, bottom = 12.dp)
+                Modifier.align(Alignment.TopStart).width(92.dp)
+                    .fillMaxHeight().padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 12.dp)
             ) {
                 // ★ 73.30 年份收起淨留已選一張，右邊箭嘴，唔再堆疊露邊
                 var yearDeckExpanded by remember { mutableStateOf(false) }
