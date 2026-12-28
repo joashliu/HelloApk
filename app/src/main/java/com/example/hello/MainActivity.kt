@@ -7881,7 +7881,7 @@ fun LedgerContent(
                     .width(LANDSCAPE_STATS_RAIL_WIDTH)
                     .fillMaxHeight()
                     // ★ 73.25 左邊留 12dp 呼吸位，泡泡卡／陰影唔貼邊唔裁切
-                    .padding(start = 12.dp, top = topInsetDp + 6.dp, bottom = 10.dp)
+                    .padding(start = 4.dp, top = topInsetDp + 6.dp, bottom = 10.dp) // ★ 73.37 左卡向左拉闊少少，右邊不動，鏡頭位由外層pad留
             )
         }
 
