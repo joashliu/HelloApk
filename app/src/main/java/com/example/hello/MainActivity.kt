@@ -2603,7 +2603,12 @@ private fun LandscapeNavRail(
     // 㩒落即時切頁、Liquid Glass 藥丸㩒住脹大 squash、拖動跟手、
     // 藥丸拖到邊頁面實時切換到邊、放手吸附、果凍拉伸、透鏡折射。
     val density = LocalDensity.current
-    val tabHeightDp = 60.dp // ★ 73.35 54 格 + 6 間距，畀底 FAB 留位
+    // ★ 73.39 第4掣藥丸切邊根因：rail 254dp + 上下 padding 96dp + banner
+    // 超過橫屏高度，內框被壓矮 clip 咗第4格。按螢幕高自適應格高，
+    // 高機維持 60dp，矮機縮格令成條 rail 連藥丸完整顯示唔切。
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp.toFloat()
+    val tabHeightDp = (((screenHeightDp - 96f - 44f - 14f) / items.size)
+        .coerceIn(46f, 60f)).dp
     val tabHeightPx = with(density) { tabHeightDp.toPx() }
     val maxOffset = tabHeightPx * (items.size - 1)
     val vc = LocalViewConfiguration.current
@@ -2649,7 +2654,7 @@ private fun LandscapeNavRail(
     // ★ 73.17 藥丸內縮置中喺揀中格（同豎屏 padding 4dp 一致）：
     // 格 60x62，藥丸 52x54，邊框離 icon/文字有距離，唔再遮住。
     val pillWidthPx = with(density) { 52.dp.toPx() }
-    val pillHeightPx = with(density) { 48.dp.toPx() }
+    val pillHeightPx = with(density) { (tabHeightDp - 12.dp).toPx() }
     val pillShape = RoundedCornerShape(27.dp)
     val railHeightDp = 20.dp + tabHeightDp * items.size - 6.dp
 
@@ -2695,7 +2700,7 @@ private fun LandscapeNavRail(
                 items.forEachIndexed { idx, item ->
                     val sel = idx == selectedIndex
                     val tint = if (sel) BRAND_PRIMARY_DARK else Color(0xFF636366)
-                    Box(Modifier.width(60.dp).height(54.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(60.dp).height(tabHeightDp - 6.dp), contentAlignment = Alignment.Center) {
                         // ★ 73.37 橫屏導航淨icon唔show文字，icon放大置中
                         Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(24.dp))
                     }
@@ -2708,7 +2713,7 @@ private fun LandscapeNavRail(
                     // 置中：x=(72-52)/2=10dp；y=10dp 上 padding + 格 offset + (62-54)/2=4dp
                     .offset { IntOffset(with(density) { 10.dp.toPx() }.roundToInt(),
                         (with(density) { 13.dp.toPx() } + animatedOffset).roundToInt()) }
-                    .width(52.dp).height(48.dp)
+                    .width(52.dp).height(tabHeightDp - 12.dp)
                     .graphicsLayer {
                         // 豎屏 scaleX/Y 轉置：拖動方向係 Y；原點寫死中心，
                         // 脹縮以藥丸中心為軸，唔會向下沉遮 icon
@@ -2733,7 +2738,7 @@ private fun LandscapeNavRail(
                                 lensShader.setFloatUniform("size", pillWidthPx, pillHeightPx)
                                 lensShader.setFloatUniform("center",
                                     36.dp.toPx(),
-                                    animatedOffset + 27.dp.toPx())
+                                    animatedOffset + ((tabHeightDp - 6.dp) / 2).toPx())
                                 lensShader.setFloatUniform("strength", strength)
                                 lensShader.setFloatUniform("fingerX", fingerNormY)
                                 navLensLayer.renderEffect =
@@ -6107,6 +6112,7 @@ fun LedgerContent(
     val latestMaxCollapsePx by rememberUpdatedState(maxCollapsePx)
     val latestFilterDeckExpanded by rememberUpdatedState(isFilterDeckExpanded)
     val latestIsModeSwitching by rememberUpdatedState(isModeSwitching)
+    val latestIsLandscapeLedger by rememberUpdatedState(isLandscapeLedger)
 
     val flingScope = rememberCoroutineScope()
     val topScrollConnection = remember {
@@ -6168,7 +6174,8 @@ fun LedgerContent(
             override suspend fun onPreFling(available: Velocity): Velocity {
                 // 快速輸入只准碌到最頂先展開：中途向下滑 fling 唔准即刻展開，
                 // 等列表 fling 到頂之後 onPostScroll 嘅餘量先展開，一次下拉到頂出晒
-                if (!latestFilterMode && available.y > 800f && quickInputCollapseOffset > 0f &&
+                // ★ 73.39 橫屏唔自動展開晒：fling 餘量經 onPostScroll 1:1 食，停邊就邊
+                if (!latestIsLandscapeLedger && !latestFilterMode && available.y > 800f && quickInputCollapseOffset > 0f &&
                     listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
                     flingScope.launch { Animatable(quickInputCollapseOffset).animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 500f)) { quickInputCollapseOffset = value } }
                 }
@@ -6214,13 +6221,15 @@ fun LedgerContent(
         // 列表已到頂（七日支出顯示緊）但快速輸入仲完全收起嗰陣都要展開：
         // 之前條件要求 offset < max，完全收起正正被排除，停喺七日支出要第二下
         val atListTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
-        if (!isListScrolling && !isAutoAnimating && !isModeSwitching && quickInputCollapseOffset > 0f &&
+        // ★ 73.39 橫屏快速輸入唔做放手 settle：滑幾多縮幾多 1:1，
+        // 放手停喺中間都得，唔過半自動隱藏／未過半自動展開。
+        if (!isLandscapeLedger && !isListScrolling && !isAutoAnimating && !isModeSwitching && quickInputCollapseOffset > 0f &&
             (quickInputCollapseOffset < maxCollapsePx || atListTop)
         ) {
             try {
                 isAutoAnimating = true
-                // 放手 settle：喺最頂先展開返快速輸入，中途一律收埋，唔准中途彈出
-                val target = if (isLandscapeLedger) (if (quickInputCollapseOffset > maxCollapsePx/2f) maxCollapsePx else 0f) else if (atListTop) 0f else maxCollapsePx // ★ 橫屏跟手1:1過半縮晒未過彈返
+                // 放手 settle（直屏）：喺最頂先展開返快速輸入，中途一律收埋，唔准中途彈出
+                val target = if (atListTop) 0f else maxCollapsePx
                 val a = Animatable(quickInputCollapseOffset)
                 a.animateTo(target, spring(dampingRatio = 0.85f, stiffness = 400f)) {
                     quickInputCollapseOffset = this.value
@@ -10974,7 +10983,20 @@ fun CalendarContent(
                     }
                 }
             } else {
-                // ===== 統計區：保持原裝高度，階段2（chromeOffsetPx）純粹向上滑入年份/月份 bar 後面 =====
+                // ★ 73.39 明細完全展開都留當前類別掣：chips 拎出滑走區，
+                // 跟 chrome 進度堆疊淨已選（其他疊喺已選底下）；㩒已選展開返，
+                // chips 高度動畫令下面界面自動移位讓位。統計卡照舊滑走。
+                if (!isLandscapeCal) Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+                    Spacer(Modifier.height(4.dp))
+                    AnimatedCalendarCategoryChips(
+                        visibleCategories = visibleCategories,
+                        filterCategory = filterCategory,
+                        onFilterCategoryChange = onFilterCategoryChange,
+                        collapseProgress = currentChromeP(),
+                        onExpandRequest = { animateChromeTo(0f) }
+                    )
+                }
+                // ===== 統計區：階段2（chromeOffsetPx）向上滑走 =====
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -11003,12 +11025,6 @@ fun CalendarContent(
                             }
                             .padding(horizontal = if (isLandscapeCal) 4.dp else 10.dp)
                     ) {
-                        Spacer(Modifier.height(4.dp))
-                        AnimatedCalendarCategoryChips(
-                            visibleCategories = visibleCategories,
-                            filterCategory = filterCategory,
-                            onFilterCategoryChange = onFilterCategoryChange
-                        )
                         Spacer(Modifier.height(14.dp))
                         Row(
                             Modifier.fillMaxWidth(),
@@ -11870,8 +11886,9 @@ fun SwipeableRecordItem(
                 .height(72.dp)
                 .offset { IntOffset(offsetX.roundToInt(), 0) }
                 .background(backgroundColor)
-                .padding(start = 16.dp, end = 16.dp, top = 16.dp),
-            verticalAlignment = Alignment.Top
+                .padding(start = 16.dp, end = 16.dp),
+            // ★ 73.39 項目全部垂直置中：icon/名/詳情/金額一齊置中，唔靠底
+            verticalAlignment = Alignment.CenterVertically
         ) {
             // ★ 73.36 icon加大到同名+詳情文字欄一樣高：名頂=icon頂、詳情底=icon底
             val rowDensity = LocalDensity.current
@@ -13631,15 +13648,18 @@ fun AnimatedCalendarCategoryChips(
         val chipW = (maxWidth - gap * (cols - 1)) / cols
         val selX = (chipW + gap) * (selIdx % cols)
         targetKeys.forEachIndexed { idx, cat ->
+            // ★ 73.39 逐個 delay：每粒進度錯開，展開/堆疊逐粒郁唔同時
+            val span = 1f + (targetKeys.size - 1).coerceAtLeast(0) * 0.06f
+            val pi = (p * span - idx * 0.06f).coerceIn(0f, 1f)
             val gx = (chipW + gap) * (idx % cols)
             val gy = 46.dp * (idx / cols)
-            val x = gx + (selX - gx) * p
-            val y = gy * (1f - p)
+            val x = gx + (selX - gx) * pi
+            val y = gy * (1f - pi)
             val selected = filterCategory == cat
             Box(
                 Modifier.offset(x = x, y = y).width(chipW).height(40.dp)
                     .zIndex(if (selected) 10f else 1f)
-                    .graphicsLayer { alpha = if (selected) 1f else 1f - p * 0.25f }
+                    .graphicsLayer { alpha = if (selected) 1f else 1f - pi * 0.25f }
             ) {
                 CalendarFilterChip(
                     modifier = Modifier.fillMaxSize(),
