@@ -10983,7 +10983,20 @@ fun CalendarContent(
                     }
                 }
             } else {
-                // ===== 統計區：保持原裝高度，階段2（chromeOffsetPx）純粹向上滑入年份/月份 bar 後面 =====
+                // ★ 73.39 明細完全展開都留當前類別掣：chips 拎出滑走區，
+                // 跟 chrome 進度堆疊淨已選（其他疊喺已選底下）；㩒已選展開返，
+                // chips 高度動畫令下面界面自動移位讓位。統計卡照舊滑走。
+                if (!isLandscapeCal) Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+                    Spacer(Modifier.height(4.dp))
+                    AnimatedCalendarCategoryChips(
+                        visibleCategories = visibleCategories,
+                        filterCategory = filterCategory,
+                        onFilterCategoryChange = onFilterCategoryChange,
+                        collapseProgress = currentChromeP(),
+                        onExpandRequest = { animateChromeTo(0f) }
+                    )
+                }
+                // ===== 統計區：階段2（chromeOffsetPx）向上滑走 =====
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -11012,12 +11025,6 @@ fun CalendarContent(
                             }
                             .padding(horizontal = if (isLandscapeCal) 4.dp else 10.dp)
                     ) {
-                        Spacer(Modifier.height(4.dp))
-                        AnimatedCalendarCategoryChips(
-                            visibleCategories = visibleCategories,
-                            filterCategory = filterCategory,
-                            onFilterCategoryChange = onFilterCategoryChange
-                        )
                         Spacer(Modifier.height(14.dp))
                         Row(
                             Modifier.fillMaxWidth(),
@@ -13640,15 +13647,18 @@ fun AnimatedCalendarCategoryChips(
         val chipW = (maxWidth - gap * (cols - 1)) / cols
         val selX = (chipW + gap) * (selIdx % cols)
         targetKeys.forEachIndexed { idx, cat ->
+            // ★ 73.39 逐個 delay：每粒進度錯開，展開/堆疊逐粒郁唔同時
+            val span = 1f + (targetKeys.size - 1).coerceAtLeast(0) * 0.06f
+            val pi = (p * span - idx * 0.06f).coerceIn(0f, 1f)
             val gx = (chipW + gap) * (idx % cols)
             val gy = 46.dp * (idx / cols)
-            val x = gx + (selX - gx) * p
-            val y = gy * (1f - p)
+            val x = gx + (selX - gx) * pi
+            val y = gy * (1f - pi)
             val selected = filterCategory == cat
             Box(
                 Modifier.offset(x = x, y = y).width(chipW).height(40.dp)
                     .zIndex(if (selected) 10f else 1f)
-                    .graphicsLayer { alpha = if (selected) 1f else 1f - p * 0.25f }
+                    .graphicsLayer { alpha = if (selected) 1f else 1f - pi * 0.25f }
             ) {
                 CalendarFilterChip(
                     modifier = Modifier.fillMaxSize(),
