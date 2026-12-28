@@ -2603,7 +2603,12 @@ private fun LandscapeNavRail(
     // 㩒落即時切頁、Liquid Glass 藥丸㩒住脹大 squash、拖動跟手、
     // 藥丸拖到邊頁面實時切換到邊、放手吸附、果凍拉伸、透鏡折射。
     val density = LocalDensity.current
-    val tabHeightDp = 60.dp // ★ 73.35 54 格 + 6 間距，畀底 FAB 留位
+    // ★ 73.39 第4掣藥丸切邊根因：rail 254dp + 上下 padding 96dp + banner
+    // 超過橫屏高度，內框被壓矮 clip 咗第4格。按螢幕高自適應格高，
+    // 高機維持 60dp，矮機縮格令成條 rail 連藥丸完整顯示唔切。
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp.toFloat()
+    val tabHeightDp = (((screenHeightDp - 96f - 44f - 14f) / items.size)
+        .coerceIn(46f, 60f)).dp
     val tabHeightPx = with(density) { tabHeightDp.toPx() }
     val maxOffset = tabHeightPx * (items.size - 1)
     val vc = LocalViewConfiguration.current
@@ -2649,7 +2654,7 @@ private fun LandscapeNavRail(
     // ★ 73.17 藥丸內縮置中喺揀中格（同豎屏 padding 4dp 一致）：
     // 格 60x62，藥丸 52x54，邊框離 icon/文字有距離，唔再遮住。
     val pillWidthPx = with(density) { 52.dp.toPx() }
-    val pillHeightPx = with(density) { 48.dp.toPx() }
+    val pillHeightPx = with(density) { (tabHeightDp - 12.dp).toPx() }
     val pillShape = RoundedCornerShape(27.dp)
     val railHeightDp = 20.dp + tabHeightDp * items.size - 6.dp
 
@@ -2695,7 +2700,7 @@ private fun LandscapeNavRail(
                 items.forEachIndexed { idx, item ->
                     val sel = idx == selectedIndex
                     val tint = if (sel) BRAND_PRIMARY_DARK else Color(0xFF636366)
-                    Box(Modifier.width(60.dp).height(54.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(60.dp).height(tabHeightDp - 6.dp), contentAlignment = Alignment.Center) {
                         // ★ 73.37 橫屏導航淨icon唔show文字，icon放大置中
                         Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(24.dp))
                     }
@@ -2708,7 +2713,7 @@ private fun LandscapeNavRail(
                     // 置中：x=(72-52)/2=10dp；y=10dp 上 padding + 格 offset + (62-54)/2=4dp
                     .offset { IntOffset(with(density) { 10.dp.toPx() }.roundToInt(),
                         (with(density) { 13.dp.toPx() } + animatedOffset).roundToInt()) }
-                    .width(52.dp).height(48.dp)
+                    .width(52.dp).height(tabHeightDp - 12.dp)
                     .graphicsLayer {
                         // 豎屏 scaleX/Y 轉置：拖動方向係 Y；原點寫死中心，
                         // 脹縮以藥丸中心為軸，唔會向下沉遮 icon
@@ -2733,7 +2738,7 @@ private fun LandscapeNavRail(
                                 lensShader.setFloatUniform("size", pillWidthPx, pillHeightPx)
                                 lensShader.setFloatUniform("center",
                                     36.dp.toPx(),
-                                    animatedOffset + 27.dp.toPx())
+                                    animatedOffset + ((tabHeightDp - 6.dp) / 2).toPx())
                                 lensShader.setFloatUniform("strength", strength)
                                 lensShader.setFloatUniform("fingerX", fingerNormY)
                                 navLensLayer.renderEffect =
