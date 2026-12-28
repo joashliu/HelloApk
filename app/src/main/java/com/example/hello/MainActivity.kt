@@ -2696,12 +2696,8 @@ private fun LandscapeNavRail(
                     val sel = idx == selectedIndex
                     val tint = if (sel) BRAND_PRIMARY_DARK else Color(0xFF636366)
                     Box(Modifier.width(60.dp).height(54.dp), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.height(2.dp))
-                            Text(item.label, fontSize = 11.sp, color = tint,
-                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium)
-                        }
+                        // ★ 73.37 橫屏導航淨icon唔show文字，icon放大置中
+                        Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(24.dp))
                     }
                 }
             }
