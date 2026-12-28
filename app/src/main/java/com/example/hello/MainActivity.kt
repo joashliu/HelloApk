@@ -13503,12 +13503,12 @@ fun AnimatedFilterChip(
         interactionSource = src
     ) {
         Box(
-            modifier = if (fillWidth) Modifier.fillMaxWidth() else Modifier.padding(horizontal = 14.dp),
+            modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier.padding(horizontal = 14.dp))
+                .then(if (showArrow) Modifier.padding(end = 19.dp) else Modifier), // ★ 文字中心=(總闊-箭嘴闊)/2
             contentAlignment = Alignment.Center
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // ★ 73.36 箭嘴等寬左佔位，icon+文字+箭嘴成組視覺置中
-                if (showArrow) Spacer(Modifier.width(19.dp))
                 if (icon != null) {
                     Icon(icon, contentDescription = null,
                         // 已選取底色深，icon 跟文字白色；未選用類別色
@@ -13577,9 +13577,8 @@ fun CalendarFilterChip(
         color = bgColor,
         interactionSource = src
     ) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().padding(start = 6.dp, end = if (showArrow) 24.dp else 6.dp), contentAlignment = Alignment.Center) { // ★ 文字中心=(總闊-箭嘴闊)/2
             Row(verticalAlignment = Alignment.CenterVertically) {
-            if (showArrow) Spacer(Modifier.width(18.dp))
             Icon(CATEGORY_STYLES[label]?.icon ?: Icons.Default.Category, null,
                 tint = if (selected) Color(0xFFFDFDFD) else (CATEGORY_STYLES[label]?.fgColor ?: TEXT_PRIMARY),
                 modifier = Modifier.size(16.dp)) // ★ 類別 icon 喺前面
