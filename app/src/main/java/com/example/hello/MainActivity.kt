@@ -15547,6 +15547,11 @@ fun CompareContent(
     val balanceB = compareUi.balanceB
     val histogramData = compareUi.histogramData
     val monthlyKeysThisYear = compareUi.monthlyKeysThisYear
+    // ★ 73.40 全年模式：任何月份有類別支出就show（例如旅遊只喺某月有），
+    // 唔沿用兩月 displayCategories 隱藏嗰行；兩月模式照舊
+    val yearCategories = compareUi.sortedCategories.filter { cat ->
+        monthlyKeysThisYear.any { mk -> sumLocal(cat, mk) != 0.0 }
+    }
     // false = 兩個月對比；true = 一次顯示全年各月欄
     var showAllMonths by rememberSaveable { mutableStateOf(false) }
     // 73.22：收入＋百分比跟 fraction 收放；底行常駐，餘額/總支出交叉淡入切換
@@ -15875,23 +15880,23 @@ fun CompareContent(
                             }
                             HorizontalDivider(color = DIVIDER_COLOR, thickness = 0.5.dp)
                             Box(Modifier.weight(1f).fillMaxWidth()) {
-                                if (displayCategories.isEmpty()) {
+                                if (yearCategories.isEmpty()) {
                                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                         Text("今年暫無紀錄", color = TEXT_SECONDARY, fontSize = 15.sp)
                                     }
                                 } else {
                                     BoxWithConstraints(Modifier.fillMaxSize()) {
-                                        val rowCount = displayCategories.size
+                                        val rowCount = yearCategories.size
                                         val dividerThickness = 0.5.dp
                                         // 73.19 全年收入行一樣跟開關收放，行高流暢重分
-                                        val hasIncomeRow = INCOME_CATEGORY in displayCategories
+                                        val hasIncomeRow = INCOME_CATEGORY in yearCategories
                                         val effectiveRowCount =
                                             (rowCount - if (hasIncomeRow) (1f - pctFraction) else 0f).coerceAtLeast(1f)
                                         val rowHeight =
                                             ((maxHeight - dividerThickness * (rowCount - 1).coerceAtLeast(0)) / effectiveRowCount)
                                                 .coerceAtLeast(if (isLandscapeCompare) 22.dp else 40.dp)
                                         LazyColumn(Modifier.fillMaxSize(), userScrollEnabled = false) {
-                                            itemsIndexed(displayCategories, key = { _, c -> "y_$c" }) { idx, cat ->
+                                            itemsIndexed(yearCategories, key = { _, c -> "y_$c" }) { idx, cat ->
                                                 val style = CATEGORY_STYLES[cat]
                                                 val isIncome = cat == INCOME_CATEGORY
                                                 Column(
@@ -15972,7 +15977,7 @@ fun CompareContent(
                                                             }
                                                         }
                                                     }
-                                                    if (idx < displayCategories.lastIndex) {
+                                                    if (idx < yearCategories.lastIndex) {
                                                         HorizontalDivider(
                                                             Modifier.padding(start = 10.dp),
                                                             color = DIVIDER_COLOR,
@@ -16026,7 +16031,7 @@ fun CompareContent(
                                 ) {
                                     monthlyKeysThisYear.forEach { mk ->
                                         val inc = sumLocal(INCOME_CATEGORY, mk)
-                                        val exp = displayCategories
+                                        val exp = yearCategories
                                             .filter { it != INCOME_CATEGORY }
                                             .sumOf { sumLocal(it, mk) }
                                         val bal = inc - exp
