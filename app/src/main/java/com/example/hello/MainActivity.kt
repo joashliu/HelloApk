@@ -5170,7 +5170,7 @@ private fun AnimatedKeyboardLayer(
                 Box(
                     Modifier
                         .matchParentSize()
-                        .background(BRAND_PRIMARY.copy(alpha = fabColorAlpha))
+                        .background(if (isLandscapeWidePanel) Color.White.copy(alpha = 0.62f * fabColorAlpha) else BRAND_PRIMARY.copy(alpha = fabColorAlpha)) // ★ 73.38 橫屏morph跟白色玻璃FAB，唔好金色
                 )
             }
         }
@@ -5180,7 +5180,7 @@ private fun AnimatedKeyboardLayer(
             Icon(
                 Icons.Default.Add,
                 contentDescription = null,
-                tint = Color(0xFFFDFDFD),
+                tint = if (isLandscapeWidePanel) BRAND_PRIMARY_DARK else Color(0xFFFDFDFD), // ★ 73.38 橫屏加號跟FAB深金字
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .offset {
