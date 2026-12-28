@@ -8584,7 +8584,7 @@ private fun LandscapeStatBubble(
     modifier: Modifier = Modifier
 ) {
     val bubbleShape = RoundedCornerShape(30.dp)
-    Column(
+    Row(
         modifier = modifier
             .shadow(2.dp, bubbleShape, clip = false)
             .clip(bubbleShape)
@@ -8592,10 +8592,9 @@ private fun LandscapeStatBubble(
             .border(1.dp, Color.White.copy(alpha = 0.85f), bubbleShape)
             // ★ 73.25 橫屏高度有限：上下 padding 收窄，金額唔再俾
             // 泡泡底裁走／遮住，完整清晰顯示
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.Center,
-        // ★ 73.27 圖標+標籤+金額成組置中
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+        // ★ 73.35 一行：標籤左、數字右，唔再上下排俾底裁走
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -8612,14 +8611,14 @@ private fun LandscapeStatBubble(
                 color = TEXT_PRIMARY, maxLines = 1
             )
         }
+        Spacer(Modifier.weight(1f))
         Column {
-            // 金額大到塞唔落 184dp 欄就自動細一級，唔截斷唔換行
             val amountText = formatAmountNoDecimal(amount)
             val fittedSize = when {
-                amountText.length <= 6 -> amountFontSize
-                amountText.length <= 8 -> amountFontSize * 0.82f
-                amountText.length <= 10 -> amountFontSize * 0.68f
-                else -> amountFontSize * 0.56f
+                amountText.length <= 5 -> amountFontSize * 0.86f
+                amountText.length <= 7 -> amountFontSize * 0.74f
+                amountText.length <= 9 -> amountFontSize * 0.62f
+                else -> amountFontSize * 0.52f
             }
             OdometerAmountText(
                 text = if (amountText.startsWith("-")) "-\$" + amountText.substring(1)
