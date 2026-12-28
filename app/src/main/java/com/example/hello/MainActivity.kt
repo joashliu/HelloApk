@@ -6107,6 +6107,7 @@ fun LedgerContent(
     val latestMaxCollapsePx by rememberUpdatedState(maxCollapsePx)
     val latestFilterDeckExpanded by rememberUpdatedState(isFilterDeckExpanded)
     val latestIsModeSwitching by rememberUpdatedState(isModeSwitching)
+    val latestIsLandscapeLedger by rememberUpdatedState(isLandscapeLedger)
 
     val flingScope = rememberCoroutineScope()
     val topScrollConnection = remember {
@@ -6168,7 +6169,8 @@ fun LedgerContent(
             override suspend fun onPreFling(available: Velocity): Velocity {
                 // 快速輸入只准碌到最頂先展開：中途向下滑 fling 唔准即刻展開，
                 // 等列表 fling 到頂之後 onPostScroll 嘅餘量先展開，一次下拉到頂出晒
-                if (!latestFilterMode && available.y > 800f && quickInputCollapseOffset > 0f &&
+                // ★ 73.39 橫屏唔自動展開晒：fling 餘量經 onPostScroll 1:1 食，停邊就邊
+                if (!latestIsLandscapeLedger && !latestFilterMode && available.y > 800f && quickInputCollapseOffset > 0f &&
                     listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
                     flingScope.launch { Animatable(quickInputCollapseOffset).animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 500f)) { quickInputCollapseOffset = value } }
                 }
@@ -6214,13 +6216,15 @@ fun LedgerContent(
         // 列表已到頂（七日支出顯示緊）但快速輸入仲完全收起嗰陣都要展開：
         // 之前條件要求 offset < max，完全收起正正被排除，停喺七日支出要第二下
         val atListTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
-        if (!isListScrolling && !isAutoAnimating && !isModeSwitching && quickInputCollapseOffset > 0f &&
+        // ★ 73.39 橫屏快速輸入唔做放手 settle：滑幾多縮幾多 1:1，
+        // 放手停喺中間都得，唔過半自動隱藏／未過半自動展開。
+        if (!isLandscapeLedger && !isListScrolling && !isAutoAnimating && !isModeSwitching && quickInputCollapseOffset > 0f &&
             (quickInputCollapseOffset < maxCollapsePx || atListTop)
         ) {
             try {
                 isAutoAnimating = true
-                // 放手 settle：喺最頂先展開返快速輸入，中途一律收埋，唔准中途彈出
-                val target = if (isLandscapeLedger) (if (quickInputCollapseOffset > maxCollapsePx/2f) maxCollapsePx else 0f) else if (atListTop) 0f else maxCollapsePx // ★ 橫屏跟手1:1過半縮晒未過彈返
+                // 放手 settle（直屏）：喺最頂先展開返快速輸入，中途一律收埋，唔准中途彈出
+                val target = if (atListTop) 0f else maxCollapsePx
                 val a = Animatable(quickInputCollapseOffset)
                 a.animateTo(target, spring(dampingRatio = 0.85f, stiffness = 400f)) {
                     quickInputCollapseOffset = this.value
