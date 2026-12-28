@@ -12189,19 +12189,6 @@ fun LedgerKeyboardPanel(
             // ★ 73.36 橫屏重新設計：最左日期時間欄，中間金額/名稱/類別+數字鍵，
             // 右邊收起/下一步直欄；高度一屏完整唔切底。直屏原佈局。
             @Composable
-            fun DateTimeSection() {
-
-            // ★ 73.36 橫屏日期時間最左直欄；直屏橫排原樣
-            if (isLandscapePanel) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DateTimeSurfaces()
-            } else Row(
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                DateTimeSurfaces()
-            }
-        }
-        @Composable
         fun DateTimeSurfaces() {
             val dateText = remember(state.timestamp) { formatDatePart(state.timestamp) }
             val timeText = remember(state.timestamp) { formatTimePart(state.timestamp) }
@@ -12256,6 +12243,20 @@ fun LedgerKeyboardPanel(
                     }
                 }
             }
+            @Composable
+            fun DateTimeSection() {
+
+            // ★ 73.36 橫屏日期時間最左直欄；直屏橫排原樣
+            if (isLandscapePanel) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DateTimeSurfaces()
+            } else Row(
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DateTimeSurfaces()
+            }
+        }
+        
             @Composable
             fun AmountSection() {
             val isTransportContext = state.noteText == "地鐵" || state.noteText == "巴士"
@@ -13369,16 +13370,6 @@ fun LedgerKeyboardPanel(
 
             }
             @Composable
-            fun BottomSection() {
-            // ★ 73.36 橫屏收起/下一步右邊直欄；直屏底行原樣
-            if (isLandscapePanel) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                BottomButtons()
-            } else Row(Modifier.fillMaxWidth().height(58.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BottomButtons()
-            }
-        }
-        @Composable
         fun BottomButtons() {
                 Surface(
                     modifier = if (isLandscapePanel) Modifier.fillMaxWidth().fillMaxHeight(0.33f) else Modifier.fillMaxWidth(0.33f).fillMaxHeight()
@@ -13417,6 +13408,17 @@ fun LedgerKeyboardPanel(
                     }
                 }
             }
+            @Composable
+            fun BottomSection() {
+            // ★ 73.36 橫屏收起/下一步右邊直欄；直屏底行原樣
+            if (isLandscapePanel) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BottomButtons()
+            } else Row(Modifier.fillMaxWidth().height(58.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BottomButtons()
+            }
+        }
+        
             if (isLandscapePanel) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Column(Modifier.width(150.dp)) { DateTimeSection() }
