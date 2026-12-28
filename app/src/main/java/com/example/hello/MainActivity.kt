@@ -2442,10 +2442,10 @@ private fun RepaymentReminderBanner(
                 }
                 drawRect(color = bg)
                 // ★ 73.36 banner底邊漸變融入背景，唔留橫分割線
-                val fadeH = 44.dp.toPx().coerceAtMost(size.height)
+                val fadeH = 30.dp.toPx().coerceAtMost(size.height)
                 drawRect(
                     brush = Brush.verticalGradient(
-                        colorStops = arrayOf(0f to Color.Transparent, 0.35f to SURFACE_BG.copy(alpha=0.25f), 0.65f to SURFACE_BG.copy(alpha=0.65f), 0.88f to SURFACE_BG.copy(alpha=0.92f), 1f to SURFACE_BG),
+                        colorStops = arrayOf(0f to Color.Transparent, 0.35f to SURFACE_BG.copy(alpha=0.25f), 0.65f to SURFACE_BG.copy(alpha=0.65f), 0.88f to SURFACE_BG.copy(alpha=0.80f), 1f to SURFACE_BG.copy(alpha=0.88f)),
                         startY = size.height - fadeH, endY = size.height
                     ),
                     topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - fadeH),
@@ -3460,7 +3460,7 @@ LaunchedEffect(showKeyboard) {
     val repayBannerActive = !repaymentBannerDismissed && repaymentReminder != null
     val statusTopInsetDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val pageTopInsetDp by animateDpAsState(
-        targetValue = if (repayBannerActive) 8.dp else statusTopInsetDp, // ★ 73.34 有橫幅先加間距，冇橫幅原樣
+        targetValue = if (repayBannerActive) 0.dp else statusTopInsetDp, // ★ 73.37 banner同內容貼齊唔留白位斷層
         animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
         label = "pageTopInset"
     )
