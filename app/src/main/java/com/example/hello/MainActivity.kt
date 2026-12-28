@@ -2442,10 +2442,10 @@ private fun RepaymentReminderBanner(
                 }
                 drawRect(color = bg)
                 // ★ 73.36 banner底邊漸變融入背景，唔留橫分割線
-                val fadeH = 14.dp.toPx().coerceAtMost(size.height)
+                val fadeH = 44.dp.toPx().coerceAtMost(size.height)
                 drawRect(
                     brush = Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, SURFACE_BG),
+                        colorStops = arrayOf(0f to Color.Transparent, 0.35f to SURFACE_BG.copy(alpha=0.25f), 0.65f to SURFACE_BG.copy(alpha=0.65f), 0.88f to SURFACE_BG.copy(alpha=0.92f), 1f to SURFACE_BG),
                         startY = size.height - fadeH, endY = size.height
                     ),
                     topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - fadeH),
@@ -2577,6 +2577,7 @@ private fun RepaymentReminderBanner(
 //  層次／藥丸邏輯照舊；旋轉唔重置（Manifest configChanges）。
 // =========================================================
 // ★ 73.15 FAB 滾動隱藏：向下滾即時跟手向下消失，向上滾即顯示
+object FabBoundsState { val centerRootState = mutableStateOf<androidx.compose.ui.geometry.Offset?>(null); val sizePxState = mutableFloatStateOf(0f) }
 object FabScrollState { val hidePxState = mutableFloatStateOf(0f); var hidePx: Float get() = hidePxState.floatValue; set(v) { hidePxState.floatValue = v } }
 
 // ★ 73.24 橫屏記賬頁左欄：三粒泡泡卡通道闊 184dp，右欄內容
@@ -3801,7 +3802,7 @@ LaunchedEffect(showKeyboard) {
                                 androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
                                 androidx.compose.ui.graphics.Paint()
                             )
-                            withTransform({ translate(0f, -(rootHeightPx - size.height) + navBlurOffsetPx) }) {
+                            withTransform({ translate(0f, size.height - navBlurLayer.size.height.toFloat()) }) { // ★ 73.37 用錄影層自己高度對齊底邊：root高過錄影層（banner），舊式底截冇模糊副本露清楚項目；零偏離唔加offset
                                 drawLayer(navBlurLayer)
                             }
                             drawRect(
@@ -4995,6 +4996,10 @@ private fun AnimatedFabLayer(
         Box(
             modifier = Modifier
                 .size(56.dp)
+                .onGloballyPositioned { c ->
+                    FabBoundsState.centerRootState.value = c.positionInRoot() + androidx.compose.ui.geometry.Offset(c.size.width/2f, c.size.height/2f)
+                    FabBoundsState.sizePxState.floatValue = c.size.width.toFloat()
+                }
                 .graphicsLayer {
                     scaleX = fabPressScale
                     scaleY = fabPressScale
@@ -5084,8 +5089,10 @@ private fun AnimatedKeyboardLayer(
         fabBottomPadding.value + 28f - (baseBottom + extraBottomPadding).value
 
     val isLandscapeWidePanel = rememberIsLandscapeWide()
+    var panelPosRoot by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
+    var outerPosRoot by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     val panelMaxHeight = (LocalConfiguration.current.screenHeightDp - 20).coerceAtLeast(120).dp
-    Box(modifier = modifier.fillMaxWidth()) {
+    Box(modifier = modifier.fillMaxWidth().onGloballyPositioned { outerPosRoot = it.positionInRoot() }) {
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -5096,25 +5103,29 @@ private fun AnimatedKeyboardLayer(
                     end = 16.dp,
                     start = 16.dp
                 )
+                .onGloballyPositioned { panelPosRoot = it.positionInRoot() }
                 .graphicsLayer {
                     val w = size.width
                     val h = size.height
                     if (w > 0f && h > 0f) {
                         // 變形原點 = FAB 圓心喺面板座標入面嘅位置，成個動畫圓心唔郁
-                        val ox = ((w - fabCenterFromPanelRightDp.dp.toPx()) / w)
-                            .coerceIn(0.02f, 0.98f)
-                        val oy = ((h - fabCenterFromPanelBottomDp.dp.toPx()) / h)
-                            .coerceIn(0.02f, 0.98f)
+                        // ★ 73.37 用FAB實際量度中心（root座標）計原點，橫屏中心喺面板外都唔clamp
+                        val fabC = FabBoundsState.centerRootState.value
+                        val pPos = panelPosRoot
+                        val oxPxM = if (fabC != null && pPos != null) fabC.x - pPos.x else w - fabCenterFromPanelRightDp.dp.toPx()
+                        val oyPxM = if (fabC != null && pPos != null) fabC.y - pPos.y else h - fabCenterFromPanelBottomDp.dp.toPx()
+                        val ox = oxPxM / w
+                        val oy = oyPxM / h
                         transformOrigin = TransformOrigin(ox, oy)
 
                         // 非等比縮放：起點闊高都正正係 FAB 嘅 56.dp
-                        val fabPx = 56.dp.toPx()
+                        val fabPx = FabBoundsState.sizePxState.floatValue.takeIf { it > 0f } ?: 56.dp.toPx()
                         scaleX = androidx.compose.ui.util.lerp(fabPx / w, 1f, p)
                         scaleY = androidx.compose.ui.util.lerp(fabPx / h, 1f, p)
                         // 縮放後矩形中心唔等於變形原點，要平移補返，
                         // 令縮到最細嗰陣圓心正正同 FAB 圓心重合，唔再閃去最終位置
-                        val oxPx = w - fabCenterFromPanelRightDp.dp.toPx()
-                        val oyPx = h - fabCenterFromPanelBottomDp.dp.toPx()
+                        val oxPx = oxPxM
+                        val oyPx = oyPxM
                         val scaledCenterX = oxPx + (w / 2f - oxPx) * scaleX
                         val scaledCenterY = oyPx + (h / 2f - oyPx) * scaleY
                         translationX = (oxPx - scaledCenterX) * (1f - pClamped)
@@ -5175,11 +5186,15 @@ private fun AnimatedKeyboardLayer(
                 contentDescription = null,
                 tint = Color(0xFFFDFDFD),
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(
-                        end = if (isLandscapeWidePanel) 38.dp else 36.dp,
-                        bottom = fabBottomPadding + 16.dp
-                    )
+                    .align(Alignment.TopStart)
+                    .offset {
+                        val fabC = FabBoundsState.centerRootState.value
+                        val pPos = outerPosRoot
+                        if (fabC != null && pPos != null) androidx.compose.ui.unit.IntOffset(
+                            (fabC.x - pPos.x - 12.dp.toPx()).toInt(),
+                            (fabC.y - pPos.y - 12.dp.toPx()).toInt()
+                        ) else androidx.compose.ui.unit.IntOffset(0, 0)
+                    }
                     .size(24.dp)
                     .graphicsLayer {
                         alpha = plusAlpha
