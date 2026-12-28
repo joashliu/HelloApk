@@ -2442,10 +2442,10 @@ private fun RepaymentReminderBanner(
                 }
                 drawRect(color = bg)
                 // ★ 73.36 banner底邊漸變融入背景，唔留橫分割線
-                val fadeH = 30.dp.toPx().coerceAtMost(size.height)
+                val fadeH = 14.dp.toPx().coerceAtMost(size.height) // ★ 73.38 banner漸變收窄柔和，唔遮內容
                 drawRect(
                     brush = Brush.verticalGradient(
-                        colorStops = arrayOf(0f to Color.Transparent, 0.35f to SURFACE_BG.copy(alpha=0.25f), 0.65f to SURFACE_BG.copy(alpha=0.65f), 0.88f to SURFACE_BG.copy(alpha=0.80f), 1f to SURFACE_BG.copy(alpha=0.88f)),
+                        colorStops = arrayOf(0f to Color.Transparent, 0.55f to SURFACE_BG.copy(alpha=0.30f), 1f to SURFACE_BG.copy(alpha=0.75f)),
                         startY = size.height - fadeH, endY = size.height
                     ),
                     topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - fadeH),
@@ -5170,7 +5170,7 @@ private fun AnimatedKeyboardLayer(
                 Box(
                     Modifier
                         .matchParentSize()
-                        .background(BRAND_PRIMARY.copy(alpha = fabColorAlpha))
+                        .background(if (isLandscapeWidePanel) Color.White.copy(alpha = 0.62f * fabColorAlpha) else BRAND_PRIMARY.copy(alpha = fabColorAlpha)) // ★ 73.38 橫屏morph跟白色玻璃FAB，唔好金色
                 )
             }
         }
@@ -5180,7 +5180,7 @@ private fun AnimatedKeyboardLayer(
             Icon(
                 Icons.Default.Add,
                 contentDescription = null,
-                tint = Color(0xFFFDFDFD),
+                tint = if (isLandscapeWidePanel) TEXT_PRIMARY else Color(0xFFFDFDFD), // ★ 73.38 橫屏morph唔要有金色
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .offset {
@@ -8540,6 +8540,11 @@ private fun LandscapeStatsRail(
         }
         Spacer(Modifier.height(6.dp))
 
+        // ★ 73.38 結餘/收入/支出金額字體統一：按三者最長金額計同一字號
+        val unifiedAmountSize = run {
+            val maxLen = listOf(balance, income, expense).maxOf { formatAmountNoDecimal(it).length }
+            22.sp * when { maxLen <= 5 -> 0.82f; maxLen <= 7 -> 0.66f; maxLen <= 9 -> 0.56f; else -> 0.48f }
+        }
         // 結餘：最大粒，實色卡＋收入／支出比例條
         LandscapeStatBubble(
             icon = Icons.Default.AccountBalanceWallet,
@@ -8548,7 +8553,7 @@ private fun LandscapeStatsRail(
             amountColor = balanceColor,
             containerColor = SURFACE_CARD,
             iconContainerColor = balanceColor.copy(alpha = 0.12f),
-            amountFontSize = 22.sp,
+            amountFontSize = unifiedAmountSize,
             modifier = Modifier.fillMaxWidth().weight(1f)
         )
         Spacer(Modifier.height(6.dp))
@@ -8562,7 +8567,7 @@ private fun LandscapeStatsRail(
             // 溝白做實色，成粒同一顏色、一層過，跟結餘泡泡一樣。
             containerColor = lerp(SURFACE_CARD, COLOR_INCOME, 0.16f),
             iconContainerColor = lerp(SURFACE_CARD, COLOR_INCOME, 0.28f),
-            amountFontSize = 22.sp,
+            amountFontSize = unifiedAmountSize,
             modifier = Modifier.fillMaxWidth().weight(1f)
         )
         Spacer(Modifier.height(6.dp))
@@ -8574,7 +8579,7 @@ private fun LandscapeStatsRail(
             // ★ 73.27 同收入：實色底，成粒同一顏色，冇內層 box
             containerColor = lerp(SURFACE_CARD, COLOR_EXPENSE, 0.16f),
             iconContainerColor = lerp(SURFACE_CARD, COLOR_EXPENSE, 0.28f),
-            amountFontSize = 22.sp,
+            amountFontSize = unifiedAmountSize,
             modifier = Modifier.fillMaxWidth().weight(1f)
         )
     }
@@ -8622,12 +8627,7 @@ private fun LandscapeStatBubble(
         Spacer(Modifier.weight(1f))
         Column {
             val amountText = formatAmountNoDecimal(amount)
-            val fittedSize = when {
-                amountText.length <= 5 -> amountFontSize * 0.82f
-                amountText.length <= 7 -> amountFontSize * 0.66f
-                amountText.length <= 9 -> amountFontSize * 0.56f
-                else -> amountFontSize * 0.48f
-            }
+            val fittedSize = amountFontSize // ★ 73.38 三粒統一字號，唔再按各自長度縮
             OdometerAmountText(
                 text = if (amountText.startsWith("-")) "-\$" + amountText.substring(1)
                        else "\$" + amountText,
@@ -10620,7 +10620,7 @@ fun CalendarContent(
     BoxWithConstraints(Modifier.fillMaxSize().background(SURFACE_BG)) {
         // ★ 73.15 橫屏詳情右邊：默認唔顯示，click 日期先動畫讓出右半，
         // bar 可左右拉調整（0.3–0.7，默認平均 0.5）
-        val detailFracState = remember { mutableFloatStateOf(0.7f) } // ★ 73.34 詳情默認最大闊（clamp 到格仔完整顯示上限）
+        val detailFracState = remember { mutableFloatStateOf(0.78f) } // ★ 73.34 詳情默認最大闊（clamp 到格仔完整顯示上限）
         var detailFrac by detailFracState
         // ★ 73.17 bar 下限：左邊格仔最窄都要每格金額完整顯示。
         // 按今個月最長金額字串（日淨額＋每筆金額，11sp Black 最大字）
@@ -10646,7 +10646,7 @@ fun CalendarContent(
         val minGridWidthDp = minCellWidthDp * 7f + 42.dp
         // 詳情比例上限：容器 - 左欄148 - 右邊12 - 格仔最小闊
         val maxDetailFrac = if (maxWidth > 0.dp)
-            ((maxWidth - 184.dp - minGridWidthDp).value / maxWidth.value).coerceIn(0.15f, 0.7f)
+            ((maxWidth - 164.dp - minGridWidthDp).value / maxWidth.value).coerceIn(0.15f, 0.78f) // ★ 73.38 明細預設最闊完整，唔切字切icon
         else 0.7f
         val minDetailFrac = minOf(0.3f, maxDetailFrac)
         LaunchedEffect(maxDetailFrac) {
@@ -10673,7 +10673,7 @@ fun CalendarContent(
                 // 右 76dp 留畀 FAB，格仔用晒中間垂直空間；直屏唔改
                 // ★ 73.24 詳情開時左欄收窄 36dp，格仔起點同步推左用返啲位
                 if (isLandscapeCal) Modifier.padding(
-                    start = 172.dp - 36.dp * calLeftShrinkP,
+                    start = 160.dp - 32.dp * calLeftShrinkP,
                     end = 28.dp + maxWidth * detailAnim // ★ 73.37 格同詳情間距收窄
                 )
                 else Modifier
@@ -11392,7 +11392,7 @@ fun CalendarContent(
                     // ★ 73.16 bar 絕對跟手：pointerInput 固定 key，唔好用 detailAnim
                     // 做 key——拖緊每幀 detailAnim 變、重組取消手勢，畫少少就斷。
                     // 比例用成個容器闊度計，手指移幾多、bar 移幾多，1:1。
-                    Box(Modifier.width(16.dp).fillMaxHeight()
+                    Box(Modifier.offset(x = (-8).dp).width(10.dp).fillMaxHeight() // ★ 73.38 拖動bar收窄，置中喺日曆同明細中間，唔遮內容
                         .pointerInput(Unit) {
                             detectHorizontalDragGestures(
                                 onHorizontalDrag = { change, drag ->
@@ -11403,7 +11403,7 @@ fun CalendarContent(
                                 }
                             )
                         }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.width(4.dp).height(56.dp).clip(RoundedCornerShape(2.dp))
+                        Box(Modifier.width(3.dp).height(56.dp).clip(RoundedCornerShape(2.dp))
                             .background(TEXT_TERTIARY.copy(alpha = 0.45f)))
                     }
                     Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp))
@@ -11440,34 +11440,30 @@ fun CalendarContent(
             var calDeckExpanded by remember { mutableStateOf(false) }
             // ★ 73.24 詳情開時左邊成組收窄（140→104dp）兼向左移少少
             // （start 8→2dp），全部跟 calLeftShrinkP 連續郁，關閉回復原闊
-            val deckChipWidth = (140f - 36f * calLeftShrinkP).dp // ★ 73.37 同左欄內容同闊
+            val deckChipWidth = (138f - 32f * calLeftShrinkP).dp // ★ 73.38 左欄移左收窄少少，留鏡頭位
             Column(
-                Modifier.align(Alignment.TopStart).width(164.dp - 36.dp * calLeftShrinkP)
+                Modifier.align(Alignment.TopStart).width(156.dp - 32.dp * calLeftShrinkP)
                     .fillMaxHeight()
-                    .padding(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 12.dp) // ★ 月份同星期行對齊
+                    .padding(start = 8.dp, end = 10.dp, top = 0.dp, bottom = 12.dp) // ★ 月份同星期行對齊，左留鏡頭位
             ) {
                 // ★ 73.15 月份拍齊左欄頂，格仔頂到最頂
+                // ★ 73.38 橫屏月曆唔顯示左右箭嘴（滑動切月）；月份切換標題方向滑動動畫
                 Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
-                    // ★ 73.24 詳情開時左右切換箭咀暫時隱藏、唔留佔位：
-                    // 闊度同透明度跟收窄進度一齊收，月份拍緊置中
-                    val arrowWidth = if (detailOpened) 0.dp else (24f * (1f - calLeftShrinkP)).dp // ★ 詳情開箭咀完全消失
-                    val arrowAlpha = if (detailOpened) 0f else 1f - calLeftShrinkP
-                    if (calLeftShrinkP < 0.99f) Surface(onClick = { if (calLeftShrinkP < 0.5f) { monthDirection = -1; onMonthChange(shiftMonthKey(currentMonthKey, -1)) } },
-                        modifier = Modifier.width(arrowWidth).height(28.dp)
-                            .clipToBounds().graphicsLayer { alpha = arrowAlpha },
-                        shape = CircleShape, color = SURFACE_CARD,
-                        border = BorderStroke(0.5.dp, DIVIDER_COLOR)) {
-                        Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronLeft, "上個月", tint = TEXT_PRIMARY, modifier = Modifier.size(18.dp)) }
-                    }
-                    Text("${year}年${month}月", fontSize = (16f - 1f * calLeftShrinkP).sp, softWrap = false,
-                        fontWeight = FontWeight.Bold, color = TEXT_PRIMARY, maxLines = 1,
-                        textAlign = TextAlign.Center, modifier = Modifier.weight(1f)) // ★ 73.35 月份一行完整顯示
-                    if (calLeftShrinkP < 0.99f) Surface(onClick = { if (calLeftShrinkP < 0.5f) { monthDirection = 1; onMonthChange(shiftMonthKey(currentMonthKey, 1)) } },
-                        modifier = Modifier.width(arrowWidth).height(28.dp)
-                            .clipToBounds().graphicsLayer { alpha = arrowAlpha },
-                        shape = CircleShape, color = SURFACE_CARD,
-                        border = BorderStroke(0.5.dp, DIVIDER_COLOR)) {
-                        Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronRight, "下個月", tint = TEXT_PRIMARY, modifier = Modifier.size(18.dp)) }
+                    AnimatedContent(
+                        targetState = currentMonthKey,
+                        transitionSpec = {
+                            (slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { monthDirection * it } + fadeIn(tween(200)))
+                                .togetherWith(slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { -monthDirection * it } + fadeOut(tween(180)))
+                        },
+                        label = "landscapeMonthTitle",
+                        modifier = Modifier.weight(1f)
+                    ) { key ->
+                        val parts = key.split("-")
+                        val y = parts.getOrNull(0)?.toIntOrNull() ?: year
+                        val m = parts.getOrNull(1)?.toIntOrNull() ?: month
+                        Text("${y}年${m}月", fontSize = (16f - 1f * calLeftShrinkP).sp, softWrap = false,
+                            fontWeight = FontWeight.Bold, color = TEXT_PRIMARY, maxLines = 1,
+                            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -11528,15 +11524,17 @@ fun CalendarContent(
                         color = BRAND_PRIMARY,
                         modifier = Modifier.width(deckChipWidth).height(40.dp)
                     ) {
-                        Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 26.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                            Icon(currentMode.second, currentMode.first,
-                                tint = Color(0xFFFDFDFD),
-                                modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(currentMode.first, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                                color = Color(0xFFFDFDFD))
-                            Spacer(Modifier.width(4.dp))
+                        // ★ 73.38 同交通chip統一：箭嘴貼真右邊，icon+文字成組中心=(總闊-箭嘴佔位)/2
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Row(Modifier.padding(end = 21.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(currentMode.second, currentMode.first,
+                                    tint = Color(0xFFFDFDFD),
+                                    modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(currentMode.first, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFFDFDFD))
+                            }
                             val modeArrowRotation by animateFloatAsState(
                                 targetValue = if (modeDeckExpanded) 180f else 0f,
                                 animationSpec = tween(220, easing = FastOutSlowInEasing),
@@ -11544,7 +11542,8 @@ fun CalendarContent(
                             )
                             Icon(Icons.Default.KeyboardArrowDown, "展開",
                                 tint = Color(0xFFFDFDFD),
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.align(Alignment.CenterEnd)
+                                    .padding(end = 3.dp).size(18.dp)
                                     .graphicsLayer { rotationZ = modeArrowRotation })
                         }
                     }
@@ -12206,7 +12205,7 @@ fun LedgerKeyboardPanel(
             val dateText = remember(state.timestamp) { formatDatePart(state.timestamp) }
             val timeText = remember(state.timestamp) { formatTimePart(state.timestamp) }
                 Surface(
-                    modifier = if (isLandscapePanel) Modifier.fillMaxWidth().height(52.dp) else Modifier.fillMaxWidth(0.58f).fillMaxHeight()
+                    modifier = (if (isLandscapePanel) Modifier.fillMaxWidth().height(52.dp) else Modifier.fillMaxWidth(0.58f).fillMaxHeight())
                         .clip(RoundedCornerShape(14.dp))
                         .keyboardPressClickable() {
                             val cal = Calendar.getInstance().apply { timeInMillis = state.timestamp }
@@ -12221,7 +12220,7 @@ fun LedgerKeyboardPanel(
                     shape = RoundedCornerShape(14.dp),
                     color = KEYBOARD_GREY
                 ) {
-                    Row(Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                    Row(Modifier.fillMaxSize().padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Event, null, tint = BRAND_PRIMARY, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
@@ -12231,7 +12230,7 @@ fun LedgerKeyboardPanel(
                     }
                 }
                 Surface(
-                    modifier = if (isLandscapePanel) Modifier.fillMaxWidth().height(52.dp) else Modifier.fillMaxWidth().fillMaxHeight()
+                    modifier = (if (isLandscapePanel) Modifier.fillMaxWidth().height(52.dp) else Modifier.fillMaxWidth().fillMaxHeight())
                         .clip(RoundedCornerShape(14.dp))
                         .keyboardPressClickable() {
                             val cal = Calendar.getInstance().apply { timeInMillis = state.timestamp }
@@ -12247,7 +12246,7 @@ fun LedgerKeyboardPanel(
                     shape = RoundedCornerShape(14.dp),
                     color = KEYBOARD_GREY
                 ) {
-                    Row(Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                    Row(Modifier.fillMaxSize().padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Schedule, null, tint = BRAND_PRIMARY, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
@@ -13385,7 +13384,7 @@ fun LedgerKeyboardPanel(
             @Composable
         fun BottomButtons() {
                 Surface(
-                    modifier = if (isLandscapePanel) Modifier.fillMaxWidth().fillMaxHeight(0.33f) else Modifier.fillMaxWidth(0.33f).fillMaxHeight()
+                    modifier = (if (isLandscapePanel) Modifier.fillMaxWidth().fillMaxHeight(0.33f) else Modifier.fillMaxWidth(0.33f).fillMaxHeight())
                         .clip(RoundedCornerShape(14.dp))
                         .keyboardPressClickable { onDismiss() },
                     shape = RoundedCornerShape(14.dp), color = KEYBOARD_GREY
@@ -13399,7 +13398,7 @@ fun LedgerKeyboardPanel(
                 }
                 val nextEnabled = state.amountText.isNotEmpty() && state.amountText != "0"
                 Surface(
-                    modifier = if (isLandscapePanel) Modifier.fillMaxWidth().fillMaxHeight() else Modifier.fillMaxWidth().fillMaxHeight()
+                    modifier = (if (isLandscapePanel) Modifier.fillMaxWidth().fillMaxHeight() else Modifier.fillMaxWidth().fillMaxHeight())
                         .clip(RoundedCornerShape(14.dp))
                         .keyboardPressClickable(enabled = nextEnabled) {
                             if (state.noteText.isBlank()) onNext() else onConfirm()
@@ -13434,13 +13433,11 @@ fun LedgerKeyboardPanel(
         
             if (isLandscapePanel) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Column(Modifier.width(150.dp)) { DateTimeSection() }
+                    Column(Modifier.width(168.dp)) { DateTimeSection() } // ★ 73.38 日期完整顯示唔切
                     Column(Modifier.weight(1f)) {
                         AmountSection()
                         Spacer(Modifier.height(6.dp))
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Box(Modifier.width(216.dp)) { NumericSection() }
-                        }
+                        Box(Modifier.fillMaxWidth()) { NumericSection() } // ★ 73.38 數字鍵加闊用盡空間，左右唔留白
                         Spacer(Modifier.height(6.dp))
                         NameCategorySection()
                     }
@@ -13502,12 +13499,15 @@ fun AnimatedFilterChip(
         shape = RoundedCornerShape(12.dp), color = bgColor,
         interactionSource = src
     ) {
+        // ★ 73.38 箭嘴貼真右邊；文字區右邊預留箭嘴闊，文字中心=(總闊-箭嘴闊)/2，唔重疊
         Box(
-            modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier.padding(horizontal = 14.dp))
-                .then(if (showArrow) Modifier.padding(end = 19.dp) else Modifier), // ★ 文字中心=(總闊-箭嘴闊)/2
+            modifier = if (fillWidth) Modifier.fillMaxWidth() else Modifier.padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.then(if (showArrow) Modifier.padding(end = 19.dp) else Modifier),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 // ★ 73.36 箭嘴等寬左佔位，icon+文字+箭嘴成組視覺置中
                 if (icon != null) {
                     Icon(icon, contentDescription = null,
@@ -13577,8 +13577,10 @@ fun CalendarFilterChip(
         color = bgColor,
         interactionSource = src
     ) {
-        Box(Modifier.fillMaxWidth().padding(start = 6.dp, end = if (showArrow) 24.dp else 6.dp), contentAlignment = Alignment.Center) { // ★ 文字中心=(總闊-箭嘴闊)/2
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        // ★ 73.38 統一算法：箭嘴貼真右邊，icon+文字成組置中於(總闊-箭嘴佔位)，中心=(總闊-箭嘴佔位)/2
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Row(modifier = Modifier.then(if (showArrow) Modifier.padding(end = 19.dp) else Modifier),
+                verticalAlignment = Alignment.CenterVertically) {
             Icon(CATEGORY_STYLES[label]?.icon ?: Icons.Default.Category, null,
                 tint = if (selected) Color(0xFFFDFDFD) else (CATEGORY_STYLES[label]?.fgColor ?: TEXT_PRIMARY),
                 modifier = Modifier.size(16.dp)) // ★ 類別 icon 喺前面
@@ -13602,7 +13604,7 @@ fun CalendarFilterChip(
                 Icon(Icons.Default.KeyboardArrowDown, contentDescription = "展開",
                     tint = textColor,
                     modifier = Modifier.align(Alignment.CenterEnd)
-                        .padding(end = 2.dp).size(16.dp)
+                        .padding(end = 3.dp).size(16.dp)
                         .graphicsLayer { rotationZ = arrowRotation })
             }
         }
@@ -16509,7 +16511,9 @@ fun PivotContent(
                                                 "總計",
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = BRAND_PRIMARY_DARK
+                                                color = BRAND_PRIMARY_DARK,
+                                                maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
+                                                modifier = Modifier.padding(horizontal = 2.dp)
                                             )
                                         }
                                     }
@@ -16604,7 +16608,8 @@ fun PivotContent(
                                                         fontSize = 13.sp,
                                                         fontWeight = FontWeight.Bold,
                                                         color = COLOR_EXPENSE,
-                                                        maxLines = 1
+                                                        maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
+                                                        modifier = Modifier.padding(horizontal = 2.dp)
                                                     )
                                                 }
                                             }
@@ -16633,9 +16638,11 @@ fun PivotContent(
                         modifier = Modifier.fillMaxWidth().height(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
+                            // ★ 73.38 文字中心=(總闊-箭嘴佔位)/2
                             Text(
                                 "${pivotUi.selectedYear}", fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold, color = Color(0xFFFDFDFD)
+                                fontWeight = FontWeight.Bold, color = Color(0xFFFDFDFD),
+                                modifier = Modifier.padding(end = 21.dp)
                             )
                             val yearArrowRotation by animateFloatAsState(
                                 targetValue = if (yearDeckExpanded) 180f else 0f,
@@ -16938,7 +16945,8 @@ private fun PivotCategoryStickyRow(
                             fontSize = 12.sp,
                             color = BRAND_PRIMARY_DARK,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 2.dp)
                         )
                     }
                 }
@@ -17027,7 +17035,8 @@ private fun PivotNoteRow(
                             fontSize = 12.sp,
                             color = BRAND_PRIMARY_DARK,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 2.dp)
                         )
                     }
                 }
