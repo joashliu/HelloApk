@@ -5079,7 +5079,7 @@ private fun AnimatedKeyboardLayer(
 
     // FAB 圓心相對面板底邊／右邊嘅距離（dp）：
     // FAB 右邊距 20.dp、直徑 56.dp；面板右邊距 16.dp、底邊距 baseBottom+extra
-    val fabCenterFromPanelRightDp = 20f + 28f - 16f
+    val fabCenterFromPanelRightDp = if (rememberIsLandscapeWide()) -54f else 20f + 28f - 16f // ★ 73.36 橫屏FAB中心離右50dp、面板右邊離右104dp，中心喺面板右邊外54dp，縮放目標對準實際FAB
     val fabCenterFromPanelBottomDp =
         fabBottomPadding.value + 28f - (baseBottom + extraBottomPadding).value
 
@@ -5089,7 +5089,7 @@ private fun AnimatedKeyboardLayer(
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .then(if (isLandscapeWidePanel) Modifier.widthIn(max = 680.dp) else Modifier)
+                .then(if (isLandscapeWidePanel) Modifier.widthIn(max = 600.dp) else Modifier)
                 .fillMaxWidth()
                 .padding(
                     bottom = baseBottom + extraBottomPadding,
@@ -5177,7 +5177,7 @@ private fun AnimatedKeyboardLayer(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(
-                        end = 36.dp,
+                        end = if (isLandscapeWidePanel) 38.dp else 36.dp,
                         bottom = fabBottomPadding + 16.dp
                     )
                     .size(24.dp)
@@ -12172,15 +12172,27 @@ fun LedgerKeyboardPanel(
                 .verticalScroll(panelScrollState)
                 .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp)
         ) {
+            // ★ 73.36 橫屏重新設計：最左日期時間欄，中間金額/名稱/類別+數字鍵，
+            // 右邊收起/下一步直欄；高度一屏完整唔切底。直屏原佈局。
+            @Composable
+            fun DateTimeSection() {
             val dateText = remember(state.timestamp) { formatDatePart(state.timestamp) }
             val timeText = remember(state.timestamp) { formatTimePart(state.timestamp) }
 
-            Row(
+            // ★ 73.36 橫屏日期時間最左直欄；直屏橫排原樣
+            if (isLandscapePanel) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DateTimeSurfaces()
+            } else Row(
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                DateTimeSurfaces()
+            }
+        }
+        @Composable
+        fun DateTimeSurfaces() {
                 Surface(
-                    modifier = Modifier.weight(1.4f).fillMaxHeight()
+                    modifier = if (isLandscapePanel) Modifier.fillMaxWidth().height(52.dp) else Modifier.fillMaxWidth(0.58f).fillMaxHeight()
                         .clip(RoundedCornerShape(14.dp))
                         .keyboardPressClickable() {
                             val cal = Calendar.getInstance().apply { timeInMillis = state.timestamp }
@@ -12205,7 +12217,7 @@ fun LedgerKeyboardPanel(
                     }
                 }
                 Surface(
-                    modifier = Modifier.weight(1f).fillMaxHeight()
+                    modifier = if (isLandscapePanel) Modifier.fillMaxWidth().height(52.dp) else Modifier.fillMaxWidth().fillMaxHeight()
                         .clip(RoundedCornerShape(14.dp))
                         .keyboardPressClickable() {
                             val cal = Calendar.getInstance().apply { timeInMillis = state.timestamp }
@@ -12231,8 +12243,9 @@ fun LedgerKeyboardPanel(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
-
+            }
+            @Composable
+            fun AmountSection() {
             val isTransportContext = state.noteText == "地鐵" || state.noteText == "巴士"
 
             androidx.compose.animation.AnimatedVisibility(
@@ -12368,7 +12381,7 @@ fun LedgerKeyboardPanel(
                 }
             }
 
-            Surface(Modifier.fillMaxWidth().height(76.dp),
+            Surface(Modifier.fillMaxWidth().height(if (isLandscapePanel) 60.dp else 76.dp),
                 shape = RoundedCornerShape(16.dp), color = KEYBOARD_GREY) {
                 Box(
                     Modifier.fillMaxSize()
@@ -12428,8 +12441,9 @@ fun LedgerKeyboardPanel(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
-
+            }
+            @Composable
+            fun NumericSection() {
             val noteSuggestions = remember(state.noteText, allNoteNames) {
                 filterNoteSuggestions(state.noteText, allNoteNames)
             }
@@ -12439,7 +12453,7 @@ fun LedgerKeyboardPanel(
             var suggestionsModeHeightPx by remember { mutableIntStateOf(0) }
             val densityPanel = LocalDensity.current
             // 數字鍵盤 Column 固定 190.dp；建議區真高由下面無限高度量度回報
-            val numericModeHeightPx = with(densityPanel) { (if (isLandscapePanel) 150.dp else 190.dp).roundToPx() } // ★ 73.34 橫屏數字鍵盤矮啲
+            val numericModeHeightPx = with(densityPanel) { (if (isLandscapePanel) 196.dp else 190.dp).roundToPx() } // ★ 73.36 橫屏數字鍵近方形
             // 首次未量到建議高之前用數字鍵盤高做容器，唔好第一幀先縮咗先
             val syncedHeightDp = if (isLandscapePanel &&
                 (showNoteSuggestions || imeProgress > 0f)) {
@@ -12591,7 +12605,7 @@ fun LedgerKeyboardPanel(
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .height(if (isLandscapePanel) 150.dp else 190.dp),
+                                .height(if (isLandscapePanel) 196.dp else 190.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             KEYBOARD_ROWS.forEach { row ->
@@ -12714,8 +12728,9 @@ fun LedgerKeyboardPanel(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
-
+            }
+            @Composable
+            fun NameCategorySection() {
             val catChipWidth = 110.dp
             val catChipHeight = 44.dp
             val catChipCorner = 14.dp
@@ -13341,12 +13356,21 @@ fun LedgerKeyboardPanel(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
-
-            Row(Modifier.fillMaxWidth().height(58.dp),
+            }
+            @Composable
+            fun BottomSection() {
+            // ★ 73.36 橫屏收起/下一步右邊直欄；直屏底行原樣
+            if (isLandscapePanel) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BottomButtons()
+            } else Row(Modifier.fillMaxWidth().height(58.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BottomButtons()
+            }
+        }
+        @Composable
+        fun BottomButtons() {
                 Surface(
-                    modifier = Modifier.weight(1f).fillMaxHeight()
+                    modifier = if (isLandscapePanel) Modifier.fillMaxWidth().fillMaxHeight(0.33f) else Modifier.fillMaxWidth(0.33f).fillMaxHeight()
                         .clip(RoundedCornerShape(14.dp))
                         .keyboardPressClickable { onDismiss() },
                     shape = RoundedCornerShape(14.dp), color = KEYBOARD_GREY
@@ -13360,7 +13384,7 @@ fun LedgerKeyboardPanel(
                 }
                 val nextEnabled = state.amountText.isNotEmpty() && state.amountText != "0"
                 Surface(
-                    modifier = Modifier.weight(2f).fillMaxHeight()
+                    modifier = if (isLandscapePanel) Modifier.fillMaxWidth().fillMaxHeight() else Modifier.fillMaxWidth().fillMaxHeight()
                         .clip(RoundedCornerShape(14.dp))
                         .keyboardPressClickable(enabled = nextEnabled) {
                             if (state.noteText.isBlank()) onNext() else onConfirm()
@@ -13381,6 +13405,32 @@ fun LedgerKeyboardPanel(
                             color = if (nextEnabled) Color(0xFFFDFDFD) else TEXT_TERTIARY)
                     }
                 }
+            }
+            }
+            if (isLandscapePanel) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.width(150.dp)) { DateTimeSection() }
+                    Column(Modifier.weight(1f)) {
+                        AmountSection()
+                        Spacer(Modifier.height(6.dp))
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Box(Modifier.width(216.dp)) { NumericSection() }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        NameCategorySection()
+                    }
+                    Column(Modifier.width(84.dp).height(316.dp)) { BottomSection() }
+                }
+            } else {
+                DateTimeSection()
+                Spacer(Modifier.height(10.dp))
+                AmountSection()
+                Spacer(Modifier.height(10.dp))
+                NumericSection()
+                Spacer(Modifier.height(10.dp))
+                NameCategorySection()
+                Spacer(Modifier.height(10.dp))
+                BottomSection()
             }
         }
     }
