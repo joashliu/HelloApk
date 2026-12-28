@@ -15564,17 +15564,7 @@ fun CompareContent(
             ) {
                 // Liquid Glass Toggle（同導航欄藥丸同一套）：折射、擠壓膨脹、
                 // 高光跟手指、放手彈返，冇 ripple 水波變色
-                LiquidGlassSegmentedControl(
-                    labels = listOf("近兩月", "全年"),
-                    icons = listOf(null, null),
-                    selectedIndex = if (showAllMonths) 1 else 0,
-                    onIndexChange = { showAllMonths = it == 1 },
-                    itemWidth = 92.dp,
-                    itemHeight = 36.dp,
-                    itemGap = 4.dp,
-                    containerPadding = 4.dp,
-                    fontSize = 14.sp
-                )
+                CompareModeButton(showAllMonths, { showAllMonths = !showAllMonths }, Modifier.size(width = 64.dp, height = 44.dp))
                 // 右上角空位：收入＋百分比＋餘額開關
                 PctBalanceToggle(
                     selected = showPctBalance,
@@ -16030,32 +16020,8 @@ fun CompareContent(
                     Modifier.width(72.dp).fillMaxHeight().padding(start = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // ★ 73.34 近兩月／全年一組 Toggle（一個外框入面兩格）
-                    Surface(shape = RoundedCornerShape(18.dp), color = SURFACE_CARD,
-                        border = BorderStroke(0.5.dp, DIVIDER_COLOR),
-                        modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(4.dp)) {
-                    listOf("近兩月" to false, "全年" to true).forEach { (label, all) ->
-                        val selected = showAllMonths == all
-                        Surface(
-                            onClick = { showAllMonths = all },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (selected) BRAND_PRIMARY else Color.Transparent,
-                            modifier = Modifier.fillMaxWidth().height(40.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    label,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (selected) Color(0xFFFDFDFD)
-                                    else TEXT_SECONDARY
-                                )
-                            }
-                        }
-                    }
-                        }
-                    }
+                    CompareModeButton(showAllMonths, { showAllMonths = !showAllMonths },
+                        Modifier.fillMaxWidth().height(44.dp))
                     Spacer(Modifier.height(8.dp))
                     // 橫屏右欄：收入＋百分比＋餘額開關，跟上面兩個掣同欄
                     PctBalanceToggle(
@@ -16070,6 +16036,45 @@ fun CompareContent(
         }
 
         // ★ 73.17 頁內 FAB 完全拎走：只留全局一粒，唔再雙重假印
+    }
+}
+
+
+// ★ 73.36 比較模式圖標（自畫，Material 線條風）：近兩月=兩長方形並排；全年=12正方形4x3
+@Composable
+private fun CompareModeIcon(allMonths: Boolean, color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(28.dp)) {
+        val stroke = 2.dp.toPx()
+        val r = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx())
+        if (!allMonths) {
+            val w = 9.dp.toPx(); val h = 16.dp.toPx(); val gap = 3.dp.toPx()
+            val x0 = (size.width - w * 2 - gap) / 2f; val y0 = (size.height - h) / 2f
+            drawRoundRect(color, androidx.compose.ui.geometry.Offset(x0, y0),
+                androidx.compose.ui.geometry.Size(w, h), r,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+            drawRoundRect(color, androidx.compose.ui.geometry.Offset(x0 + w + gap, y0),
+                androidx.compose.ui.geometry.Size(w, h), r,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+        } else {
+            val cell = 5.dp.toPx(); val gap = 2.dp.toPx()
+            val x0 = (size.width - cell * 4 - gap * 3) / 2f
+            val y0 = (size.height - cell * 3 - gap * 2) / 2f
+            for (row in 0 until 3) for (col in 0 until 4) {
+                drawRoundRect(color,
+                    androidx.compose.ui.geometry.Offset(x0 + col * (cell + gap), y0 + row * (cell + gap)),
+                    androidx.compose.ui.geometry.Size(cell, cell), r,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+            }
+        }
+    }
+}
+@Composable
+private fun CompareModeButton(allMonths: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(onClick = onToggle, shape = RoundedCornerShape(14.dp), color = SURFACE_CARD,
+        border = BorderStroke(0.5.dp, DIVIDER_COLOR), modifier = modifier) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            CompareModeIcon(allMonths, BRAND_PRIMARY)
+        }
     }
 }
 
