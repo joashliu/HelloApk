@@ -12485,7 +12485,6 @@ fun LedgerKeyboardPanel(
                             )
                     },
                     label = "keyboard_or_suggestions",
-                    modifier = Modifier.align(Alignment.BottomCenter)
                 ) { showSuggestions ->
                     if (showSuggestions) {
                         Box(
