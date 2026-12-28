@@ -2605,7 +2605,7 @@ private fun LandscapeNavRail(
     // 㩒落即時切頁、Liquid Glass 藥丸㩒住脹大 squash、拖動跟手、
     // 藥丸拖到邊頁面實時切換到邊、放手吸附、果凍拉伸、透鏡折射。
     val density = LocalDensity.current
-    val tabHeightDp = 68.dp // 62 格 + 6 間距
+    val tabHeightDp = 60.dp // ★ 73.35 54 格 + 6 間距，畀底 FAB 留位
     val tabHeightPx = with(density) { tabHeightDp.toPx() }
     val maxOffset = tabHeightPx * (items.size - 1)
     val vc = LocalViewConfiguration.current
@@ -2651,7 +2651,7 @@ private fun LandscapeNavRail(
     // ★ 73.17 藥丸內縮置中喺揀中格（同豎屏 padding 4dp 一致）：
     // 格 60x62，藥丸 52x54，邊框離 icon/文字有距離，唔再遮住。
     val pillWidthPx = with(density) { 52.dp.toPx() }
-    val pillHeightPx = with(density) { 54.dp.toPx() }
+    val pillHeightPx = with(density) { 48.dp.toPx() }
     val pillShape = RoundedCornerShape(27.dp)
     val railHeightDp = 20.dp + tabHeightDp * items.size - 6.dp
 
@@ -2666,7 +2666,7 @@ private fun LandscapeNavRail(
                 scaleX = sc; scaleY = sc
                 translationX = p * 40.dp.toPx()
             }
-            .padding(end = 12.dp, top = 16.dp, bottom = 16.dp),
+            .padding(end = 12.dp, top = 12.dp, bottom = 84.dp), // ★ 73.35 底預留 FAB 56+底距12+間距16，導航移高唔重疊唔貼住
         contentAlignment = Alignment.Center
     ) {
         Box(
@@ -2697,7 +2697,7 @@ private fun LandscapeNavRail(
                 items.forEachIndexed { idx, item ->
                     val sel = idx == selectedIndex
                     val tint = if (sel) BRAND_PRIMARY_DARK else Color(0xFF636366)
-                    Box(Modifier.width(60.dp).height(62.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(60.dp).height(54.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.height(2.dp))
@@ -2713,8 +2713,8 @@ private fun LandscapeNavRail(
                 Modifier
                     // 置中：x=(72-52)/2=10dp；y=10dp 上 padding + 格 offset + (62-54)/2=4dp
                     .offset { IntOffset(with(density) { 10.dp.toPx() }.roundToInt(),
-                        (with(density) { 14.dp.toPx() } + animatedOffset).roundToInt()) }
-                    .width(52.dp).height(54.dp)
+                        (with(density) { 13.dp.toPx() } + animatedOffset).roundToInt()) }
+                    .width(52.dp).height(48.dp)
                     .graphicsLayer {
                         // 豎屏 scaleX/Y 轉置：拖動方向係 Y；原點寫死中心，
                         // 脹縮以藥丸中心為軸，唔會向下沉遮 icon
@@ -2739,7 +2739,7 @@ private fun LandscapeNavRail(
                                 lensShader.setFloatUniform("size", pillWidthPx, pillHeightPx)
                                 lensShader.setFloatUniform("center",
                                     36.dp.toPx(),
-                                    animatedOffset + 31.dp.toPx())
+                                    animatedOffset + 27.dp.toPx())
                                 lensShader.setFloatUniform("strength", strength)
                                 lensShader.setFloatUniform("fingerX", fingerNormY)
                                 navLensLayer.renderEffect =
@@ -2749,7 +2749,7 @@ private fun LandscapeNavRail(
                             // 藥丸左上=(10dp,14dp+offset)，layer 原點=(0,10dp)：
                             // 平移 (-10dp, -(4dp+offset)) 令副本同原 icon 零偏離
                             val lensTx = -10.dp.toPx()
-                            val lensTy = -(4.dp.toPx() + animatedOffset)
+                            val lensTy = -(3.dp.toPx() + animatedOffset)
                             withTransform({ translate(lensTx, lensTy) }) {
                                 drawLayer(navLensLayer)
                             }
@@ -4567,7 +4567,7 @@ private fun BoxScope.KeyboardAndFabLayer(
                     // ★ 73.16 橫屏篩選掣放正 FAB 上便：同 FAB 同一垂直中線
                     // FAB 中心離右邊 20+28=48dp；篩選 44dp，右邊距要 26dp
                     // （Row end 16 + spacedBy 10 + spacer 0），下面 spacer 橫屏歸零達成
-                    .offset(y = if (isLandscapeWideKb) with(LocalDensity.current) { FabScrollState.hidePx.toDp() } else 0.dp) // ★ 73.34 篩選喺 FAB 左邊
+                    .offset(x = if (isLandscapeWideKb) 86.dp else 0.dp, y = if (isLandscapeWideKb) with(LocalDensity.current) { FabScrollState.hidePx.toDp() } else 0.dp) // ★ 73.35 篩選貼 FAB 左邊留 12dp 間距
                     .graphicsLayer {
                         // 橫屏跟 FAB 一齊淡出隱藏（直屏原樣）
                         alpha = if (isLandscapeWideKb)
@@ -4942,7 +4942,7 @@ private fun AnimatedFabLayer(
     Row(
         modifier = modifier
             .padding(bottom = bottomPadding, end = if (fabLandscape) 16.dp else 20.dp)
-            .offset(x = if (fabLandscape) 72.dp else 0.dp) // ★ 73.34 橫屏 FAB 移右下角
+            .offset(x = if (fabLandscape) 60.dp else 0.dp) // ★ 73.35 FAB 中心對齊導航欄中心（離右48dp），喺導航欄下便
             .graphicsLayer {
                 alpha = fadeAlpha * (1f - (fabHidePx / 160f).coerceIn(0f, 1f))
                 translationY = fabHidePx
