@@ -11886,8 +11886,9 @@ fun SwipeableRecordItem(
                 .height(72.dp)
                 .offset { IntOffset(offsetX.roundToInt(), 0) }
                 .background(backgroundColor)
-                .padding(start = 16.dp, end = 16.dp, top = 16.dp),
-            verticalAlignment = Alignment.Top
+                .padding(start = 16.dp, end = 16.dp),
+            // ★ 73.39 項目全部垂直置中：icon/名/詳情/金額一齊置中，唔靠底
+            verticalAlignment = Alignment.CenterVertically
         ) {
             // ★ 73.36 icon加大到同名+詳情文字欄一樣高：名頂=icon頂、詳情底=icon底
             val rowDensity = LocalDensity.current
