@@ -2603,12 +2603,21 @@ private fun LandscapeNavRail(
     // 㩒落即時切頁、Liquid Glass 藥丸㩒住脹大 squash、拖動跟手、
     // 藥丸拖到邊頁面實時切換到邊、放手吸附、果凍拉伸、透鏡折射。
     val density = LocalDensity.current
-    // ★ 73.39 第4掣藥丸切邊根因：rail 254dp + 上下 padding 96dp + banner
-    // 超過橫屏高度，內框被壓矮 clip 咗第4格。按螢幕高自適應格高，
-    // 高機維持 60dp，矮機縮格令成條 rail 連藥丸完整顯示唔切。
+    // ★ 73.41 第4掣藥丸仲切真根因：73.39 用 screenHeightDp 估，banner
+    // 預留 44dp，但 banner 實際 = 狀態欄 inset + 內容行約 64dp，rail
+    // 高過可用位約 20dp，內框被 parent 壓矮、clip 切走藥丸底。
+    // 改實測：onSizeChanged 量 padding 後真可用高，格高 =
+    // (可用高 - rail 上下留白 14dp) / 格數，任何 banner/狀態欄都唔切。
+    // 未量到第一幀用保守估計（banner 72dp）唔閃切。
+    var availableHeightPx by remember { mutableFloatStateOf(0f) }
     val screenHeightDp = LocalConfiguration.current.screenHeightDp.toFloat()
-    val tabHeightDp = (((screenHeightDp - 96f - 44f - 14f) / items.size)
-        .coerceIn(46f, 60f)).dp
+    val tabHeightDp = if (availableHeightPx > 0f) {
+        ((with(density) { availableHeightPx.toDp() } - 14.dp) / items.size)
+            .coerceIn(40.dp, 60.dp)
+    } else {
+        (((screenHeightDp - 96f - 72f - 14f) / items.size)
+            .coerceIn(40f, 60f)).dp
+    }
     val tabHeightPx = with(density) { tabHeightDp.toPx() }
     val maxOffset = tabHeightPx * (items.size - 1)
     val vc = LocalViewConfiguration.current
@@ -2626,7 +2635,7 @@ private fun LandscapeNavRail(
         animationSpec = if (isDragging) snap() else spring(dampingRatio = 0.55f, stiffness = 380f),
         label = "railStretch"
     )
-    LaunchedEffect(selectedIndex) { if (!isDragging) bubbleOffset = selectedIndex * tabHeightPx }
+    LaunchedEffect(selectedIndex, tabHeightPx) { if (!isDragging) bubbleOffset = selectedIndex * tabHeightPx } // ★ 73.41 格高實測變咗藥丸跟住對位
     val animatedOffset by animateFloatAsState(
         bubbleOffset,
         if (isDragging) spring(stiffness = 900f, dampingRatio = 0.9f)
@@ -2669,7 +2678,8 @@ private fun LandscapeNavRail(
                 scaleX = sc; scaleY = sc
                 translationX = p * 40.dp.toPx()
             }
-            .padding(end = 12.dp, top = 12.dp, bottom = 84.dp), // ★ 73.35 底預留 FAB 56+底距12+間距16，導航移高唔重疊唔貼住
+            .padding(end = 12.dp, top = 12.dp, bottom = 84.dp) // ★ 73.35
+            .onSizeChanged { availableHeightPx = it.height.toFloat() }, // ★ 73.41 padding後真可用高 底預留 FAB 56+底距12+間距16，導航移高唔重疊唔貼住
         contentAlignment = Alignment.Center
     ) {
         Box(
@@ -2771,7 +2781,7 @@ private fun LandscapeNavRail(
                         Color.White.copy(alpha = (0.85f + 0.15f * press).coerceIn(0f, 1f)), pillShape))
             }
             // z3 觸控：㩒落即切、拖到邊實時切到邊、放手吸附（同豎屏）
-            Box(Modifier.fillMaxSize().pointerInput(Unit) {
+            Box(Modifier.fillMaxSize().pointerInput(tabHeightPx) { // ★ 73.41 格高變觸控跟住，唔用舊格高
                 awaitPointerEventScope {
                     val padYPx = 10.dp.toPx()
                     while (true) {
