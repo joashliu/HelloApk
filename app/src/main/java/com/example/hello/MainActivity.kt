@@ -2470,7 +2470,7 @@ private fun RepaymentReminderBanner(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(end = 6.dp),
+                    .padding(end = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -8600,7 +8600,7 @@ private fun LandscapeStatBubble(
             .border(1.dp, Color.White.copy(alpha = 0.85f), bubbleShape)
             // ★ 73.25 橫屏高度有限：上下 padding 收窄，金額唔再俾
             // 泡泡底裁走／遮住，完整清晰顯示
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
         // ★ 73.35 一行：標籤左、數字右，唔再上下排俾底裁走
     ) {
@@ -8623,10 +8623,10 @@ private fun LandscapeStatBubble(
         Column {
             val amountText = formatAmountNoDecimal(amount)
             val fittedSize = when {
-                amountText.length <= 5 -> amountFontSize * 0.86f
-                amountText.length <= 7 -> amountFontSize * 0.74f
-                amountText.length <= 9 -> amountFontSize * 0.62f
-                else -> amountFontSize * 0.52f
+                amountText.length <= 5 -> amountFontSize * 0.82f
+                amountText.length <= 7 -> amountFontSize * 0.66f
+                amountText.length <= 9 -> amountFontSize * 0.56f
+                else -> amountFontSize * 0.48f
             }
             OdometerAmountText(
                 text = if (amountText.startsWith("-")) "-\$" + amountText.substring(1)
