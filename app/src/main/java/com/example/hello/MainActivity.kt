@@ -2441,6 +2441,16 @@ private fun RepaymentReminderBanner(
                     androidx.compose.ui.graphics.lerp(SURFACE_BG, lastBgRef[0], w)
                 }
                 drawRect(color = bg)
+                // ★ 73.36 banner底邊漸變融入背景，唔留橫分割線
+                val fadeH = 14.dp.toPx().coerceAtMost(size.height)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, SURFACE_BG),
+                        startY = size.height - fadeH, endY = size.height
+                    ),
+                    topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - fadeH),
+                    size = androidx.compose.ui.geometry.Size(size.width, fadeH)
+                )
             }
     ) {
         AnimatedVisibility(
@@ -4554,7 +4564,7 @@ private fun BoxScope.KeyboardAndFabLayer(
                     // ★ 73.16 橫屏篩選掣放正 FAB 上便：同 FAB 同一垂直中線
                     // FAB 中心離右邊 20+28=48dp；篩選 44dp，右邊距要 26dp
                     // （Row end 16 + spacedBy 10 + spacer 0），下面 spacer 橫屏歸零達成
-                    .offset(x = if (isLandscapeWideKb) 86.dp else 0.dp, y = if (isLandscapeWideKb) with(LocalDensity.current) { FabScrollState.hidePx.toDp() } else 0.dp) // ★ 73.35 篩選貼 FAB 左邊留 12dp 間距
+                    .offset(x = if (isLandscapeWideKb) 74.dp else 0.dp, y = if (isLandscapeWideKb) with(LocalDensity.current) { FabScrollState.hidePx.toDp() } else 0.dp) // ★ 73.35 篩選貼 FAB 左邊留 12dp 間距
                     .graphicsLayer {
                         // 橫屏跟 FAB 一齊淡出隱藏（直屏原樣）
                         alpha = if (isLandscapeWideKb)
@@ -4929,7 +4939,7 @@ private fun AnimatedFabLayer(
     Row(
         modifier = modifier
             .padding(bottom = bottomPadding, end = if (fabLandscape) 16.dp else 20.dp)
-            .offset(x = if (fabLandscape) 60.dp else 0.dp) // ★ 73.35 FAB 中心對齊導航欄中心（離右48dp），喺導航欄下便
+            .offset(x = if (fabLandscape) 82.dp else 0.dp) // ★ 73.36 FAB中心=導航欄中心（離右50dp：88+16-82+28=50），喺導航欄下便
             .graphicsLayer {
                 alpha = fadeAlpha * (1f - (fabHidePx / 160f).coerceIn(0f, 1f))
                 translationY = fabHidePx
@@ -6707,7 +6717,7 @@ fun LedgerContent(
                                             SwipeableRecordItem(backgroundColor = SURFACE_CARD, record = r, isExpanded = expandedId == r.id, hasAnyExpanded = expandedId != null, onExpand = onExpandChange, onCopy = { onCopyClick(r) }, onEdit = { onEditClick(r) }, onFilter = { onFilterByName(r.note) }, onDelete = { onDeleteClick(r) }, onChangeIcon = { onChangeIconClick(r) }, hideCategory = isExactNoteFilter, onFanMenuStart = { _, offset -> handleFanStart(r, offset) }, onFanMenuDrag = handleFanDrag, onFanMenuEnd = handleFanEnd, isFanMenuActive = isFanActive, isOtherItem = isFanActive && activeFanId != r.id, isActiveItem = activeFanId == r.id)
                                         }
                                         if (afterSaveHint?.recordId == r.id) CategoryTotalHint(hint = afterSaveHint, visible = afterSaveHintVisible)
-                                        if (showDividerBelow) HorizontalDivider(modifier = Modifier.padding(start = 68.dp, end = 16.dp), color = DIVIDER_COLOR, thickness = 0.5.dp)
+                                        if (showDividerBelow) HorizontalDivider(modifier = Modifier.padding(start = 76.dp, end = 16.dp), color = DIVIDER_COLOR, thickness = 0.5.dp)
                                     }
                                 }
                             }
@@ -11837,9 +11847,15 @@ fun SwipeableRecordItem(
                 .padding(start = 16.dp, end = 16.dp, top = 16.dp),
             verticalAlignment = Alignment.Top
         ) {
-            IconView(record.iconUrl, record.note)
+            // ★ 73.36 icon加大到同名+詳情文字欄一樣高：名頂=icon頂、詳情底=icon底
+            val rowDensity = LocalDensity.current
+            var textColHeight by remember { mutableStateOf(40.dp) }
+            IconView(record.iconUrl, record.note, size = textColHeight)
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).onSizeChanged {
+                val h = with(rowDensity) { it.height.toDp() }
+                if (h > 0.dp && h != textColHeight) textColHeight = h
+            }) {
                 Text(headlineText, fontSize = NOTE_FONT_SIZE,
                     fontWeight = FontWeight.SemiBold, color = TEXT_PRIMARY,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -11968,7 +11984,7 @@ fun DayDetailPanel(
                     }
                     if (idx < sortedRecords.lastIndex && r.id !in deletingIds) {
                         HorizontalDivider(
-                            modifier = Modifier.padding(start = 68.dp, end = 16.dp),
+                            modifier = Modifier.padding(start = 76.dp, end = 16.dp),
                             color = DIVIDER_COLOR,
                             thickness = 0.5.dp
                         )
