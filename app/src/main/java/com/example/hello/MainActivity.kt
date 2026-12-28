@@ -13496,12 +13496,15 @@ fun AnimatedFilterChip(
         shape = RoundedCornerShape(12.dp), color = bgColor,
         interactionSource = src
     ) {
+        // ★ 73.38 箭嘴貼真右邊；文字區右邊預留箭嘴闊，文字中心=(總闊-箭嘴闊)/2，唔重疊
         Box(
-            modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier.padding(horizontal = 14.dp))
-                .then(if (showArrow) Modifier.padding(end = 19.dp) else Modifier), // ★ 文字中心=(總闊-箭嘴闊)/2
+            modifier = if (fillWidth) Modifier.fillMaxWidth() else Modifier.padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.then(if (showArrow) Modifier.padding(end = 19.dp) else Modifier),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 // ★ 73.36 箭嘴等寬左佔位，icon+文字+箭嘴成組視覺置中
                 if (icon != null) {
                     Icon(icon, contentDescription = null,
