@@ -5180,7 +5180,7 @@ private fun AnimatedKeyboardLayer(
             Icon(
                 Icons.Default.Add,
                 contentDescription = null,
-                tint = if (isLandscapeWidePanel) BRAND_PRIMARY_DARK else Color(0xFFFDFDFD), // ★ 73.38 橫屏加號跟FAB深金字
+                tint = if (isLandscapeWidePanel) TEXT_PRIMARY else Color(0xFFFDFDFD), // ★ 73.38 橫屏morph唔要有金色
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .offset {
