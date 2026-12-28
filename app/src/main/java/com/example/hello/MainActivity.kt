@@ -2442,10 +2442,10 @@ private fun RepaymentReminderBanner(
                 }
                 drawRect(color = bg)
                 // ★ 73.36 banner底邊漸變融入背景，唔留橫分割線
-                val fadeH = 30.dp.toPx().coerceAtMost(size.height)
+                val fadeH = 14.dp.toPx().coerceAtMost(size.height) // ★ 73.38 banner漸變收窄柔和，唔遮內容
                 drawRect(
                     brush = Brush.verticalGradient(
-                        colorStops = arrayOf(0f to Color.Transparent, 0.35f to SURFACE_BG.copy(alpha=0.25f), 0.65f to SURFACE_BG.copy(alpha=0.65f), 0.88f to SURFACE_BG.copy(alpha=0.80f), 1f to SURFACE_BG.copy(alpha=0.88f)),
+                        colorStops = arrayOf(0f to Color.Transparent, 0.55f to SURFACE_BG.copy(alpha=0.30f), 1f to SURFACE_BG.copy(alpha=0.75f)),
                         startY = size.height - fadeH, endY = size.height
                     ),
                     topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - fadeH),
@@ -11392,7 +11392,7 @@ fun CalendarContent(
                     // ★ 73.16 bar 絕對跟手：pointerInput 固定 key，唔好用 detailAnim
                     // 做 key——拖緊每幀 detailAnim 變、重組取消手勢，畫少少就斷。
                     // 比例用成個容器闊度計，手指移幾多、bar 移幾多，1:1。
-                    Box(Modifier.width(16.dp).fillMaxHeight()
+                    Box(Modifier.offset(x = (-8).dp).width(10.dp).fillMaxHeight() // ★ 73.38 拖動bar收窄，置中喺日曆同明細中間，唔遮內容
                         .pointerInput(Unit) {
                             detectHorizontalDragGestures(
                                 onHorizontalDrag = { change, drag ->
@@ -11403,7 +11403,7 @@ fun CalendarContent(
                                 }
                             )
                         }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.width(4.dp).height(56.dp).clip(RoundedCornerShape(2.dp))
+                        Box(Modifier.width(3.dp).height(56.dp).clip(RoundedCornerShape(2.dp))
                             .background(TEXT_TERTIARY.copy(alpha = 0.45f)))
                     }
                     Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp))
@@ -11524,15 +11524,17 @@ fun CalendarContent(
                         color = BRAND_PRIMARY,
                         modifier = Modifier.width(deckChipWidth).height(40.dp)
                     ) {
-                        Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 26.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                            Icon(currentMode.second, currentMode.first,
-                                tint = Color(0xFFFDFDFD),
-                                modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(currentMode.first, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                                color = Color(0xFFFDFDFD))
-                            Spacer(Modifier.width(4.dp))
+                        // ★ 73.38 同交通chip統一：箭嘴貼真右邊，icon+文字成組中心=(總闊-箭嘴佔位)/2
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Row(Modifier.padding(end = 21.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(currentMode.second, currentMode.first,
+                                    tint = Color(0xFFFDFDFD),
+                                    modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(currentMode.first, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFFDFDFD))
+                            }
                             val modeArrowRotation by animateFloatAsState(
                                 targetValue = if (modeDeckExpanded) 180f else 0f,
                                 animationSpec = tween(220, easing = FastOutSlowInEasing),
@@ -11540,7 +11542,8 @@ fun CalendarContent(
                             )
                             Icon(Icons.Default.KeyboardArrowDown, "展開",
                                 tint = Color(0xFFFDFDFD),
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.align(Alignment.CenterEnd)
+                                    .padding(end = 3.dp).size(18.dp)
                                     .graphicsLayer { rotationZ = modeArrowRotation })
                         }
                     }
@@ -13574,8 +13577,10 @@ fun CalendarFilterChip(
         color = bgColor,
         interactionSource = src
     ) {
-        Box(Modifier.fillMaxWidth().padding(start = 6.dp, end = if (showArrow) 24.dp else 6.dp), contentAlignment = Alignment.Center) { // ★ 文字中心=(總闊-箭嘴闊)/2
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        // ★ 73.38 統一算法：箭嘴貼真右邊，icon+文字成組置中於(總闊-箭嘴佔位)，中心=(總闊-箭嘴佔位)/2
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Row(modifier = Modifier.then(if (showArrow) Modifier.padding(end = 19.dp) else Modifier),
+                verticalAlignment = Alignment.CenterVertically) {
             Icon(CATEGORY_STYLES[label]?.icon ?: Icons.Default.Category, null,
                 tint = if (selected) Color(0xFFFDFDFD) else (CATEGORY_STYLES[label]?.fgColor ?: TEXT_PRIMARY),
                 modifier = Modifier.size(16.dp)) // ★ 類別 icon 喺前面
@@ -13599,7 +13604,7 @@ fun CalendarFilterChip(
                 Icon(Icons.Default.KeyboardArrowDown, contentDescription = "展開",
                     tint = textColor,
                     modifier = Modifier.align(Alignment.CenterEnd)
-                        .padding(end = 2.dp).size(16.dp)
+                        .padding(end = 3.dp).size(16.dp)
                         .graphicsLayer { rotationZ = arrowRotation })
             }
         }
