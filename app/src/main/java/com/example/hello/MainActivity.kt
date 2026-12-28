@@ -9198,17 +9198,17 @@ fun FilterDeckArea(
             displayedPositions = startMap
             displayedAlphas = startAlphaMap
             displayedHeightF = startHeight
-            // ★ 73.40 逐個 delay：同全部/12月展開一致，每粒錯開75ms先郁，
+            // ★ 73.40 逐個 delay：同全部/12月展開一致，每粒錯開45ms先郁 ★73.42縮短，
             // 2027年㩒落展開月份逐粒由堆疊位行出嚟，唔再一吓跳晒出嚟
             val orderMap = allKeys.withIndex().associate { (i, k) -> k to i }
-            val staggerTotalMs = 280 + (allKeys.size - 1).coerceIn(0, 10) * 75
+            val staggerTotalMs = 280 + (allKeys.size - 1).coerceIn(0, 10) * 45
             Animatable(0f).animateTo(
                 targetValue = 1f,
                 animationSpec = tween(durationMillis = staggerTotalMs, easing = DeckEaseInOut)
             ) {
                 val elapsedMs = value * staggerTotalMs
                 fun chipProgress(k: DeckChipKey): Float {
-                    val delayMs = (orderMap[k] ?: 0).coerceAtMost(10) * 75f
+                    val delayMs = (orderMap[k] ?: 0).coerceAtMost(10) * 45f
                     return ((elapsedMs - delayMs) / 280f).coerceIn(0f, 1f)
                 }
                 displayedPositions = allKeys.associateWith { k ->
@@ -13578,7 +13578,7 @@ fun AnimatedFilterChip(
 @Composable
 private fun StaggerExpandItem(index: Int, content: @Composable () -> Unit) {
     var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { delay(index * 75L); shown = true } // ★ 73.37 逐個delay明顯
+    LaunchedEffect(Unit) { delay(index * 45L); shown = true } // ★ 73.37 逐個delay明顯
     val a by animateFloatAsState(if (shown) 1f else 0f, tween(220), label = "stagger")
     Box(Modifier.graphicsLayer { alpha = a; translationY = (1f - a) * 14.dp.toPx(); scaleX = 0.92f + 0.08f*a; scaleY = 0.92f + 0.08f*a }) { content() }
 }
@@ -13676,8 +13676,8 @@ fun AnimatedCalendarCategoryChips(
         val selX = (maxWidth - chipW) / 2 // ★ 73.42 縮埋移去中間，唔淨上移
         targetKeys.forEachIndexed { idx, cat ->
             // ★ 73.39 逐個 delay：每粒進度錯開，展開/堆疊逐粒郁唔同時
-            val span = 1f + (targetKeys.size - 1).coerceAtLeast(0) * 0.06f
-            val pi = (p * span - idx * 0.06f).coerceIn(0f, 1f)
+            val span = 1f + (targetKeys.size - 1).coerceAtLeast(0) * 0.036f // ★73.42派卡delay同篩選45ms一致
+            val pi = (p * span - idx * 0.036f).coerceIn(0f, 1f)
             val gx = (chipW + gap) * (idx % cols)
             val gy = 46.dp * (idx / cols)
             val x = gx + (selX - gx) * pi
