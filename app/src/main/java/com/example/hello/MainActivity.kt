@@ -11477,8 +11477,8 @@ fun CalendarContent(
                         Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(max = 180.dp)
                             .verticalScroll(rememberScrollState())
                     ) {
-                        deckKeys.forEach { cat ->
-                            CalendarFilterChip(
+                        deckKeys.forEachIndexed { idx, cat ->
+                            StaggerExpandItem(idx) { CalendarFilterChip(
                                 modifier = Modifier.width(deckChipWidth), // ★ 73.34 展開闊度同掣一樣
                                 selected = filterCategory == cat,
                                 label = cat ?: "全部",
@@ -11486,7 +11486,7 @@ fun CalendarContent(
                                     onFilterCategoryChange(cat)
                                     calDeckExpanded = false
                                 }
-                            )
+                            ) }
                             Spacer(Modifier.height(6.dp))
                         }
                     }
@@ -11534,9 +11534,9 @@ fun CalendarContent(
                         shrinkTowards = Alignment.Top) + fadeOut(tween(160))
                 ) {
                     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                        SEGMENTED_MODES.forEach { (label, icon, mode) ->
+                        SEGMENTED_MODES.forEachIndexed { idx, (label, icon, mode) ->
                             val selected = displayMode == mode
-                            Surface(
+                            StaggerExpandItem(idx) { Surface(
                                 onClick = { displayMode = mode; modeDeckExpanded = false },
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (selected) BRAND_PRIMARY else SURFACE_CARD,
@@ -11552,7 +11552,7 @@ fun CalendarContent(
                                     Text(label, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                                         color = if (selected) Color(0xFFFDFDFD) else TEXT_SECONDARY)
                                 }
-                            }
+                            } }
                             Spacer(Modifier.height(6.dp))
                         }
                     }
@@ -13448,6 +13448,14 @@ fun AnimatedFilterChip(
             }
         }
     }
+}
+
+@Composable
+private fun StaggerExpandItem(index: Int, content: @Composable () -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(index * 35L); shown = true }
+    val a by animateFloatAsState(if (shown) 1f else 0f, tween(180), label = "stagger")
+    Box(Modifier.graphicsLayer { alpha = a; translationY = (1f - a) * 8.dp.toPx() }) { content() }
 }
 
 @Composable
