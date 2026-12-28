@@ -7621,7 +7621,7 @@ fun LedgerContent(
                                     )
                             ) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text("時間範圍", fontSize = if (isLandscapeLedger) 12.sp else 13.sp, color = TEXT_SECONDARY, fontWeight = FontWeight.Medium)
+                                        Text("時間範圍", fontSize = if (isLandscapeLedger) 12.sp else 13.sp, color = TEXT_SECONDARY, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
                                         Text("${formatTimeMin(filterStartTimeMin)} - ${formatTimeMin(filterEndTimeMin)}",
                                              fontSize = 13.sp, color = BRAND_PRIMARY, fontWeight = FontWeight.Bold)
                                     }
@@ -9100,8 +9100,8 @@ fun FilterDeckArea(
 
         // ── Chips 重排動畫：單一共享進度驅動全部 Chip ──
         // 目標位置（dp 浮點座標）：類別 + 月份一齊計，全部同步移動
-        val catDeckX = (totalWidth.value / 4) - (chipW.value / 2)
-        val monthDeckX = (totalWidth.value * 3 / 4) - (chipW.value / 2)
+        val catDeckX = if (columns > 4) 0f else (totalWidth.value / 4) - (chipW.value / 2)
+        val monthDeckX = if (columns > 4) totalWidth.value - chipW.value else (totalWidth.value * 3 / 4) - (chipW.value / 2)
         val monthStartY = catRows * (chipH + gap).value + 8f
 
         val expandedPositions = remember(
@@ -10655,6 +10655,8 @@ fun CalendarContent(
         }
         val detailOpenedState = remember { mutableStateOf(false) }
         var detailOpened by detailOpenedState
+        // ★ 73.37 詳情預設完整展開，手動拖先縮細
+        LaunchedEffect(detailOpened) { if (detailOpened) detailFracState.floatValue = maxDetailFrac }
         val detailAnim by animateFloatAsState(
             targetValue = if (isLandscapeCal && detailOpened && selectedDay != null) detailFrac else 0f,
             animationSpec = spring(dampingRatio = 0.9f, stiffness = 320f), label = "calDetailFrac")
@@ -10672,7 +10674,7 @@ fun CalendarContent(
                 // ★ 73.24 詳情開時左欄收窄 36dp，格仔起點同步推左用返啲位
                 if (isLandscapeCal) Modifier.padding(
                     start = 172.dp - 36.dp * calLeftShrinkP,
-                    end = 76.dp + maxWidth * detailAnim // ★ 73.34 右留 FAB/篩選位唔遮格仔
+                    end = 28.dp + maxWidth * detailAnim // ★ 73.37 格同詳情間距收窄
                 )
                 else Modifier
             )
