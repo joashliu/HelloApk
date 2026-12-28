@@ -11447,27 +11447,23 @@ fun CalendarContent(
                     .padding(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 12.dp) // ★ 月份同星期行對齊
             ) {
                 // ★ 73.15 月份拍齊左欄頂，格仔頂到最頂
+                // ★ 73.38 橫屏月曆唔顯示左右箭嘴（滑動切月）；月份切換標題方向滑動動畫
                 Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
-                    // ★ 73.24 詳情開時左右切換箭咀暫時隱藏、唔留佔位：
-                    // 闊度同透明度跟收窄進度一齊收，月份拍緊置中
-                    val arrowWidth = if (detailOpened) 0.dp else (24f * (1f - calLeftShrinkP)).dp // ★ 詳情開箭咀完全消失
-                    val arrowAlpha = if (detailOpened) 0f else 1f - calLeftShrinkP
-                    if (calLeftShrinkP < 0.99f) Surface(onClick = { if (calLeftShrinkP < 0.5f) { monthDirection = -1; onMonthChange(shiftMonthKey(currentMonthKey, -1)) } },
-                        modifier = Modifier.width(arrowWidth).height(28.dp)
-                            .clipToBounds().graphicsLayer { alpha = arrowAlpha },
-                        shape = CircleShape, color = SURFACE_CARD,
-                        border = BorderStroke(0.5.dp, DIVIDER_COLOR)) {
-                        Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronLeft, "上個月", tint = TEXT_PRIMARY, modifier = Modifier.size(18.dp)) }
-                    }
-                    Text("${year}年${month}月", fontSize = (16f - 1f * calLeftShrinkP).sp, softWrap = false,
-                        fontWeight = FontWeight.Bold, color = TEXT_PRIMARY, maxLines = 1,
-                        textAlign = TextAlign.Center, modifier = Modifier.weight(1f)) // ★ 73.35 月份一行完整顯示
-                    if (calLeftShrinkP < 0.99f) Surface(onClick = { if (calLeftShrinkP < 0.5f) { monthDirection = 1; onMonthChange(shiftMonthKey(currentMonthKey, 1)) } },
-                        modifier = Modifier.width(arrowWidth).height(28.dp)
-                            .clipToBounds().graphicsLayer { alpha = arrowAlpha },
-                        shape = CircleShape, color = SURFACE_CARD,
-                        border = BorderStroke(0.5.dp, DIVIDER_COLOR)) {
-                        Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronRight, "下個月", tint = TEXT_PRIMARY, modifier = Modifier.size(18.dp)) }
+                    AnimatedContent(
+                        targetState = currentMonthKey,
+                        transitionSpec = {
+                            (slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { monthDirection * it } + fadeIn(tween(200)))
+                                .togetherWith(slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { -monthDirection * it } + fadeOut(tween(180)))
+                        },
+                        label = "landscapeMonthTitle",
+                        modifier = Modifier.weight(1f)
+                    ) { key ->
+                        val parts = key.split("-")
+                        val y = parts.getOrNull(0)?.toIntOrNull() ?: year
+                        val m = parts.getOrNull(1)?.toIntOrNull() ?: month
+                        Text("${y}年${m}月", fontSize = (16f - 1f * calLeftShrinkP).sp, softWrap = false,
+                            fontWeight = FontWeight.Bold, color = TEXT_PRIMARY, maxLines = 1,
+                            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                     }
                 }
                 Spacer(Modifier.height(10.dp))
