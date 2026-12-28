@@ -16346,7 +16346,7 @@ fun PivotContent(
                 .then(
                     // ★ 73.13 橫屏透視左欄：年份/總計/類別搬左欄，
                     // 表格用盡高度，右留 FAB 位；直屏原樣
-                    if (isLandscapePivot) Modifier.padding(start = 100.dp, end = 4.dp)
+                    if (isLandscapePivot) Modifier.padding(start = 92.dp, end = 12.dp) // ★ 73.37 左欄微收窄（左留鏡頭位唔改太多），右間距加闊平衡
                     else Modifier
                 )
                 .padding(
@@ -16613,8 +16613,8 @@ fun PivotContent(
 
         if (isLandscapePivot) {
             Column(
-                Modifier.align(Alignment.TopStart).width(100.dp)
-                    .fillMaxHeight().padding(start = 4.dp, top = 8.dp, bottom = 12.dp)
+                Modifier.align(Alignment.TopStart).width(92.dp)
+                    .fillMaxHeight().padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 12.dp)
             ) {
                 // ★ 73.30 年份收起淨留已選一張，右邊箭嘴，唔再堆疊露邊
                 var yearDeckExpanded by remember { mutableStateOf(false) }
