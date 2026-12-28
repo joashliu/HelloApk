@@ -6220,7 +6220,7 @@ fun LedgerContent(
             try {
                 isAutoAnimating = true
                 // 放手 settle：喺最頂先展開返快速輸入，中途一律收埋，唔准中途彈出
-                val target = if (atListTop) 0f else maxCollapsePx
+                val target = if (isLandscapeLedger) (if (quickInputCollapseOffset > maxCollapsePx/2f) maxCollapsePx else 0f) else if (atListTop) 0f else maxCollapsePx // ★ 橫屏跟手1:1過半縮晒未過彈返
                 val a = Animatable(quickInputCollapseOffset)
                 a.animateTo(target, spring(dampingRatio = 0.85f, stiffness = 400f)) {
                     quickInputCollapseOffset = this.value
@@ -7541,7 +7541,7 @@ fun LedgerContent(
                                 noteIconMap = noteIconMap,
                                 noteCategoryMap = noteCategoryMap,
                                 noteUsageCount = noteUsageCount,
-                                maxRowsPerPage = 4,
+                                maxRowsPerPage = if (rememberIsLandscapeWide()) 3 else 4, // ★ 73.37 橫屏最多3行
                                 skipAppearAnimation = !isFirstShow || isModeSwitching,
                                 collapseProgressProvider = effectiveCollapseProgressProvider,
                                 onFullHeightPxChanged = { px -> quickInputFullHeightPx = px },
@@ -11528,7 +11528,7 @@ fun CalendarContent(
                         color = BRAND_PRIMARY,
                         modifier = Modifier.width(deckChipWidth).height(40.dp)
                     ) {
-                        Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 4.dp),
+                        Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 26.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                             Icon(currentMode.second, currentMode.first,
                                 tint = Color(0xFFFDFDFD),
@@ -11958,7 +11958,7 @@ fun DayDetailPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text(headerText, fontSize = 14.sp,
+                Text(headerText, fontSize = 13.sp, maxLines = 1, softWrap = false,
                     fontWeight = FontWeight.Bold, color = TEXT_PRIMARY)
                 Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -15792,6 +15792,12 @@ fun CompareContent(
                         // ===== 全年：一次顯示所有月份欄 =====
                         val hScroll = rememberScrollState()
                         val monthColW = 84.dp
+                        val densityCmp = LocalDensity.current
+                        LaunchedEffect(monthlyKeysThisYear) {
+                            val nowM = getTimestampMeta(System.currentTimeMillis())
+                            val idx = monthlyKeysThisYear.indexOfFirst { it.substringAfter("-").toIntOrNull() == nowM.month }
+                            if (idx > 0) hScroll.animateScrollTo(with(densityCmp){(monthColW*idx).roundToPx()}.coerceAtMost(hScroll.maxValue.coerceAtLeast(0)))
+                        }
                         val catColW = 88.dp
                         Column(Modifier.fillMaxSize()) {
                             // Header
