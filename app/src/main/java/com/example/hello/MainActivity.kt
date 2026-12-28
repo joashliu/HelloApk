@@ -3684,7 +3684,8 @@ LaunchedEffect(showKeyboard) {
                             onAddClick = { goLedgerAndAdd { openKeyboardForNew() } },
                             deletingIds = deletingIds,
                             justAddedIds = justAddedIds,
-                            isActive = active
+                            isActive = active,
+                            bannerActive = repayBannerActive // ★ 73.40 有banner壓縮多啲保底行
                         )
                     }
                 }
@@ -7839,7 +7840,11 @@ fun LedgerContent(
                                     listState = listState,
                                     introProgress = weeklyIntroProgress.value,
                                     filterCollapseProgressProvider = { modeHeightProgress.value },
-                                    ignoreScrollClip = isModeSwitching && !listState.isScrollInProgress,
+                                    // ★ 73.40 橫屏近7日支出跟手1:1：唔做卡內 scroll clip 縮高。
+                                    // 列表本身已跟手指郁，卡內再按 scrollOffset 縮 visibleH
+                                    // 係雙重計，滑少少就縮一大半、標題即刻冇咗。
+                                    // 橫屏成張卡跟列表一齊郁，頂部遮擋交返列表 clip/模糊層。
+                                    ignoreScrollClip = isLandscapeLedger || (isModeSwitching && !listState.isScrollInProgress),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             } else {
@@ -9183,20 +9188,29 @@ fun FilterDeckArea(
             displayedPositions = startMap
             displayedAlphas = startAlphaMap
             displayedHeightF = startHeight
+            // ★ 73.40 逐個 delay：同全部/12月展開一致，每粒錯開75ms先郁，
+            // 2027年㩒落展開月份逐粒由堆疊位行出嚟，唔再一吓跳晒出嚟
+            val orderMap = allKeys.withIndex().associate { (i, k) -> k to i }
+            val staggerTotalMs = 280 + (allKeys.size - 1).coerceIn(0, 10) * 75
             Animatable(0f).animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 280, easing = DeckEaseInOut) // ★ 月份切換即時順滑重排
+                animationSpec = tween(durationMillis = staggerTotalMs, easing = DeckEaseInOut)
             ) {
-                val progress = value
+                val elapsedMs = value * staggerTotalMs
+                fun chipProgress(k: DeckChipKey): Float {
+                    val delayMs = (orderMap[k] ?: 0).coerceAtMost(10) * 75f
+                    return ((elapsedMs - delayMs) / 280f).coerceIn(0f, 1f)
+                }
                 displayedPositions = allKeys.associateWith { k ->
                     val from = startMap.getValue(k)
                     val to = endMap.getValue(k)
-                    Offset(lerp(from.x, to.x, progress), lerp(from.y, to.y, progress))
+                    val p = chipProgress(k)
+                    Offset(lerp(from.x, to.x, p), lerp(from.y, to.y, p))
                 }
                 displayedAlphas = allKeys.associateWith { k ->
-                    lerp(startAlphaMap.getValue(k), endAlphaMap.getValue(k), progress)
+                    lerp(startAlphaMap.getValue(k), endAlphaMap.getValue(k), chipProgress(k))
                 }
-                displayedHeightF = lerp(startHeight, targetHeightF, progress)
+                displayedHeightF = lerp(startHeight, targetHeightF, value)
             }
             displayedPositions = targetPositions
             displayedAlphas = targetPositions.keys.associateWith { 1f }
@@ -9209,7 +9223,7 @@ fun FilterDeckArea(
                 .layout { measurable, constraints ->
                     // 高度跟手：展開高度同收起高度之間按收起進度插值
                     val progress = collapseProgressProvider().coerceIn(0f, 1f)
-                    val hDp = lerp(expandedHeight.value, collapsedHeight.value, progress)
+                    val hDp = lerp(displayedHeightF, collapsedHeight.value, progress) // ★ 73.40 高度跟動畫，唔跳
                     val hPx = hDp.dp.roundToPx().coerceAtLeast(0)
                     val placeable = measurable.measure(
                         constraints.copy(minHeight = hPx, maxHeight = hPx)
@@ -9257,10 +9271,10 @@ fun FilterDeckArea(
                             .graphicsLayer {
                                 // 跟手逐段收起：位置按進度喺展開位同牌堆位之間插值
                                 val progress = collapseProgressProvider().coerceIn(0f, 1f)
-                                val px = if (expPos != null && collPos != null)
-                                    lerp(expPos.x, collPos.x, progress) else pos.x
-                                val py = if (expPos != null && collPos != null)
-                                    lerp(expPos.y, collPos.y, progress) else pos.y
+                                val px = if (collPos != null)
+                                    lerp(pos.x, collPos.x, progress) else pos.x
+                                val py = if (collPos != null)
+                                    lerp(pos.y, collPos.y, progress) else pos.y
                                 translationX = px.dp.toPx()
                                 translationY = py.dp.toPx()
                                 // 非已選收起時淡走，唔留堆疊層次
@@ -9326,10 +9340,10 @@ fun FilterDeckArea(
                             .graphicsLayer {
                                 // 跟手逐段收起：位置按進度喺展開位同牌堆位之間插值
                                 val progress = collapseProgressProvider().coerceIn(0f, 1f)
-                                val px = if (expPos != null && collPos != null)
-                                    lerp(expPos.x, collPos.x, progress) else pos.x
-                                val py = if (expPos != null && collPos != null)
-                                    lerp(expPos.y, collPos.y, progress) else pos.y
+                                val px = if (collPos != null)
+                                    lerp(pos.x, collPos.x, progress) else pos.x
+                                val py = if (collPos != null)
+                                    lerp(pos.y, collPos.y, progress) else pos.y
                                 translationX = px.dp.toPx()
                                 translationY = py.dp.toPx()
                                 // 非已選收起淡走；年份堆疊後面月份完全唔露邊
@@ -9922,7 +9936,8 @@ fun CalendarContent(
     onAddClick: () -> Unit,
     deletingIds: Set<String> = emptySet(),
     justAddedIds: Set<String> = emptySet(),
-    isActive: Boolean = true
+    isActive: Boolean = true,
+    bannerActive: Boolean = false
 ) {
     // 狀態鎖 (State Lock) 攔截唔匹配嘅過期數據
     var safeUiState by remember { mutableStateOf(calendarUi) }
@@ -10166,7 +10181,9 @@ fun CalendarContent(
         // 而且行距6dp唔跟scale縮，計入總高會令每行分多咗。
         // 改扣星期行32＋頂部36＋底12，行距先扣走再除行高總和，
         // 每行再壓縮矮啲，成個月一版完整睇晒、唔使滾動
-        val availDp = (configurationCal.screenHeightDp - 32 - 36 - 12).coerceAtLeast(100)
+        // ★ 73.40 有banner：扣星期32+banner/狀態欄76+底20，壓縮每行保底行完整；
+        // 冇banner：扣少啲（32+48+16）格仔鬆返，兩種情況底行都完整show
+        val availDp = (configurationCal.screenHeightDp - if (bannerActive) 128 else 96).coerceAtLeast(100)
         val rowsBaseDp = with(density) { rowHeightsPx.sum().toDp().value }
         val spacingDp = 6f * (totalRows - 1).coerceAtLeast(0)
         if (rowsBaseDp > 0f) ((availDp - spacingDp) / rowsBaseDp).coerceIn(0.3f, 1.8f) else 1f
@@ -14832,8 +14849,8 @@ fun CalendarDayCell(
         ) {
             Text(
                 "$day",
-                fontSize = if (cellVeryCompact) 11.sp else if (cellCompact) 12.sp else 13.sp,
-                lineHeight = if (cellVeryCompact) 12.sp else if (cellCompact) 13.sp else 14.sp,
+                fontSize = if (cellVeryCompact) 10.5.sp else if (cellCompact) 11.5.sp else 13.sp, // ★ 73.40 日期收窄少少
+                lineHeight = if (cellVeryCompact) 11.sp else if (cellCompact) 12.sp else 14.sp,
                 style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
                 fontWeight = FontWeight.Black,
                 color = if (isToday || isSelected) BRAND_PRIMARY_DARK else TEXT_PRIMARY,
@@ -14841,7 +14858,7 @@ fun CalendarDayCell(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(Modifier.height(if (cellVeryCompact) 1.dp else if (cellCompact) 2.dp else 5.dp))
+            Spacer(Modifier.height(if (cellVeryCompact) 0.5.dp else if (cellCompact) 1.dp else 5.dp)) // ★ 73.40 日期金額距離收窄
 
             when (displayMode) {
                 0 -> {
@@ -14853,7 +14870,7 @@ fun CalendarDayCell(
                             AnimatedAmount(
                                 text = summary.compactNet,
                                 color = if (net >= 0) COLOR_INCOME else COLOR_EXPENSE,
-                                fontSize = if (cellVeryCompact) 10.sp else 11.sp,
+                                fontSize = if (cellVeryCompact) 9.5.sp else if (cellCompact) 10.5.sp else 11.sp, // ★ 73.40 金額收窄少少完整show
                                 fontWeight = FontWeight.Black,
                                 animateChanges = false
                             )
@@ -15530,6 +15547,11 @@ fun CompareContent(
     val balanceB = compareUi.balanceB
     val histogramData = compareUi.histogramData
     val monthlyKeysThisYear = compareUi.monthlyKeysThisYear
+    // ★ 73.40 全年模式：任何月份有類別支出就show（例如旅遊只喺某月有），
+    // 唔沿用兩月 displayCategories 隱藏嗰行；兩月模式照舊
+    val yearCategories = compareUi.sortedCategories.filter { cat ->
+        monthlyKeysThisYear.any { mk -> sumLocal(cat, mk) != 0.0 }
+    }
     // false = 兩個月對比；true = 一次顯示全年各月欄
     var showAllMonths by rememberSaveable { mutableStateOf(false) }
     // 73.22：收入＋百分比跟 fraction 收放；底行常駐，餘額/總支出交叉淡入切換
@@ -15858,23 +15880,23 @@ fun CompareContent(
                             }
                             HorizontalDivider(color = DIVIDER_COLOR, thickness = 0.5.dp)
                             Box(Modifier.weight(1f).fillMaxWidth()) {
-                                if (displayCategories.isEmpty()) {
+                                if (yearCategories.isEmpty()) {
                                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                         Text("今年暫無紀錄", color = TEXT_SECONDARY, fontSize = 15.sp)
                                     }
                                 } else {
                                     BoxWithConstraints(Modifier.fillMaxSize()) {
-                                        val rowCount = displayCategories.size
+                                        val rowCount = yearCategories.size
                                         val dividerThickness = 0.5.dp
                                         // 73.19 全年收入行一樣跟開關收放，行高流暢重分
-                                        val hasIncomeRow = INCOME_CATEGORY in displayCategories
+                                        val hasIncomeRow = INCOME_CATEGORY in yearCategories
                                         val effectiveRowCount =
                                             (rowCount - if (hasIncomeRow) (1f - pctFraction) else 0f).coerceAtLeast(1f)
                                         val rowHeight =
                                             ((maxHeight - dividerThickness * (rowCount - 1).coerceAtLeast(0)) / effectiveRowCount)
                                                 .coerceAtLeast(if (isLandscapeCompare) 22.dp else 40.dp)
                                         LazyColumn(Modifier.fillMaxSize(), userScrollEnabled = false) {
-                                            itemsIndexed(displayCategories, key = { _, c -> "y_$c" }) { idx, cat ->
+                                            itemsIndexed(yearCategories, key = { _, c -> "y_$c" }) { idx, cat ->
                                                 val style = CATEGORY_STYLES[cat]
                                                 val isIncome = cat == INCOME_CATEGORY
                                                 Column(
@@ -15955,7 +15977,7 @@ fun CompareContent(
                                                             }
                                                         }
                                                     }
-                                                    if (idx < displayCategories.lastIndex) {
+                                                    if (idx < yearCategories.lastIndex) {
                                                         HorizontalDivider(
                                                             Modifier.padding(start = 10.dp),
                                                             color = DIVIDER_COLOR,
@@ -16009,7 +16031,7 @@ fun CompareContent(
                                 ) {
                                     monthlyKeysThisYear.forEach { mk ->
                                         val inc = sumLocal(INCOME_CATEGORY, mk)
-                                        val exp = displayCategories
+                                        val exp = yearCategories
                                             .filter { it != INCOME_CATEGORY }
                                             .sumOf { sumLocal(it, mk) }
                                         val bal = inc - exp
