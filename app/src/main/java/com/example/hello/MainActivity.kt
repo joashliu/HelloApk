@@ -11434,11 +11434,9 @@ fun CalendarContent(
                         border = BorderStroke(0.5.dp, DIVIDER_COLOR)) {
                         Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronLeft, "上個月", tint = TEXT_PRIMARY, modifier = Modifier.size(18.dp)) }
                     }
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("${year}年", fontSize = 10.sp, color = TEXT_SECONDARY, maxLines = 1)
-                        Text("${month}月", fontSize = (22f - 2f * calLeftShrinkP).sp,
-                            fontWeight = FontWeight.Bold, color = TEXT_PRIMARY, maxLines = 1)
-                    }
+                    Text("${year}年${month}月", fontSize = (18f - 2f * calLeftShrinkP).sp,
+                        fontWeight = FontWeight.Bold, color = TEXT_PRIMARY, maxLines = 1,
+                        textAlign = TextAlign.Center, modifier = Modifier.weight(1f)) // ★ 73.35 月份一行完整顯示
                     if (calLeftShrinkP < 0.99f) Surface(onClick = { if (calLeftShrinkP < 0.5f) { monthDirection = 1; onMonthChange(shiftMonthKey(currentMonthKey, 1)) } },
                         modifier = Modifier.width(arrowWidth).height(28.dp)
                             .clipToBounds().graphicsLayer { alpha = arrowAlpha },
@@ -11476,7 +11474,7 @@ fun CalendarContent(
                     // infinity maximum height constraints"——㩒開堆疊即閃。
                     // weight(1f, fill=false) 畀佢有限高度，內容少就縮細。
                     Column(
-                        Modifier.fillMaxWidth().heightIn(max = 180.dp)
+                        Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(max = 180.dp)
                             .verticalScroll(rememberScrollState())
                     ) {
                         deckKeys.forEach { cat ->
@@ -11506,14 +11504,14 @@ fun CalendarContent(
                         modifier = Modifier.width(deckChipWidth).height(40.dp)
                     ) {
                         Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                             Icon(currentMode.second, currentMode.first,
                                 tint = Color(0xFFFDFDFD),
                                 modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(currentMode.first, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                            Text(currentMode.first, fontSize = 15.sp, fontWeight = FontWeight.Bold,
                                 color = Color(0xFFFDFDFD))
-                            Spacer(Modifier.weight(1f))
+                            Spacer(Modifier.width(4.dp))
                             val modeArrowRotation by animateFloatAsState(
                                 targetValue = if (modeDeckExpanded) 180f else 0f,
                                 animationSpec = tween(220, easing = FastOutSlowInEasing),
@@ -11535,7 +11533,7 @@ fun CalendarContent(
                         animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
                         shrinkTowards = Alignment.Top) + fadeOut(tween(160))
                 ) {
-                    Column(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                         SEGMENTED_MODES.forEach { (label, icon, mode) ->
                             val selected = displayMode == mode
                             Surface(
@@ -11546,12 +11544,12 @@ fun CalendarContent(
                                 modifier = Modifier.width(deckChipWidth).height(40.dp)
                             ) {
                                 Row(Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically) {
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                                     Icon(icon, label,
                                         tint = if (selected) Color(0xFFFDFDFD) else TEXT_SECONDARY,
                                         modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))
-                                    Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                    Text(label, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                                         color = if (selected) Color(0xFFFDFDFD) else TEXT_SECONDARY)
                                 }
                             }
@@ -13494,12 +13492,12 @@ fun CalendarFilterChip(
             Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(CATEGORY_STYLES[label]?.icon ?: Icons.Default.Category, null,
                 tint = if (selected) Color(0xFFFDFDFD) else (CATEGORY_STYLES[label]?.fgColor ?: TEXT_PRIMARY),
-                modifier = Modifier.size(14.dp)) // ★ 類別 icon 喺前面
+                modifier = Modifier.size(16.dp)) // ★ 類別 icon 喺前面
             Spacer(Modifier.width(4.dp))
             Text(
                 label,
                 textAlign = TextAlign.Center,
-                fontSize = 12.sp,
+                fontSize = 15.sp,
                 maxLines = 1,
                 color = textColor,
                 fontWeight = fontWeight,
