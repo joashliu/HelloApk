@@ -7839,7 +7839,11 @@ fun LedgerContent(
                                     listState = listState,
                                     introProgress = weeklyIntroProgress.value,
                                     filterCollapseProgressProvider = { modeHeightProgress.value },
-                                    ignoreScrollClip = isModeSwitching && !listState.isScrollInProgress,
+                                    // ★ 73.40 橫屏近7日支出跟手1:1：唔做卡內 scroll clip 縮高。
+                                    // 列表本身已跟手指郁，卡內再按 scrollOffset 縮 visibleH
+                                    // 係雙重計，滑少少就縮一大半、標題即刻冇咗。
+                                    // 橫屏成張卡跟列表一齊郁，頂部遮擋交返列表 clip/模糊層。
+                                    ignoreScrollClip = isLandscapeLedger || (isModeSwitching && !listState.isScrollInProgress),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             } else {
