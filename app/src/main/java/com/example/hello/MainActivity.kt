@@ -11224,6 +11224,7 @@ fun CalendarContent(
                                         maxAbsNet = maxAbsNet,
                                         selectedDay = selectedDay,
                                         selectedCol = if (isSel) selectedColIdx else null,
+                                        collapseP = p, selRow = selRow,
                                         animateValues = animateValues,
                                         heightFraction = landscapeGridScale,
                                         onCellClick = { day, col ->
@@ -14542,6 +14543,8 @@ fun CalendarRow(
     selectedDay: Int?, selectedCol: Int?,
     animateValues: Boolean = false,
     heightFraction: Float = 1f,
+    collapseP: Float = 0f,
+    selRow: Int = -1,
     onCellClick: (day: Int, col: Int) -> Unit,
 ) {
     val spacing = 6.dp
@@ -14599,7 +14602,13 @@ fun CalendarRow(
         for (col in 0 until 7) {
             val cellIdx = rowIdx * 7 + col
             val dayOfMonth = cellIdx - firstDayOffset + 1
-            Box(Modifier.weight(1f).fillMaxHeight().padding(vertical = verticalPad)) {
+            val rowDist = if (selRow >= 0) kotlin.math.abs(rowIdx - selRow) else 0
+            val localP = if (rowDist == 0) 0f else ((collapseP - (rowDist * 7 + col) * 0.012f) / 0.7f).coerceIn(0f, 1f)
+            Box(Modifier.weight(1f).fillMaxHeight().padding(vertical = verticalPad).graphicsLayer {
+                alpha = 1f - localP * 0.85f
+                val sc = 1f - localP * 0.08f; scaleX = sc; scaleY = sc
+                translationY = localP * (if (rowIdx < selRow) 6.dp.toPx() else -6.dp.toPx())
+            }) {
                 if (dayOfMonth in 1..daysInMonth) {
                     val dayRecords = recordsByDay[dayOfMonth] ?: emptyList()
                     val onClick = remember(dayOfMonth, col) {
