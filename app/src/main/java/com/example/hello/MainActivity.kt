@@ -4839,7 +4839,7 @@ private fun AnimatedFabLayer(
     val currentP = progressProvider()
     // ★ 73.17 豎屏 FAB 固定原位唔跟手隱藏，隱藏只限橫屏
     val fabLandscape = rememberIsLandscapeWide()
-    val fabHidePx = if (fabLandscape) FabScrollState.hidePx else 0f
+    val fabHidePx = 0f // ★ 73.37 橫屏下滑FAB唔消失，淨篩選掣消失
 
     // Morph：進度一離開 0，鍵盤面板本身就係由 FAB 圓形變出嚟（同位置、同大細、同顏色），
     // FAB 本體即刻隱藏避免雙重影；收返到 0 嗰陣 morph 圓形同 FAB 完全重合，先至交返畀 FAB
