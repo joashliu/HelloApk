@@ -3684,7 +3684,8 @@ LaunchedEffect(showKeyboard) {
                             onAddClick = { goLedgerAndAdd { openKeyboardForNew() } },
                             deletingIds = deletingIds,
                             justAddedIds = justAddedIds,
-                            isActive = active
+                            isActive = active,
+                            bannerActive = repayBannerActive // ★ 73.40 有banner壓縮多啲保底行
                         )
                     }
                 }
@@ -9935,7 +9936,8 @@ fun CalendarContent(
     onAddClick: () -> Unit,
     deletingIds: Set<String> = emptySet(),
     justAddedIds: Set<String> = emptySet(),
-    isActive: Boolean = true
+    isActive: Boolean = true,
+    bannerActive: Boolean = false
 ) {
     // 狀態鎖 (State Lock) 攔截唔匹配嘅過期數據
     var safeUiState by remember { mutableStateOf(calendarUi) }
@@ -10179,7 +10181,9 @@ fun CalendarContent(
         // 而且行距6dp唔跟scale縮，計入總高會令每行分多咗。
         // 改扣星期行32＋頂部36＋底12，行距先扣走再除行高總和，
         // 每行再壓縮矮啲，成個月一版完整睇晒、唔使滾動
-        val availDp = (configurationCal.screenHeightDp - 32 - 76 - 20).coerceAtLeast(100) // ★ 73.40 扣足banner/狀態欄/月份行+底邊距，壓縮每行讓位底行完整show
+        // ★ 73.40 有banner：扣星期32+banner/狀態欄76+底20，壓縮每行保底行完整；
+        // 冇banner：扣少啲（32+48+16）格仔鬆返，兩種情況底行都完整show
+        val availDp = (configurationCal.screenHeightDp - if (bannerActive) 128 else 96).coerceAtLeast(100)
         val rowsBaseDp = with(density) { rowHeightsPx.sum().toDp().value }
         val spacingDp = 6f * (totalRows - 1).coerceAtLeast(0)
         if (rowsBaseDp > 0f) ((availDp - spacingDp) / rowsBaseDp).coerceIn(0.3f, 1.8f) else 1f
