@@ -1491,22 +1491,9 @@ fun displayAmount(record: Record): String =
 fun amountColor(category: String): Color =
     if (category == INCOME_CATEGORY) COLOR_INCOME else COLOR_EXPENSE
 
-fun relativeDayLabel(timestamp: Long): String {
-    val todayStart = getTodayStartMillis()
-    val recStart = getTimestampMeta(timestamp).startOfDayMillis
-    val diff = ((todayStart - recStart) / 86_400_000L).toInt()
-    return when {
-        diff < 0 -> "未來"
-        diff == 0 -> "今日"
-        diff == 1 -> "琴日"
-        diff == 2 -> "前日"
-        else -> "${diff}日前"
-    }
-}
-
 fun formatRecordTime(timestamp: Long): String {
-    val meta = getTimestampMeta(timestamp)
-    return "${meta.weekTimePrefix}．${relativeDayLabel(timestamp)}"
+    // ★ 73.35 項目副標只留類別＋時間：星期同相對日（琴日／幾日前）Header 已顯示，唔重複
+    return getTimestampMeta(timestamp).timePart
 }
 
 fun formatDatePart(timestamp: Long): String = getTimestampMeta(timestamp).datePart
@@ -2605,7 +2592,7 @@ private fun LandscapeNavRail(
     // 㩒落即時切頁、Liquid Glass 藥丸㩒住脹大 squash、拖動跟手、
     // 藥丸拖到邊頁面實時切換到邊、放手吸附、果凍拉伸、透鏡折射。
     val density = LocalDensity.current
-    val tabHeightDp = 68.dp // 62 格 + 6 間距
+    val tabHeightDp = 60.dp // ★ 73.35 54 格 + 6 間距，畀底 FAB 留位
     val tabHeightPx = with(density) { tabHeightDp.toPx() }
     val maxOffset = tabHeightPx * (items.size - 1)
     val vc = LocalViewConfiguration.current
@@ -2651,7 +2638,7 @@ private fun LandscapeNavRail(
     // ★ 73.17 藥丸內縮置中喺揀中格（同豎屏 padding 4dp 一致）：
     // 格 60x62，藥丸 52x54，邊框離 icon/文字有距離，唔再遮住。
     val pillWidthPx = with(density) { 52.dp.toPx() }
-    val pillHeightPx = with(density) { 54.dp.toPx() }
+    val pillHeightPx = with(density) { 48.dp.toPx() }
     val pillShape = RoundedCornerShape(27.dp)
     val railHeightDp = 20.dp + tabHeightDp * items.size - 6.dp
 
@@ -2666,7 +2653,7 @@ private fun LandscapeNavRail(
                 scaleX = sc; scaleY = sc
                 translationX = p * 40.dp.toPx()
             }
-            .padding(end = 12.dp, top = 16.dp, bottom = 16.dp),
+            .padding(end = 12.dp, top = 12.dp, bottom = 84.dp), // ★ 73.35 底預留 FAB 56+底距12+間距16，導航移高唔重疊唔貼住
         contentAlignment = Alignment.Center
     ) {
         Box(
@@ -2697,7 +2684,7 @@ private fun LandscapeNavRail(
                 items.forEachIndexed { idx, item ->
                     val sel = idx == selectedIndex
                     val tint = if (sel) BRAND_PRIMARY_DARK else Color(0xFF636366)
-                    Box(Modifier.width(60.dp).height(62.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(60.dp).height(54.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.height(2.dp))
@@ -2713,8 +2700,8 @@ private fun LandscapeNavRail(
                 Modifier
                     // 置中：x=(72-52)/2=10dp；y=10dp 上 padding + 格 offset + (62-54)/2=4dp
                     .offset { IntOffset(with(density) { 10.dp.toPx() }.roundToInt(),
-                        (with(density) { 14.dp.toPx() } + animatedOffset).roundToInt()) }
-                    .width(52.dp).height(54.dp)
+                        (with(density) { 13.dp.toPx() } + animatedOffset).roundToInt()) }
+                    .width(52.dp).height(48.dp)
                     .graphicsLayer {
                         // 豎屏 scaleX/Y 轉置：拖動方向係 Y；原點寫死中心，
                         // 脹縮以藥丸中心為軸，唔會向下沉遮 icon
@@ -2739,7 +2726,7 @@ private fun LandscapeNavRail(
                                 lensShader.setFloatUniform("size", pillWidthPx, pillHeightPx)
                                 lensShader.setFloatUniform("center",
                                     36.dp.toPx(),
-                                    animatedOffset + 31.dp.toPx())
+                                    animatedOffset + 27.dp.toPx())
                                 lensShader.setFloatUniform("strength", strength)
                                 lensShader.setFloatUniform("fingerX", fingerNormY)
                                 navLensLayer.renderEffect =
@@ -2749,7 +2736,7 @@ private fun LandscapeNavRail(
                             // 藥丸左上=(10dp,14dp+offset)，layer 原點=(0,10dp)：
                             // 平移 (-10dp, -(4dp+offset)) 令副本同原 icon 零偏離
                             val lensTx = -10.dp.toPx()
-                            val lensTy = -(4.dp.toPx() + animatedOffset)
+                            val lensTy = -(3.dp.toPx() + animatedOffset)
                             withTransform({ translate(lensTx, lensTy) }) {
                                 drawLayer(navLensLayer)
                             }
@@ -4567,7 +4554,7 @@ private fun BoxScope.KeyboardAndFabLayer(
                     // ★ 73.16 橫屏篩選掣放正 FAB 上便：同 FAB 同一垂直中線
                     // FAB 中心離右邊 20+28=48dp；篩選 44dp，右邊距要 26dp
                     // （Row end 16 + spacedBy 10 + spacer 0），下面 spacer 橫屏歸零達成
-                    .offset(y = if (isLandscapeWideKb) with(LocalDensity.current) { FabScrollState.hidePx.toDp() } else 0.dp) // ★ 73.34 篩選喺 FAB 左邊
+                    .offset(x = if (isLandscapeWideKb) 86.dp else 0.dp, y = if (isLandscapeWideKb) with(LocalDensity.current) { FabScrollState.hidePx.toDp() } else 0.dp) // ★ 73.35 篩選貼 FAB 左邊留 12dp 間距
                     .graphicsLayer {
                         // 橫屏跟 FAB 一齊淡出隱藏（直屏原樣）
                         alpha = if (isLandscapeWideKb)
@@ -4942,7 +4929,7 @@ private fun AnimatedFabLayer(
     Row(
         modifier = modifier
             .padding(bottom = bottomPadding, end = if (fabLandscape) 16.dp else 20.dp)
-            .offset(x = if (fabLandscape) 72.dp else 0.dp) // ★ 73.34 橫屏 FAB 移右下角
+            .offset(x = if (fabLandscape) 60.dp else 0.dp) // ★ 73.35 FAB 中心對齊導航欄中心（離右48dp），喺導航欄下便
             .graphicsLayer {
                 alpha = fadeAlpha * (1f - (fabHidePx / 160f).coerceIn(0f, 1f))
                 translationY = fabHidePx
@@ -8584,7 +8571,7 @@ private fun LandscapeStatBubble(
     modifier: Modifier = Modifier
 ) {
     val bubbleShape = RoundedCornerShape(30.dp)
-    Column(
+    Row(
         modifier = modifier
             .shadow(2.dp, bubbleShape, clip = false)
             .clip(bubbleShape)
@@ -8592,10 +8579,9 @@ private fun LandscapeStatBubble(
             .border(1.dp, Color.White.copy(alpha = 0.85f), bubbleShape)
             // ★ 73.25 橫屏高度有限：上下 padding 收窄，金額唔再俾
             // 泡泡底裁走／遮住，完整清晰顯示
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.Center,
-        // ★ 73.27 圖標+標籤+金額成組置中
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+        // ★ 73.35 一行：標籤左、數字右，唔再上下排俾底裁走
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -8612,14 +8598,14 @@ private fun LandscapeStatBubble(
                 color = TEXT_PRIMARY, maxLines = 1
             )
         }
+        Spacer(Modifier.weight(1f))
         Column {
-            // 金額大到塞唔落 184dp 欄就自動細一級，唔截斷唔換行
             val amountText = formatAmountNoDecimal(amount)
             val fittedSize = when {
-                amountText.length <= 6 -> amountFontSize
-                amountText.length <= 8 -> amountFontSize * 0.82f
-                amountText.length <= 10 -> amountFontSize * 0.68f
-                else -> amountFontSize * 0.56f
+                amountText.length <= 5 -> amountFontSize * 0.86f
+                amountText.length <= 7 -> amountFontSize * 0.74f
+                amountText.length <= 9 -> amountFontSize * 0.62f
+                else -> amountFontSize * 0.52f
             }
             OdometerAmountText(
                 text = if (amountText.startsWith("-")) "-\$" + amountText.substring(1)
@@ -11225,6 +11211,7 @@ fun CalendarContent(
                                         maxAbsNet = maxAbsNet,
                                         selectedDay = selectedDay,
                                         selectedCol = if (isSel) selectedColIdx else null,
+                                        collapseP = p, selRow = selRow,
                                         animateValues = animateValues,
                                         heightFraction = landscapeGridScale,
                                         onCellClick = { day, col ->
@@ -11435,11 +11422,9 @@ fun CalendarContent(
                         border = BorderStroke(0.5.dp, DIVIDER_COLOR)) {
                         Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronLeft, "上個月", tint = TEXT_PRIMARY, modifier = Modifier.size(18.dp)) }
                     }
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("${year}年", fontSize = 10.sp, color = TEXT_SECONDARY, maxLines = 1)
-                        Text("${month}月", fontSize = (22f - 2f * calLeftShrinkP).sp,
-                            fontWeight = FontWeight.Bold, color = TEXT_PRIMARY, maxLines = 1)
-                    }
+                    Text("${year}年${month}月", fontSize = (18f - 2f * calLeftShrinkP).sp,
+                        fontWeight = FontWeight.Bold, color = TEXT_PRIMARY, maxLines = 1,
+                        textAlign = TextAlign.Center, modifier = Modifier.weight(1f)) // ★ 73.35 月份一行完整顯示
                     if (calLeftShrinkP < 0.99f) Surface(onClick = { if (calLeftShrinkP < 0.5f) { monthDirection = 1; onMonthChange(shiftMonthKey(currentMonthKey, 1)) } },
                         modifier = Modifier.width(arrowWidth).height(28.dp)
                             .clipToBounds().graphicsLayer { alpha = arrowAlpha },
@@ -11477,11 +11462,11 @@ fun CalendarContent(
                     // infinity maximum height constraints"——㩒開堆疊即閃。
                     // weight(1f, fill=false) 畀佢有限高度，內容少就縮細。
                     Column(
-                        Modifier.fillMaxWidth().heightIn(max = 180.dp)
+                        Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(max = 180.dp)
                             .verticalScroll(rememberScrollState())
                     ) {
-                        deckKeys.forEach { cat ->
-                            CalendarFilterChip(
+                        deckKeys.forEachIndexed { idx, cat ->
+                            StaggerExpandItem(idx) { CalendarFilterChip(
                                 modifier = Modifier.width(deckChipWidth), // ★ 73.34 展開闊度同掣一樣
                                 selected = filterCategory == cat,
                                 label = cat ?: "全部",
@@ -11489,7 +11474,7 @@ fun CalendarContent(
                                     onFilterCategoryChange(cat)
                                     calDeckExpanded = false
                                 }
-                            )
+                            ) }
                             Spacer(Modifier.height(6.dp))
                         }
                     }
@@ -11507,14 +11492,14 @@ fun CalendarContent(
                         modifier = Modifier.width(deckChipWidth).height(40.dp)
                     ) {
                         Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                             Icon(currentMode.second, currentMode.first,
                                 tint = Color(0xFFFDFDFD),
                                 modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(currentMode.first, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                            Text(currentMode.first, fontSize = 15.sp, fontWeight = FontWeight.Bold,
                                 color = Color(0xFFFDFDFD))
-                            Spacer(Modifier.weight(1f))
+                            Spacer(Modifier.width(4.dp))
                             val modeArrowRotation by animateFloatAsState(
                                 targetValue = if (modeDeckExpanded) 180f else 0f,
                                 animationSpec = tween(220, easing = FastOutSlowInEasing),
@@ -11536,10 +11521,10 @@ fun CalendarContent(
                         animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
                         shrinkTowards = Alignment.Top) + fadeOut(tween(160))
                 ) {
-                    Column(Modifier.fillMaxWidth()) {
-                        SEGMENTED_MODES.forEach { (label, icon, mode) ->
+                    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        SEGMENTED_MODES.forEachIndexed { idx, (label, icon, mode) ->
                             val selected = displayMode == mode
-                            Surface(
+                            StaggerExpandItem(idx) { Surface(
                                 onClick = { displayMode = mode; modeDeckExpanded = false },
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (selected) BRAND_PRIMARY else SURFACE_CARD,
@@ -11547,15 +11532,15 @@ fun CalendarContent(
                                 modifier = Modifier.width(deckChipWidth).height(40.dp)
                             ) {
                                 Row(Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically) {
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                                     Icon(icon, label,
                                         tint = if (selected) Color(0xFFFDFDFD) else TEXT_SECONDARY,
                                         modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))
-                                    Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                    Text(label, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                                         color = if (selected) Color(0xFFFDFDFD) else TEXT_SECONDARY)
                                 }
-                            }
+                            } }
                             Spacer(Modifier.height(6.dp))
                         }
                     }
@@ -13454,6 +13439,14 @@ fun AnimatedFilterChip(
 }
 
 @Composable
+private fun StaggerExpandItem(index: Int, content: @Composable () -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(index * 35L); shown = true }
+    val a by animateFloatAsState(if (shown) 1f else 0f, tween(180), label = "stagger")
+    Box(Modifier.graphicsLayer { alpha = a; translationY = (1f - a) * 8.dp.toPx() }) { content() }
+}
+
+@Composable
 fun CalendarFilterChip(
     selected: Boolean, label: String, onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -13495,12 +13488,12 @@ fun CalendarFilterChip(
             Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(CATEGORY_STYLES[label]?.icon ?: Icons.Default.Category, null,
                 tint = if (selected) Color(0xFFFDFDFD) else (CATEGORY_STYLES[label]?.fgColor ?: TEXT_PRIMARY),
-                modifier = Modifier.size(14.dp)) // ★ 類別 icon 喺前面
+                modifier = Modifier.size(16.dp)) // ★ 類別 icon 喺前面
             Spacer(Modifier.width(4.dp))
             Text(
                 label,
                 textAlign = TextAlign.Center,
-                fontSize = 12.sp,
+                fontSize = 15.sp,
                 maxLines = 1,
                 color = textColor,
                 fontWeight = fontWeight,
@@ -14537,6 +14530,8 @@ fun CalendarRow(
     selectedDay: Int?, selectedCol: Int?,
     animateValues: Boolean = false,
     heightFraction: Float = 1f,
+    collapseP: Float = 0f,
+    selRow: Int = -1,
     onCellClick: (day: Int, col: Int) -> Unit,
 ) {
     val spacing = 6.dp
@@ -14594,7 +14589,13 @@ fun CalendarRow(
         for (col in 0 until 7) {
             val cellIdx = rowIdx * 7 + col
             val dayOfMonth = cellIdx - firstDayOffset + 1
-            Box(Modifier.weight(1f).fillMaxHeight().padding(vertical = verticalPad)) {
+            val rowDist = if (selRow >= 0) kotlin.math.abs(rowIdx - selRow) else 0
+            val localP = if (rowDist == 0) 0f else ((collapseP - (rowDist * 7 + col) * 0.012f) / 0.7f).coerceIn(0f, 1f)
+            Box(Modifier.weight(1f).fillMaxHeight().padding(vertical = verticalPad).graphicsLayer {
+                alpha = 1f - localP * 0.85f
+                val sc = 1f - localP * 0.08f; scaleX = sc; scaleY = sc
+                translationY = localP * (if (rowIdx < selRow) 6.dp.toPx() else -6.dp.toPx())
+            }) {
                 if (dayOfMonth in 1..daysInMonth) {
                     val dayRecords = recordsByDay[dayOfMonth] ?: emptyList()
                     val onClick = remember(dayOfMonth, col) {
