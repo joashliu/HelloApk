@@ -14868,7 +14868,7 @@ fun CalendarDayCell(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(Modifier.height(if (cellVeryCompact) 0.5.dp else if (cellCompact) 1.dp else 5.dp)) // ★ 73.40 日期金額距離收窄
+            Spacer(Modifier.height(if (cellVeryCompact) 0.dp else if (cellCompact) 0.5.dp else 2.dp)) // ★ 73.43 金額上少少唔貼底
 
             when (displayMode) {
                 0 -> {
@@ -14882,7 +14882,9 @@ fun CalendarDayCell(
                                 color = if (net >= 0) COLOR_INCOME else COLOR_EXPENSE,
                                 fontSize = if (cellVeryCompact) 9.5.sp else if (cellCompact) 10.5.sp else 11.sp, // ★ 73.40 金額收窄少少完整show
                                 fontWeight = FontWeight.Black,
-                                animateChanges = false
+                                animateChanges = false,
+                                tightLineHeight = true,
+                                modifier = Modifier.offset(y = (-1).dp)
                             )
                         }
                     }
@@ -18336,12 +18338,17 @@ fun AnimatedAmount(
     fontWeight: FontWeight = FontWeight.Bold,
     animateChanges: Boolean = true,
     modifier: Modifier = Modifier,
+    tightLineHeight: Boolean = false,
 ) {
     // 唔要動畫就直接畫純文字，連尺寸過渡都唔好有，唔會有重畫感覺
     if (!animateChanges) {
         Text(
             text = text, color = color, fontSize = fontSize, fontWeight = fontWeight,
-            maxLines = 1, softWrap = false, modifier = modifier
+            maxLines = 1, softWrap = false, modifier = modifier,
+            style = if (tightLineHeight) TextStyle(
+                lineHeight = fontSize * 1.05f,
+                platformStyle = PlatformTextStyle(includeFontPadding = false)
+            ) else TextStyle.Default
         )
         return
     }
