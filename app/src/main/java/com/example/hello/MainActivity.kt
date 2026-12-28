@@ -12206,7 +12206,7 @@ fun LedgerKeyboardPanel(
             val dateText = remember(state.timestamp) { formatDatePart(state.timestamp) }
             val timeText = remember(state.timestamp) { formatTimePart(state.timestamp) }
                 Surface(
-                    modifier = if (isLandscapePanel) Modifier.fillMaxWidth().height(52.dp) else Modifier.fillMaxWidth(0.58f).fillMaxHeight()
+                    modifier = (if (isLandscapePanel) Modifier.fillMaxWidth().height(52.dp) else Modifier.fillMaxWidth(0.58f).fillMaxHeight())
                         .clip(RoundedCornerShape(14.dp))
                         .keyboardPressClickable() {
                             val cal = Calendar.getInstance().apply { timeInMillis = state.timestamp }
@@ -12221,7 +12221,7 @@ fun LedgerKeyboardPanel(
                     shape = RoundedCornerShape(14.dp),
                     color = KEYBOARD_GREY
                 ) {
-                    Row(Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                    Row(Modifier.fillMaxSize().padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Event, null, tint = BRAND_PRIMARY, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
@@ -12231,7 +12231,7 @@ fun LedgerKeyboardPanel(
                     }
                 }
                 Surface(
-                    modifier = if (isLandscapePanel) Modifier.fillMaxWidth().height(52.dp) else Modifier.fillMaxWidth().fillMaxHeight()
+                    modifier = (if (isLandscapePanel) Modifier.fillMaxWidth().height(52.dp) else Modifier.fillMaxWidth().fillMaxHeight())
                         .clip(RoundedCornerShape(14.dp))
                         .keyboardPressClickable() {
                             val cal = Calendar.getInstance().apply { timeInMillis = state.timestamp }
@@ -12247,7 +12247,7 @@ fun LedgerKeyboardPanel(
                     shape = RoundedCornerShape(14.dp),
                     color = KEYBOARD_GREY
                 ) {
-                    Row(Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                    Row(Modifier.fillMaxSize().padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Schedule, null, tint = BRAND_PRIMARY, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
@@ -13385,7 +13385,7 @@ fun LedgerKeyboardPanel(
             @Composable
         fun BottomButtons() {
                 Surface(
-                    modifier = if (isLandscapePanel) Modifier.fillMaxWidth().fillMaxHeight(0.33f) else Modifier.fillMaxWidth(0.33f).fillMaxHeight()
+                    modifier = (if (isLandscapePanel) Modifier.fillMaxWidth().fillMaxHeight(0.33f) else Modifier.fillMaxWidth(0.33f).fillMaxHeight())
                         .clip(RoundedCornerShape(14.dp))
                         .keyboardPressClickable { onDismiss() },
                     shape = RoundedCornerShape(14.dp), color = KEYBOARD_GREY
@@ -13399,7 +13399,7 @@ fun LedgerKeyboardPanel(
                 }
                 val nextEnabled = state.amountText.isNotEmpty() && state.amountText != "0"
                 Surface(
-                    modifier = if (isLandscapePanel) Modifier.fillMaxWidth().fillMaxHeight() else Modifier.fillMaxWidth().fillMaxHeight()
+                    modifier = (if (isLandscapePanel) Modifier.fillMaxWidth().fillMaxHeight() else Modifier.fillMaxWidth().fillMaxHeight())
                         .clip(RoundedCornerShape(14.dp))
                         .keyboardPressClickable(enabled = nextEnabled) {
                             if (state.noteText.isBlank()) onNext() else onConfirm()
@@ -13434,13 +13434,11 @@ fun LedgerKeyboardPanel(
         
             if (isLandscapePanel) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Column(Modifier.width(150.dp)) { DateTimeSection() }
+                    Column(Modifier.width(168.dp)) { DateTimeSection() } // ★ 73.38 日期完整顯示唔切
                     Column(Modifier.weight(1f)) {
                         AmountSection()
                         Spacer(Modifier.height(6.dp))
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Box(Modifier.width(216.dp)) { NumericSection() }
-                        }
+                        Box(Modifier.fillMaxWidth()) { NumericSection() } // ★ 73.38 數字鍵加闊用盡空間，左右唔留白
                         Spacer(Modifier.height(6.dp))
                         NameCategorySection()
                     }
