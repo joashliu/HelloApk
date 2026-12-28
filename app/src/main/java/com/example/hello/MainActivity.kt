@@ -10650,7 +10650,7 @@ fun CalendarContent(
         val minGridWidthDp = minCellWidthDp * 7f + 42.dp
         // 詳情比例上限：容器 - 左欄148 - 右邊12 - 格仔最小闊
         val maxDetailFrac = if (maxWidth > 0.dp)
-            ((maxWidth - 160.dp - minGridWidthDp).value / maxWidth.value).coerceIn(0.15f, 0.7f)
+            ((maxWidth - 184.dp - minGridWidthDp).value / maxWidth.value).coerceIn(0.15f, 0.7f)
         else 0.7f
         val minDetailFrac = minOf(0.3f, maxDetailFrac)
         LaunchedEffect(maxDetailFrac) {
@@ -10675,7 +10675,7 @@ fun CalendarContent(
                 // 右 76dp 留畀 FAB，格仔用晒中間垂直空間；直屏唔改
                 // ★ 73.24 詳情開時左欄收窄 36dp，格仔起點同步推左用返啲位
                 if (isLandscapeCal) Modifier.padding(
-                    start = 148.dp - 36.dp * calLeftShrinkP,
+                    start = 172.dp - 36.dp * calLeftShrinkP,
                     end = 76.dp + maxWidth * detailAnim // ★ 73.34 右留 FAB/篩選位唔遮格仔
                 )
                 else Modifier
@@ -11442,17 +11442,17 @@ fun CalendarContent(
             var calDeckExpanded by remember { mutableStateOf(false) }
             // ★ 73.24 詳情開時左邊成組收窄（140→104dp）兼向左移少少
             // （start 8→2dp），全部跟 calLeftShrinkP 連續郁，關閉回復原闊
-            val deckChipWidth = (122f - 40f * calLeftShrinkP).dp
+            val deckChipWidth = (140f - 36f * calLeftShrinkP).dp // ★ 73.37 同左欄內容同闊
             Column(
-                Modifier.align(Alignment.TopStart).width(140.dp - 36.dp * calLeftShrinkP)
+                Modifier.align(Alignment.TopStart).width(164.dp - 36.dp * calLeftShrinkP)
                     .fillMaxHeight()
-                    .padding(start = 8.dp - 2.dp * calLeftShrinkP, top = 0.dp, bottom = 12.dp) // ★ 月份同星期行對齊
+                    .padding(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 12.dp) // ★ 月份同星期行對齊
             ) {
                 // ★ 73.15 月份拍齊左欄頂，格仔頂到最頂
                 Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
                     // ★ 73.24 詳情開時左右切換箭咀暫時隱藏、唔留佔位：
                     // 闊度同透明度跟收窄進度一齊收，月份拍緊置中
-                    val arrowWidth = if (detailOpened) 0.dp else (28f * (1f - calLeftShrinkP)).dp // ★ 詳情開箭咀完全消失
+                    val arrowWidth = if (detailOpened) 0.dp else (24f * (1f - calLeftShrinkP)).dp // ★ 詳情開箭咀完全消失
                     val arrowAlpha = if (detailOpened) 0f else 1f - calLeftShrinkP
                     if (calLeftShrinkP < 0.99f) Surface(onClick = { if (calLeftShrinkP < 0.5f) { monthDirection = -1; onMonthChange(shiftMonthKey(currentMonthKey, -1)) } },
                         modifier = Modifier.width(arrowWidth).height(28.dp)
@@ -11461,7 +11461,7 @@ fun CalendarContent(
                         border = BorderStroke(0.5.dp, DIVIDER_COLOR)) {
                         Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronLeft, "上個月", tint = TEXT_PRIMARY, modifier = Modifier.size(18.dp)) }
                     }
-                    Text("${year}年${month}月", fontSize = (18f - 2f * calLeftShrinkP).sp,
+                    Text("${year}年${month}月", fontSize = (16f - 1f * calLeftShrinkP).sp, softWrap = false,
                         fontWeight = FontWeight.Bold, color = TEXT_PRIMARY, maxLines = 1,
                         textAlign = TextAlign.Center, modifier = Modifier.weight(1f)) // ★ 73.35 月份一行完整顯示
                     if (calLeftShrinkP < 0.99f) Surface(onClick = { if (calLeftShrinkP < 0.5f) { monthDirection = 1; onMonthChange(shiftMonthKey(currentMonthKey, 1)) } },
