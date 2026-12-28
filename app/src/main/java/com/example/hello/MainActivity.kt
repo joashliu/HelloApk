@@ -12256,8 +12256,6 @@ fun LedgerKeyboardPanel(
                     }
                 }
             }
-
-            }
             @Composable
             fun AmountSection() {
             val isTransportContext = state.noteText == "地鐵" || state.noteText == "巴士"
@@ -13418,7 +13416,6 @@ fun LedgerKeyboardPanel(
                             color = if (nextEnabled) Color(0xFFFDFDFD) else TEXT_TERTIARY)
                     }
                 }
-            }
             }
             if (isLandscapePanel) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
