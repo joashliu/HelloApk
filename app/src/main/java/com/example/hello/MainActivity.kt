@@ -11569,7 +11569,8 @@ fun CalendarContent(
                     ) {
                         // ★ 73.38 同交通chip統一：箭嘴貼真右邊，icon+文字成組中心=(總闊-箭嘴佔位)/2
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Row(Modifier.padding(end = 21.dp),
+                            Row(Modifier.fillMaxWidth().padding(end = 21.dp),
+                                horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Icon(currentMode.second, currentMode.first,
                                     tint = Color(0xFFFDFDFD),
@@ -13566,7 +13567,7 @@ fun CalendarFilterChip(
     Surface(
         onClick = onClick,
         modifier = modifier
-            .height(34.dp)
+            .height(40.dp)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
@@ -13575,14 +13576,16 @@ fun CalendarFilterChip(
         color = bgColor,
         interactionSource = src
     ) {
-        // ★ 73.38 統一算法：箭嘴貼真右邊，icon+文字成組置中於(總闊-箭嘴佔位)，中心=(總闊-箭嘴佔位)/2
+        // ★ 73.47 同模式掣統一：40dp 高、icon 18dp、icon 文字間距 8dp，內容置中
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Row(modifier = Modifier.then(if (showArrow) Modifier.padding(end = 19.dp) else Modifier),
+            Row(modifier = Modifier.fillMaxWidth()
+                    .then(if (showArrow) Modifier.padding(end = 21.dp) else Modifier),
+                horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically) {
             Icon(CATEGORY_STYLES[label]?.icon ?: Icons.Default.Category, null,
                 tint = if (selected) Color(0xFFFDFDFD) else (CATEGORY_STYLES[label]?.fgColor ?: TEXT_PRIMARY),
-                modifier = Modifier.size(16.dp)) // ★ 類別 icon 喺前面
-            Spacer(Modifier.width(4.dp))
+                modifier = Modifier.size(18.dp)) // ★ 類別 icon 喺前面
+            Spacer(Modifier.width(8.dp))
             Text(
                 label,
                 textAlign = TextAlign.Center,
@@ -13602,7 +13605,7 @@ fun CalendarFilterChip(
                 Icon(Icons.Default.KeyboardArrowDown, contentDescription = "展開",
                     tint = textColor,
                     modifier = Modifier.align(Alignment.CenterEnd)
-                        .padding(end = 3.dp).size(16.dp)
+                        .padding(end = 3.dp).size(18.dp)
                         .graphicsLayer { rotationZ = arrowRotation })
             }
         }
@@ -14828,7 +14831,9 @@ fun CalendarDayCell(
                 0 -> {
                     if (absNet > 0) {
                         Box(
-                            Modifier.fillMaxWidth(),
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = if (cellCompact) 1.dp else 2.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             AnimatedAmount(
