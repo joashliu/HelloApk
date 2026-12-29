@@ -14833,7 +14833,7 @@ fun CalendarDayCell(
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = if (cellCompact) 1.dp else 2.dp),
+                                .padding(bottom = if (cellCompact) 0.5.dp else 1.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             AnimatedAmount(
@@ -16155,6 +16155,11 @@ fun PivotContent(
 ) {
     val hState = rememberScrollState()
     val listState = rememberLazyListState()
+    val pivotConfiguration = LocalConfiguration.current
+    val pivotOrientation = pivotConfiguration.orientation
+    val pivotScreenWidthDp = pivotConfiguration.screenWidthDp
+    val isLandscapePivot = rememberIsLandscapeWide()
+    var tableViewportPx by remember { mutableIntStateOf(0) }
 
     // 🟢 1. 加入 isAtTop 判斷
     val isAtTop by remember {
@@ -16330,11 +16335,20 @@ fun PivotContent(
         }
     }
 
-    // ★ 73.21 每次入透視頁自動橫碌到今個月欄：頁面入過之後會keep住
-    // composition（visitedPages），淨靠年份/月份做key唔會再觸發，
-    // 所以要加isActive，每次切入都重新碌；等maxValue排版好先計，
-    // 唔好用delay估時間（排版未好maxValue係MAX_VALUE，target會錯）
-    LaunchedEffect(isActive, pivotUi.selectedYear, pivotUi.months, colWidthPx, showTotalColumn) {
+    // ★ 73.49 每次入透視頁、轉方向或視窗闊度改變，都要重新橫碌到今個月欄。
+    // Activity 已用 configChanges 處理轉屏，composition 同 hState 會保留；
+    // 淨靠年份/月份做key唔會重跑，所以必須加入方向、螢幕闊度同實際 viewport 闊度。
+    // 用最新量度到嘅 viewport 闊度計 target，避免轉屏後讀到舊嘅 maxValue。
+    LaunchedEffect(
+        isActive,
+        pivotUi.selectedYear,
+        pivotUi.months,
+        colWidthPx,
+        showTotalColumn,
+        pivotOrientation,
+        pivotScreenWidthDp,
+        tableViewportPx
+    ) {
         if (!isActive) return@LaunchedEffect
         val nowMeta = getTimestampMeta(System.currentTimeMillis())
         if (pivotUi.selectedYear != nowMeta.year) return@LaunchedEffect
@@ -16343,12 +16357,15 @@ fun PivotContent(
         val monthKey = "${pivotUi.selectedYear}-${pad2(nowMeta.month)}"
         val monthIdx = months.indexOf(monthKey)
         if (monthIdx < 0) return@LaunchedEffect
-        val maxScroll = snapshotFlow { hState.maxValue }
-            .first { it != Int.MAX_VALUE }
+        // 等新方向排版完成；viewport 未量度到就等下一輪 layout 觸發再計。
+        androidx.compose.runtime.withFrameNanos { }
+        androidx.compose.runtime.withFrameNanos { }
+        if (tableViewportPx <= 0) return@LaunchedEffect
+        val contentPx = (months.size + if (showTotalColumn) 1 else 0) * colWidthPx
+        val viewportPx = tableViewportPx.coerceAtLeast(colWidthPx)
+        val maxScroll = (contentPx - viewportPx).coerceAtLeast(0)
         if (maxScroll <= 0) return@LaunchedEffect
         // 今個月欄完整貼右邊顯示：viewport闊 = 內容闊 - maxScroll
-        val contentPx = (months.size + if (showTotalColumn) 1 else 0) * colWidthPx
-        val viewportPx = (contentPx - maxScroll).coerceAtLeast(colWidthPx)
         val target = ((monthIdx + 1) * colWidthPx - viewportPx).coerceIn(0, maxScroll)
         if (kotlin.math.abs(hState.value - target) <= 2) return@LaunchedEffect
         hState.animateScrollTo(
@@ -16356,8 +16373,6 @@ fun PivotContent(
             animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
         )
     }
-
-    val isLandscapePivot = rememberIsLandscapeWide()
     Box(Modifier.fillMaxSize().background(SURFACE_BG)) {
         Column(
             Modifier
@@ -16496,7 +16511,12 @@ fun PivotContent(
                                     color = TEXT_SECONDARY
                                 )
                             }
-                            Box(Modifier.weight(1f).clipToBounds()) {
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .clipToBounds()
+                                    .onGloballyPositioned { tableViewportPx = it.size.width }
+                            ) {
                                 Row(
                                     Modifier.horizontalScroll(hState).height(headerHeight),
                                     verticalAlignment = Alignment.CenterVertically
