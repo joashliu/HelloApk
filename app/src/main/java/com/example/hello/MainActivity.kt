@@ -15705,11 +15705,11 @@ fun CompareContent(
 
         // 最後一個月份唔好滾到貼邊：預留右邊 padding，避免括號頂住表格邊框。
         val target = ((monthIdx + 1) * monthColWpx - viewportPx - reservedRightPadPx)
-            .coerceIn(0, (maxScroll - reservedRightPadPx).coerceAtLeast(0))
+            .coerceIn(0f, (maxScroll - reservedRightPadPx).coerceAtLeast(0f))
         if (kotlin.math.abs(hScroll.value - target) <= 2) return@LaunchedEffect
 
         hScroll.animateScrollTo(
-            value = target,
+            value = target.toInt(),
             animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
         )
     }
