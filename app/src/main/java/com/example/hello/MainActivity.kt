@@ -2338,6 +2338,7 @@ private fun RepayBannerCloseButton(
 private fun RepaymentReminderBanner(
     info: RepaymentReminderInfo?,
     visible: Boolean,
+    isLandscape: Boolean = false,
     onDismiss: () -> Unit,
     onTapToPay: (RepaymentReminderInfo) -> Unit
 ) {
@@ -2426,7 +2427,8 @@ private fun RepaymentReminderBanner(
 
     Column(
         modifier = Modifier
-            .fillMaxWidth()
+            .then(if (isLandscape) Modifier.wrapContentWidth() else Modifier.fillMaxWidth())
+            .clip(if (isLandscape) RoundedCornerShape(20.dp) else RoundedCornerShape(0.dp))
             .drawBehind {
                 val w = activeWeightState.value.coerceIn(0f, 1f)
                 val bg = if (isBannerActive) {
@@ -2468,9 +2470,9 @@ private fun RepaymentReminderBanner(
             // 隱藏/關閉時 AnimatedVisibility 收埋成行，唔留空位。
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .then(if (isLandscape) Modifier.wrapContentWidth() else Modifier.fillMaxWidth())
                     .statusBarsPadding()
-                    .padding(end = 14.dp),
+                    .padding(start = if (isLandscape) 16.dp else 0.dp, end = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -3498,6 +3500,7 @@ LaunchedEffect(showKeyboard) {
         RepaymentReminderBanner(
             info = repaymentReminder,
             visible = !repaymentBannerDismissed,
+            isLandscape = isLandscapeWide,
             onDismiss = { repaymentBannerDismissed = true },
             onTapToPay = { item ->
                 goLedgerAndAdd {
