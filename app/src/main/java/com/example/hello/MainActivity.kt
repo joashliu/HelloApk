@@ -3619,6 +3619,11 @@ LaunchedEffect(showKeyboard) {
                             keyboardEditingRecord = keyboardState.editingRecordId != null,
                             showFuture = filter.showFuture,
                             onShowFutureChange = { vm.setShowFuture(it) },
+                            onRefresh = {
+                                if (pullRefreshEnabled) {
+                                    gitHubUpdate.triggerCheck(context, scope)
+                                }
+                            },
                             scrollToTopTrigger = scrollToTopTrigger,
                             justAddedIds = justAddedIds,
                             deletingIds = deletingIds,
@@ -5021,8 +5026,8 @@ private fun AnimatedFabLayer(
                     scaleY = fabPressScale
                 }
                 .clip(CircleShape)
-                .background(if (fabLandscape) Color.White.copy(alpha = 0.62f) else if (fabPressed) BRAND_PRIMARY_DARK else BRAND_PRIMARY)
-                .border(1.dp, Color.White.copy(alpha = if (fabLandscape) 0.85f else 0f), CircleShape) // ★ 同導航欄玻璃風格
+                .background(Color.White.copy(alpha = 0.62f))
+                .border(1.dp, Color.White.copy(alpha = 0.85f), CircleShape) // ★ 直屏／橫屏統一玻璃 FAB
                 .combinedClickable(
                     interactionSource = fabInteractionSource,
                     indication = null,
@@ -5039,7 +5044,7 @@ private fun AnimatedFabLayer(
                 Icon(
                     if (pressed) Icons.Default.Mic else Icons.Default.Add,
                     contentDescription = if (pressed) "語音記帳（放開手指取消）" else "新增（長按語音）",
-                    tint = if (fabLandscape) BRAND_PRIMARY_DARK else Color(0xFFFDFDFD),
+                    tint = BRAND_PRIMARY_DARK,
                     modifier = Modifier
                         .size(24.dp)
                         .graphicsLayer {
@@ -5190,7 +5195,7 @@ private fun AnimatedKeyboardLayer(
                 Box(
                     Modifier
                         .matchParentSize()
-                        .background(if (isLandscapeWidePanel) Color.White.copy(alpha = 0.62f * fabColorAlpha) else BRAND_PRIMARY.copy(alpha = fabColorAlpha)) // ★ 73.38 橫屏morph跟白色玻璃FAB，唔好金色
+                        .background(Color.White.copy(alpha = 0.62f * fabColorAlpha)) // ★ 直屏／橫屏 morph 都跟白色玻璃 FAB
                 )
             }
         }
@@ -5200,7 +5205,7 @@ private fun AnimatedKeyboardLayer(
             Icon(
                 Icons.Default.Add,
                 contentDescription = null,
-                tint = if (isLandscapeWidePanel) TEXT_PRIMARY else Color(0xFFFDFDFD), // ★ 73.38 橫屏morph唔要有金色
+                tint = BRAND_PRIMARY_DARK,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .offset {
@@ -5846,6 +5851,7 @@ fun LedgerContent(
     keyboardEditingRecord: Boolean = false,
     showFuture: Boolean,
     onShowFutureChange: (Boolean) -> Unit,
+    onRefresh: () -> Unit = {},
     scrollToTopTrigger: Int,
     justAddedIds: Set<String>,
     deletingIds: Set<String>,
@@ -5866,6 +5872,8 @@ fun LedgerContent(
     topInsetDp: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val listState = rememberLazyListState()
+    // 進入篩選前記低記帳列表位置；退出篩選後還原，唔好碌返最頂。
+    var savedLedgerScroll by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     var animateTopStats by remember { mutableStateOf(false) }
     LaunchedEffect(loading) {
@@ -5953,12 +5961,16 @@ fun LedgerContent(
     }
 
     LaunchedEffect(filterMode) {
+        val previousFilterMode = settledFilterMode
         val targetH = if (filterMode) 1f else 0f
         if (filterMode == settledFilterMode &&
             !isFilterModeTransitioning &&
             kotlin.math.abs(modeHeightProgress.value - targetH) < 0.001f
         ) {
             return@LaunchedEffect
+        }
+        if (filterMode && !previousFilterMode) {
+            savedLedgerScroll = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
         }
         isFilterModeTransitioning = true
         isExitingFilter = !filterMode
@@ -5973,8 +5985,10 @@ fun LedgerContent(
                 filterCollapseOffsetPx = 0f
                 headerExpandProgress.snapTo(1f)
             }
-            // 先將視口鎖實喺 index 0（1px 佔位），確保動畫第 1 幀已經睇到 7 日支出區展開
-            listState.scrollToItem(0, 0)
+            // 進入篩選先鎖最頂，確保動畫第 1 幀見到 7 日支出區；退出篩選保留原列表位置。
+            if (filterMode) {
+                listState.scrollToItem(0, 0)
+            }
 
             val (duration, easing) = if (filterMode) {
                 280 to FastOutSlowInEasing
@@ -5988,12 +6002,15 @@ fun LedgerContent(
             )
             if (filterMode) {
                 quickInputCollapseOffset = 0f
-            }
-            if (!hasManuallyScrolledInFilter &&
-                !listState.isScrollInProgress &&
-                (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
-            ) {
-                listState.scrollToItem(0, 0)
+            } else {
+                androidx.compose.runtime.withFrameNanos { }
+                androidx.compose.runtime.withFrameNanos { }
+                savedLedgerScroll?.let { (savedIndex, savedOffset) ->
+                    try {
+                        listState.scrollToItem(savedIndex, savedOffset)
+                    } catch (_: Exception) {}
+                }
+                savedLedgerScroll = null
             }
         } catch (_: Exception) {
         } finally {
@@ -6002,9 +6019,9 @@ fun LedgerContent(
         }
     }
 
-    // 篩選模式內切換條件、或者退出篩選剛還原全部列表時，等呢幀排版完即刻鎖返最頂
+    // 篩選模式內切換條件時，等呢幀排版完先處理列表；退出篩選唔好強制碌返最頂。
     LaunchedEffect(filterMode, groupedByDate) {
-        if (filterMode || isModeSwitching) {
+        if (filterMode) {
             androidx.compose.runtime.withFrameNanos { }
             if (!listState.isScrollInProgress &&
                 (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
@@ -6159,7 +6176,9 @@ fun LedgerContent(
                     return Offset.Zero
                 }
 
-                if (latestFilterMode || !latestHasTopNotes || latestIsAutoAnimating) return Offset.Zero
+                // 橫屏快速輸入唔做收起滾動：否則初段手指距離被 collapse 食咗，
+                // 收到底之後列表先郁，7 日支出卡會突然跳上去。
+                if (latestFilterMode || latestIsLandscapeLedger || !latestHasTopNotes || latestIsAutoAnimating) return Offset.Zero
                 val delta = available.y
                 // 快速輸入同7日支出一樣：碌到最頂先展開，中途向下拉唔即時顯示
                 if (delta > 0f && !(listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0)) return Offset.Zero
@@ -6972,7 +6991,7 @@ fun LedgerContent(
                 ) {
                     val p = futureBtnProgress.value
                     val gap = 6.dp
-                    val btnCount = 2
+                    val btnCount = 3
                     val reservedForBtns = if (p > 0.001f) 16.dp else 0.dp
                     val totalW = maxWidth - reservedForBtns
                     val slotCount = 3f + btnCount * p
@@ -7021,6 +7040,12 @@ fun LedgerContent(
                             Box(Modifier.width(singleBtnWidth.coerceAtLeast(0.dp)).graphicsLayer { alpha = p }, contentAlignment = Alignment.Center) {
                                 IconButton(onClick = { showTopSettingsSheet = true }, modifier = Modifier.size(40.dp)) {
                                     Icon(Icons.Default.Settings, "設定", tint = TEXT_SECONDARY)
+                                }
+                            }
+                            Spacer(Modifier.width(gap * p.coerceIn(0f, 1f)))
+                            Box(Modifier.width(singleBtnWidth.coerceAtLeast(0.dp)).graphicsLayer { alpha = p }, contentAlignment = Alignment.Center) {
+                                IconButton(onClick = onRefresh, modifier = Modifier.size(40.dp)) {
+                                    Icon(Icons.Default.Refresh, "檢查更新", tint = TEXT_SECONDARY)
                                 }
                             }
                         }
@@ -7919,6 +7944,7 @@ fun LedgerContent(
                 showFuture = showFuture,
                 onToggleFuture = { onShowFutureChange(!showFuture) },
                 onSettingsClick = { showTopSettingsSheet = true },
+                onRefresh = onRefresh,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .zIndex(2f)
@@ -8454,6 +8480,7 @@ private fun LandscapeStatsRail(
     showFuture: Boolean,
     onToggleFuture: () -> Unit,
     onSettingsClick: () -> Unit,
+    onRefresh: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val balance = income - expense
@@ -8531,6 +8558,19 @@ private fun LandscapeStatsRail(
                     ) {
                         Icon(
                             Icons.Default.Settings, "設定",
+                            tint = TEXT_SECONDARY, modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier.size(34.dp).clip(CircleShape)
+                            .background(SURFACE_CARD.copy(alpha = 0.82f))
+                            .border(0.5.dp, DIVIDER_COLOR, CircleShape)
+                            .clickable { onRefresh() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.Refresh, "檢查更新",
                             tint = TEXT_SECONDARY, modifier = Modifier.size(18.dp)
                         )
                     }
@@ -14879,7 +14919,13 @@ fun CalendarDayCell(
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = if (cellCompact) 0.5.dp else 1.dp),
+                                .padding(
+                                    bottom = when {
+                                        cellCompact -> 0.25.dp
+                                        contentScale < 0.99f -> 0.5.dp
+                                        else -> 1.dp
+                                    }
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             AnimatedAmount(
@@ -15587,6 +15633,11 @@ fun CompareContent(
     val monthColW = 84.dp
     val monthColWpx = with(densityCmp) { monthColW.roundToPx() }
     var compareViewportPx by remember { mutableIntStateOf(0) }
+    // 全年月份欄同雙月模式一樣用表格數字，每個 digit 固定闊度，唔會左右錯位。
+    val compareNumberTextStyle = TextStyle(
+        fontFeatureSettings = "tnum",
+        platformStyle = PlatformTextStyle(includeFontPadding = false)
+    )
 
     // ★ 變動行高亮控制（唔再鎖住數字動畫，金額一改即時滾動 + 移位）
     var previousSums: Map<String, Pair<Double, Double>> by remember { mutableStateOf(emptyMap()) }
@@ -15648,14 +15699,17 @@ fun CompareContent(
 
         val contentPx = monthlyKeysThisYear.size * monthColWpx
         val viewportPx = compareViewportPx.coerceAtLeast(monthColWpx)
+        val reservedRightPadPx = with(densityCmp) { 12.dp.toPx() }
         val maxScroll = (contentPx - viewportPx).coerceAtLeast(0)
         if (maxScroll <= 0) return@LaunchedEffect
 
-        val target = ((monthIdx + 1) * monthColWpx - viewportPx).coerceIn(0, maxScroll)
+        // 最後一個月份唔好滾到貼邊：預留右邊 padding，避免括號頂住表格邊框。
+        val target = ((monthIdx + 1) * monthColWpx - viewportPx - reservedRightPadPx)
+            .coerceIn(0f, (maxScroll - reservedRightPadPx).coerceAtLeast(0f))
         if (kotlin.math.abs(hScroll.value - target) <= 2) return@LaunchedEffect
 
         hScroll.animateScrollTo(
-            value = target,
+            value = target.toInt(),
             animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
         )
     }
@@ -15929,7 +15983,7 @@ fun CompareContent(
                                         .weight(1f)
                                         .onGloballyPositioned { compareViewportPx = it.size.width }
                                         .horizontalScroll(hScroll)
-                                        .padding(end = 8.dp),
+                                        .padding(end = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     monthlyKeysThisYear.forEach { mk ->
@@ -16018,7 +16072,7 @@ fun CompareContent(
                                                                 .weight(1f)
                                                                 .onGloballyPositioned { compareViewportPx = it.size.width }
                                                                 .horizontalScroll(hScroll)
-                                                                .padding(end = 8.dp),
+                                                                .padding(end = 12.dp),
                                                             verticalAlignment = Alignment.CenterVertically
                                                         ) {
                                                             monthlyKeysThisYear.forEach { mk ->
@@ -16031,6 +16085,7 @@ fun CompareContent(
                                                                 Text(
                                                                     text = amtText,
                                                                     modifier = Modifier.width(monthColW),
+                                                                    style = compareNumberTextStyle,
                                                                     textAlign = TextAlign.End,
                                                                     fontSize = 14.sp,
                                                                     fontWeight = FontWeight.Bold,
@@ -16109,7 +16164,7 @@ fun CompareContent(
                                         .weight(1f)
                                         .onGloballyPositioned { compareViewportPx = it.size.width }
                                         .horizontalScroll(hScroll)
-                                        .padding(end = 8.dp),
+                                        .padding(end = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     monthlyKeysThisYear.forEach { mk ->
@@ -16142,6 +16197,7 @@ fun CompareContent(
                                             Text(
                                                 text = txt,
                                                 modifier = Modifier.fillMaxWidth(),
+                                                style = compareNumberTextStyle,
                                                 textAlign = TextAlign.End,
                                                 fontSize = 14.sp,
                                                 fontWeight = FontWeight.ExtraBold,
