@@ -6112,6 +6112,12 @@ fun LedgerContent(
         }
     }
 
+    val atListTop by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        }
+    }
+
     val effectiveScrolledAway = isScrolledAway && !isExitingFilter && !isModeSwitching
 
     // 篩選區展開改由跟手滾動逐段控制，唔再自動彈返開
@@ -6124,6 +6130,7 @@ fun LedgerContent(
     val latestFilterMode by rememberUpdatedState(filterMode)
     val latestHasTopNotes by rememberUpdatedState(topNotes.isNotEmpty())
     val latestIsAutoAnimating by rememberUpdatedState(isAutoAnimating)
+    val latestAtListTop by rememberUpdatedState(atListTop)
     val latestMaxCollapsePx by rememberUpdatedState(maxCollapsePx)
     val latestFilterDeckExpanded by rememberUpdatedState(isFilterDeckExpanded)
     val latestIsModeSwitching by rememberUpdatedState(isModeSwitching)
@@ -6176,8 +6183,9 @@ fun LedgerContent(
                     if (c < 0f) return Offset(0f, -c)
                 }
                 // 快速下滑（fling）列表到頂後嘅餘量都要食：之前只食手拖，
-                // fling 餘量被丟棄，列表停喺七日支出、快速輸入唔展開，要第二下
-                if (!latestFilterMode && available.y > 0f && quickInputCollapseOffset > 0f) {
+                // fling 餘量被丟棄，列表停喺七日支出、快速輸入唔展開，要第二下。
+                // 只有列表喺最頂先可以展開；離開頂部時唔好被向下滑餘量彈出。
+                if (!latestFilterMode && latestAtListTop && available.y > 0f && quickInputCollapseOffset > 0f) {
                     val next = (quickInputCollapseOffset - available.y).coerceAtLeast(0f)
                     val used = quickInputCollapseOffset - next
                     quickInputCollapseOffset = next
@@ -6235,16 +6243,16 @@ fun LedgerContent(
     LaunchedEffect(isListScrolling) {
         // 列表已到頂（七日支出顯示緊）但快速輸入仲完全收起嗰陣都要展開：
         // 之前條件要求 offset < max，完全收起正正被排除，停喺七日支出要第二下
-        val atListTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        val isAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
         // ★ 73.39 橫屏快速輸入唔做放手 settle：滑幾多縮幾多 1:1，
         // 放手停喺中間都得，唔過半自動隱藏／未過半自動展開。
         if (!isLandscapeLedger && !isListScrolling && !isAutoAnimating && !isModeSwitching && quickInputCollapseOffset > 0f &&
-            (quickInputCollapseOffset < maxCollapsePx || atListTop)
+            (quickInputCollapseOffset < maxCollapsePx || isAtTop)
         ) {
             try {
                 isAutoAnimating = true
                 // 放手 settle（直屏）：喺最頂先展開返快速輸入，中途一律收埋，唔准中途彈出
-                val target = if (atListTop) 0f else maxCollapsePx
+                val target = if (isAtTop) 0f else maxCollapsePx
                 val a = Animatable(quickInputCollapseOffset)
                 a.animateTo(target, spring(dampingRatio = 0.85f, stiffness = 400f)) {
                     quickInputCollapseOffset = this.value
@@ -6252,6 +6260,14 @@ fun LedgerContent(
             } finally {
                 isAutoAnimating = false
             }
+        }
+    }
+
+    // 快速輸入 Chips 只喺列表最頂顯示：離開頂部就保持收起，避免滾動途中被滑動餘量彈出。
+    // 橫屏沿用跟手 1:1 收起，唔喺呢度強制吸附到最大收起位。
+    LaunchedEffect(atListTop, isLandscapeLedger, filterMode, topNotes.isNotEmpty(), maxCollapsePx, isModeSwitching, isAutoAnimating) {
+        if (!isLandscapeLedger && !filterMode && topNotes.isNotEmpty() && !isModeSwitching && !isAutoAnimating) {
+            quickInputCollapseOffset = if (atListTop) 0f else maxCollapsePx
         }
     }
 
@@ -15473,8 +15489,10 @@ fun CompareValueCell(
                 animateChanges = animateValues
             )
         }
-        Spacer(Modifier.width(4.dp * pctFraction))
-        Box(Modifier.width(38.dp * pctFraction), contentAlignment = Alignment.CenterEnd) {
+        // 百分比欄位固定佔位：隱藏百分比時金額唔好向右填入呢個空位，
+        // 否則金額會同下面餘額行錯位。
+        Spacer(Modifier.width(4.dp))
+        Box(Modifier.width(38.dp), contentAlignment = Alignment.CenterEnd) {
             if (pctText != null && pctFraction > 0.01f) {
                 Text(pctText, fontSize = 11.sp, color = TEXT_SECONDARY.copy(alpha = pctFraction),
                     fontWeight = FontWeight.Medium, textAlign = TextAlign.End, maxLines = 1)
@@ -15824,16 +15842,31 @@ fun CompareContent(
                                 Modifier.fillMaxWidth().background(SURFACE_CARD).padding(horizontal = 10.dp, vertical = if (isLandscapeCompare) 6.dp else 14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                // ★ 底行冇 icon，預留 26.dp icon + 7.dp 間距對齊上面類別文字
+                                // ★ 底行用同上面類別行同款 icon 空位；文字顏色跟一般類別文字
                                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                                    Spacer(Modifier.size(26.dp))
+                                    val bottomIconTint = if (showPctBalance) {
+                                        if (balanceA >= 0.0 && balanceB >= 0.0) COLOR_INCOME else COLOR_EXPENSE
+                                    } else COLOR_EXPENSE
+                                    Box(
+                                        Modifier.size(26.dp)
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(bottomIconTint.copy(alpha = 0.12f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Default.AccountBalanceWallet,
+                                            null,
+                                            tint = bottomIconTint,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
                                     Spacer(Modifier.width(7.dp))
                                     AnimatedContent(
                                         targetState = showPctBalance,
                                         transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
                                         label = "bottomLabel"
                                     ) { showBal ->
-                                        Text(if (showBal) "餘額" else "總支出", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = BRAND_PRIMARY_DARK, maxLines = 1)
+                                        Text(if (showBal) "餘額" else "總支出", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TEXT_PRIMARY, maxLines = 1)
                                     }
                                 }
                                 Spacer(Modifier.weight(0.65f))
@@ -16024,12 +16057,27 @@ fun CompareContent(
                                     .padding(vertical = if (isLandscapeCompare) 6.dp else 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                // ★ 全年餘額列：預留返 22.dp icon + 5.dp 間距，等「餘額」同上面類別文字對齊
+                                // ★ 全年底行用同上面類別行同款 icon 空位；文字顏色跟一般類別文字
                                 Row(
                                     Modifier.width(catColW).padding(start = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Spacer(Modifier.size(22.dp))
+                                    val yearBottomIconTint = if (showPctBalance) {
+                                        if (balanceA >= 0.0 && balanceB >= 0.0) COLOR_INCOME else COLOR_EXPENSE
+                                    } else COLOR_EXPENSE
+                                    Box(
+                                        Modifier.size(22.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(yearBottomIconTint.copy(alpha = 0.12f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Default.AccountBalanceWallet,
+                                            null,
+                                            tint = yearBottomIconTint,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
                                     Spacer(Modifier.width(5.dp))
                                     AnimatedContent(
                                         targetState = showPctBalance,
@@ -16040,7 +16088,7 @@ fun CompareContent(
                                             if (showBal) "餘額" else "總支出",
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.sp,
-                                            color = BRAND_PRIMARY_DARK,
+                                            color = TEXT_PRIMARY,
                                             maxLines = 1
                                         )
                                     }
