@@ -9007,7 +9007,7 @@ private data class FilterMonthSlotInfo(
 
 private data class DeckChipKey(val isMonth: Boolean, val value: String?)
 
-// 第一粒 chip delay=0，起步即全速；後面 chip 仍按 index 錯開 45ms。
+// 第一粒 chip delay=0，起步即全速；後面 chip 仍按 index 錯開 20ms。
 // 用減速曲線，避免 ease-in-out 開頭斜率過低，令第一下好似停咗半秒先郁。
 private val DeckEaseInOut = CubicBezierEasing(0.0f, 0.0f, 0.2f, 1f)
 
@@ -9219,17 +9219,17 @@ fun FilterDeckArea(
             displayedPositions = startMap
             displayedAlphas = startAlphaMap
             displayedHeightF = startHeight
-            // ★ 73.40 逐個 delay：同全部/12月展開一致，每粒錯開45ms先郁 ★73.42縮短，
-            // 2027年㩒落展開月份逐粒由堆疊位行出嚟，唔再一吓跳晒出嚟
+            // ★ 73.54 逐個 delay 再收細：每粒只錯開 20ms，避免堆疊展開時後面 chips 遲滯過明顯。
             val orderMap = allKeys.withIndex().associate { (i, k) -> k to i }
-            val staggerTotalMs = 280 + (allKeys.size - 1).coerceIn(0, 10) * 45
+            val perChipDelayMs = 20f
+            val staggerTotalMs = 280 + (allKeys.size - 1).coerceIn(0, 10) * perChipDelayMs
             Animatable(0f).animateTo(
                 targetValue = 1f,
                 animationSpec = tween(durationMillis = staggerTotalMs, easing = DeckEaseInOut)
             ) {
                 val elapsedMs = value * staggerTotalMs
                 fun chipProgress(k: DeckChipKey): Float {
-                    val delayMs = (orderMap[k] ?: 0).coerceAtMost(10) * 45f
+                    val delayMs = (orderMap[k] ?: 0).coerceAtMost(10) * perChipDelayMs
                     return ((elapsedMs - delayMs) / 280f).coerceIn(0f, 1f)
                 }
                 displayedPositions = allKeys.associateWith { k ->
@@ -15570,7 +15570,6 @@ fun CompareContent(
         animationSpec = spring(dampingRatio = 0.88f, stiffness = 280f),
         label = "pctFraction"
     )
-
     // ★ 全年模式橫向滾動狀態要喺頁面切換之間保留，唔好放喺 AnimatedContent 入面。
     val hScroll = rememberScrollState()
     val densityCmp = LocalDensity.current
@@ -15691,13 +15690,9 @@ fun CompareContent(
                     targetState = showAllMonths,
                     modifier = Modifier.fillMaxSize(),
                     transitionSpec = {
-                        (fadeIn(tween(240)) + expandHorizontally(
-                            animationSpec = spring(0.88f, 280f),
-                            expandFrom = Alignment.Start
-                        )) togetherWith (fadeOut(tween(180)) + shrinkHorizontally(
-                            animationSpec = spring(0.88f, 280f),
-                            shrinkTowards = Alignment.Start
-                        ))
+                        // ★ 73.54 雙月／全年改用淡入淡出重疊過渡：唔再橫向擴縮成兩塊界面，
+                        // 常見類別行喺 fade 期間保留原有位置，減少重新排版割裂感。
+                        fadeIn(tween(260)) togetherWith fadeOut(tween(180))
                     },
                     label = "compareMode"
                 ) { allMonthsMode ->
