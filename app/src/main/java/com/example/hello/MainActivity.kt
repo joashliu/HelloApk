@@ -9221,7 +9221,7 @@ fun FilterDeckArea(
             displayedHeightF = startHeight
             // ★ 73.54 逐個 delay 再收細：每粒只錯開 20ms，避免堆疊展開時後面 chips 遲滯過明顯。
             val orderMap = allKeys.withIndex().associate { (i, k) -> k to i }
-            val perChipDelayMs = 20f
+            val perChipDelayMs = 20
             val staggerTotalMs = 280 + (allKeys.size - 1).coerceIn(0, 10) * perChipDelayMs
             Animatable(0f).animateTo(
                 targetValue = 1f,
@@ -9450,16 +9450,18 @@ fun WeeklyExpenseChart(
         else -> kotlin.math.round(v).toInt().toString()
     }
 
-    // 滾動偏移：只反映「用戶手動滾動」造成的裁切
-    val scrollOffsetPxState = remember(listState, chartHeightPx) {
+    val latestIgnoreScrollClip by rememberUpdatedState(ignoreScrollClip)
+    // 滾動偏移：只反映「用戶手動滾動」造成的裁切。橫屏唔用卡內裁切時，
+    // 唔好讀 listState.layoutInfo，避免每幀滾動都觸發 chart 重組／量度。
+    val scrollOffsetPxState = remember(listState, chartHeightPx, latestIgnoreScrollClip) {
         derivedStateOf {
+            if (latestIgnoreScrollClip) return@derivedStateOf 0f
             val info = listState.layoutInfo.visibleItemsInfo
                 .firstOrNull { it.key == "weekly_chart" }
             if (info == null) 0f
             else (-info.offset).toFloat().coerceIn(0f, chartHeightPx)
         }
     }
-    val latestIgnoreScrollClip by rememberUpdatedState(ignoreScrollClip)
 
     // ★ 當前選中柱 index（null = 無選中）
     var selectedIndex by remember { mutableStateOf<Int?>(null) }
@@ -9474,8 +9476,17 @@ fun WeeklyExpenseChart(
                 if (rawBoxH <= 0) {
                     // 保留 1px 佔位（唔繪製），防止 LazyColumn 跳過 index 0 鎖去 index 1
                     layout(constraints.maxWidth, 1) {}
+                } else if (latestIgnoreScrollClip) {
+                    // 橫屏由 LazyColumn 視口負責遮頂；卡內保持完整高度、貼頂放置，
+                    // 唔再按列表 offset 縮 visibleH 或將內容向下推。
+                    val placeable = measurable.measure(
+                        constraints.copy(minHeight = rawBoxH, maxHeight = rawBoxH)
+                    )
+                    layout(constraints.maxWidth, rawBoxH) {
+                        placeable.placeRelative(0, 0)
+                    }
                 } else {
-                    val scrollOff = if (latestIgnoreScrollClip) 0f else scrollOffsetPxState.value
+                    val scrollOff = scrollOffsetPxState.value
                     val visibleH = (rawBoxH - scrollOff).roundToInt().coerceIn(0, rawBoxH)
                     if (visibleH <= 0) {
                         layout(constraints.maxWidth, rawBoxH) {}
