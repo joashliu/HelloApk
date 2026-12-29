@@ -2338,6 +2338,7 @@ private fun RepayBannerCloseButton(
 private fun RepaymentReminderBanner(
     info: RepaymentReminderInfo?,
     visible: Boolean,
+    isLandscape: Boolean = false,
     onDismiss: () -> Unit,
     onTapToPay: (RepaymentReminderInfo) -> Unit
 ) {
@@ -2426,7 +2427,8 @@ private fun RepaymentReminderBanner(
 
     Column(
         modifier = Modifier
-            .fillMaxWidth()
+            .then(if (isLandscape) Modifier.wrapContentWidth() else Modifier.fillMaxWidth())
+            .clip(if (isLandscape) RoundedCornerShape(20.dp) else RoundedCornerShape(0.dp))
             .drawBehind {
                 val w = activeWeightState.value.coerceIn(0f, 1f)
                 val bg = if (isBannerActive) {
@@ -2468,9 +2470,9 @@ private fun RepaymentReminderBanner(
             // 隱藏/關閉時 AnimatedVisibility 收埋成行，唔留空位。
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .then(if (isLandscape) Modifier.wrapContentWidth() else Modifier.fillMaxWidth())
                     .statusBarsPadding()
-                    .padding(end = 14.dp),
+                    .padding(start = if (isLandscape) 16.dp else 0.dp, end = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -3498,6 +3500,7 @@ LaunchedEffect(showKeyboard) {
         RepaymentReminderBanner(
             info = repaymentReminder,
             visible = !repaymentBannerDismissed,
+            isLandscape = isLandscapeWide,
             onDismiss = { repaymentBannerDismissed = true },
             onTapToPay = { item ->
                 goLedgerAndAdd {
@@ -3643,6 +3646,7 @@ LaunchedEffect(showKeyboard) {
                         val compareMonthB by vm.compareMonthB.collectAsStateWithLifecycle()
                         val compareUi by vm.compareUiState.collectAsStateWithLifecycle()
                         CompareContent(
+                            isActive = currentPage == 1,
                             compareUi = compareUi,
                             selectedMonthA = compareMonthA,
                             onMonthAChange = { newA ->
@@ -7617,7 +7621,7 @@ fun LedgerContent(
                                             targetValue = 0f,
                                             animationSpec = spring(
                                                 dampingRatio = 0.9f,
-                                                stiffness = 400f
+                                                stiffness = 700f
                                             )
                                         ) { filterCollapseOffsetPx = value }
                                     }
@@ -8987,8 +8991,9 @@ private data class FilterMonthSlotInfo(
 
 private data class DeckChipKey(val isMonth: Boolean, val value: String?)
 
-// ease-in-out：起步慢、中途加速、收尾減速（CSS ease-in-out 同款貝茲曲線）
-private val DeckEaseInOut = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
+// 第一粒 chip delay=0，起步即全速；後面 chip 仍按 index 錯開 45ms。
+// 用減速曲線，避免 ease-in-out 開頭斜率過低，令第一下好似停咗半秒先郁。
+private val DeckEaseInOut = CubicBezierEasing(0.0f, 0.0f, 0.2f, 1f)
 
 // 跟手逐段收起：高度 = 自然高度 × (1 - progress)，內容貼頂裁剪，進度喺 layout 階段先讀
 private fun Modifier.collapseSection(
@@ -10691,8 +10696,17 @@ fun CalendarContent(
         }
         val detailOpenedState = remember { mutableStateOf(false) }
         var detailOpened by detailOpenedState
-        // ★ 73.37 詳情預設完整展開，手動拖先縮細
-        LaunchedEffect(detailOpened) { if (detailOpened) detailFracState.floatValue = maxDetailFrac }
+        // ★ 無論首次開啟、轉頁返來，定直屏／橫屏切換，只要明細仍開住，
+        // 都要自動返去最大闊度；手動拖細後切頁或轉向，亦唔好保留細闊度。
+        LaunchedEffect(isActive, isLandscapeCal, detailOpened, selectedDay, maxDetailFrac) {
+            if (!isActive || selectedDay == null) return@LaunchedEffect
+            if (isLandscapeCal) {
+                if (detailOpened) detailFracState.floatValue = maxDetailFrac
+            } else {
+                collapseP = 0f
+                chromeOffsetPx = 0f
+            }
+        }
         val detailAnim by animateFloatAsState(
             targetValue = if (isLandscapeCal && detailOpened && selectedDay != null) detailFrac else 0f,
             animationSpec = spring(dampingRatio = 0.9f, stiffness = 320f), label = "calDetailFrac")
@@ -11487,7 +11501,7 @@ fun CalendarContent(
             Column(
                 Modifier.align(Alignment.TopStart).width(156.dp - 32.dp * calLeftShrinkP)
                     .fillMaxHeight()
-                    .padding(start = 8.dp, end = 10.dp, top = 0.dp, bottom = 12.dp) // ★ 月份同星期行對齊，左留鏡頭位
+                    .padding(start = 4.dp, end = 10.dp, top = 0.dp, bottom = 12.dp) // ★ 左欄整組再貼左少少，月份同星期行保持對齊
             ) {
                 // ★ 73.15 月份拍齊左欄頂，格仔頂到最頂
                 // ★ 73.38 橫屏月曆唔顯示左右箭嘴（滑動切月）；月份切換標題方向滑動動畫
@@ -15493,6 +15507,7 @@ fun PctBalanceToggle(selected: Boolean, onClick: () -> Unit, modifier: Modifier 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CompareContent(
+    isActive: Boolean = true,
     compareUi: CompareUiState,
     selectedMonthA: String,
     onMonthAChange: (String) -> Unit,
@@ -15533,6 +15548,13 @@ fun CompareContent(
         label = "pctFraction"
     )
 
+    // ★ 全年模式橫向滾動狀態要喺頁面切換之間保留，唔好放喺 AnimatedContent 入面。
+    val hScroll = rememberScrollState()
+    val densityCmp = LocalDensity.current
+    val monthColW = 84.dp
+    val monthColWpx = with(densityCmp) { monthColW.roundToPx() }
+    var compareViewportPx by remember { mutableIntStateOf(0) }
+
     // ★ 變動行高亮控制（唔再鎖住數字動畫，金額一改即時滾動 + 移位）
     var previousSums: Map<String, Pair<Double, Double>> by remember { mutableStateOf(emptyMap()) }
     var highlightedCategories: Set<String> by remember { mutableStateOf(emptySet()) }
@@ -15568,6 +15590,42 @@ fun CompareContent(
     }
 
     val isLandscapeCompare = rememberIsLandscapeWide()
+
+    // ★ 無論係首次進入、轉頁後返來，定方向改變，只要比較頁處於 active，
+    // 都等最新排版完成後滾返當前月份欄；唔好只靠月份列表當初嘅 effect。
+    LaunchedEffect(
+        isActive,
+        showAllMonths,
+        monthlyKeysThisYear,
+        hScroll.maxValue,
+        compareViewportPx,
+        isLandscapeCompare
+    ) {
+        if (!isActive || !showAllMonths) return@LaunchedEffect
+        if (monthlyKeysThisYear.isEmpty()) return@LaunchedEffect
+
+        val nowMeta = getTimestampMeta(System.currentTimeMillis())
+        val monthIdx = monthlyKeysThisYear.indexOfFirst {
+            it.substringAfter("-").toIntOrNull() == nowMeta.month
+        }
+        if (monthIdx < 0) return@LaunchedEffect
+
+        androidx.compose.runtime.withFrameNanos { }
+        androidx.compose.runtime.withFrameNanos { }
+
+        val contentPx = monthlyKeysThisYear.size * monthColWpx
+        val viewportPx = compareViewportPx.coerceAtLeast(monthColWpx)
+        val maxScroll = (contentPx - viewportPx).coerceAtLeast(0)
+        if (maxScroll <= 0) return@LaunchedEffect
+
+        val target = ((monthIdx + 1) * monthColWpx - viewportPx).coerceIn(0, maxScroll)
+        if (kotlin.math.abs(hScroll.value - target) <= 2) return@LaunchedEffect
+
+        hScroll.animateScrollTo(
+            value = target,
+            animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
+        )
+    }
     Box(Modifier.fillMaxSize().background(SURFACE_BG)) {
         Column(
             Modifier
@@ -15805,14 +15863,6 @@ fun CompareContent(
                         }
                     } else {
                         // ===== 全年：一次顯示所有月份欄 =====
-                        val hScroll = rememberScrollState()
-                        val monthColW = 84.dp
-                        val densityCmp = LocalDensity.current
-                        LaunchedEffect(monthlyKeysThisYear) {
-                            val nowM = getTimestampMeta(System.currentTimeMillis())
-                            val idx = monthlyKeysThisYear.indexOfFirst { it.substringAfter("-").toIntOrNull() == nowM.month }
-                            if (idx > 0) hScroll.animateScrollTo(with(densityCmp){(monthColW*idx).roundToPx()}.coerceAtMost(hScroll.maxValue.coerceAtLeast(0)))
-                        }
                         val catColW = 88.dp
                         Column(Modifier.fillMaxSize()) {
                             // Header
@@ -15833,6 +15883,7 @@ fun CompareContent(
                                 Row(
                                     Modifier
                                         .weight(1f)
+                                        .onGloballyPositioned { compareViewportPx = it.size.width }
                                         .horizontalScroll(hScroll)
                                         .padding(end = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -15921,6 +15972,7 @@ fun CompareContent(
                                                         Row(
                                                             Modifier
                                                                 .weight(1f)
+                                                                .onGloballyPositioned { compareViewportPx = it.size.width }
                                                                 .horizontalScroll(hScroll)
                                                                 .padding(end = 8.dp),
                                                             verticalAlignment = Alignment.CenterVertically
@@ -15996,6 +16048,7 @@ fun CompareContent(
                                 Row(
                                     Modifier
                                         .weight(1f)
+                                        .onGloballyPositioned { compareViewportPx = it.size.width }
                                         .horizontalScroll(hScroll)
                                         .padding(end = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -16700,6 +16753,7 @@ fun PivotContent(
                         shrinkTowards = Alignment.Top) + fadeOut(tween(160))
                 ) {
                     Column(Modifier.fillMaxWidth()) {
+                        Spacer(Modifier.height(6.dp))
                         pivotUi.availableYears.forEach { y ->
                             val selected = y == pivotUi.selectedYear
                             Surface(
