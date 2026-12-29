@@ -6745,7 +6745,7 @@ fun LedgerContent(
                                 key(r.id) {
                                     Column(modifier = Modifier.fillMaxWidth()) {
                                         AnimatedRecordItem(animateOnMount = r.id in justAddedIds, isDeleting = isRecDeleting) {
-                                            SwipeableRecordItem(backgroundColor = SURFACE_CARD, record = r, isExpanded = expandedId == r.id, hasAnyExpanded = expandedId != null, onExpand = onExpandChange, onCopy = { onCopyClick(r) }, onEdit = { onEditClick(r) }, onFilter = { onFilterByName(r.note) }, onDelete = { onDeleteClick(r) }, onChangeIcon = { onChangeIconClick(r) }, hideCategory = isExactNoteFilter, onFanMenuStart = { _, offset -> handleFanStart(r, offset) }, onFanMenuDrag = handleFanDrag, onFanMenuEnd = handleFanEnd, isFanMenuActive = isFanActive, isOtherItem = isFanActive && activeFanId != r.id, isActiveItem = activeFanId == r.id)
+                                            SwipeableRecordItem(backgroundColor = SURFACE_CARD, record = r, isExpanded = expandedId == r.id, hasAnyExpanded = expandedId != null, onExpand = onExpandChange, onCopy = { onCopyClick(r) }, onEdit = { onEditClick(r) }, onFilter = { onFilterByName(r.note) }, onDelete = { onDeleteClick(r) }, onChangeIcon = { onChangeIconClick(r) }, onFanMenuStart = { _, offset -> handleFanStart(r, offset) }, onFanMenuDrag = handleFanDrag, onFanMenuEnd = handleFanEnd, isFanMenuActive = isFanActive, isOtherItem = isFanActive && activeFanId != r.id, isActiveItem = activeFanId == r.id)
                                         }
                                         if (afterSaveHint?.recordId == r.id) CategoryTotalHint(hint = afterSaveHint, visible = afterSaveHintVisible)
                                         if (showDividerBelow) HorizontalDivider(modifier = Modifier.padding(start = 76.dp, end = 16.dp), color = DIVIDER_COLOR, thickness = 0.5.dp)
@@ -11697,7 +11697,6 @@ fun SwipeableRecordItem(
     onFilter: (Record) -> Unit,
     onDelete: (Record) -> Unit,
     onChangeIcon: (Record) -> Unit,
-    hideCategory: Boolean = false,
     /** false = 月曆等頁面唔支援左右滑 */
     enableSwipe: Boolean = true,
     /** 長按優先：例如月曆開當日 pie；null 則用扇形選單 */
@@ -11752,9 +11751,9 @@ fun SwipeableRecordItem(
     val leftProgress = if (maxLeft == 0f) 0f else (offsetX / maxLeft).coerceIn(0f, 1f)
     val rightProgress = if (maxRight == 0f) 0f else (offsetX / maxRight).coerceIn(0f, 1f)
 
-    val metaText = remember(record.category, record.timestamp, hideCategory) {
-        if (hideCategory) formatRecordTime(record.timestamp)
-        else "${record.category}．${formatRecordTime(record.timestamp)}"
+    // ★ 73.44 項目詳情永遠顯示類別·時間（精確名稱篩選都唔再隱藏類別）
+    val metaText = remember(record.category, record.timestamp) {
+        "${record.category}·${formatRecordTime(record.timestamp)}"
     }
     val amtText = remember(record.amount, record.category) { displayAmount(record) }
     val amtColor = remember(record.category) { amountColor(record.category) }
