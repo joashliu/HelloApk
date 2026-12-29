@@ -3619,6 +3619,11 @@ LaunchedEffect(showKeyboard) {
                             keyboardEditingRecord = keyboardState.editingRecordId != null,
                             showFuture = filter.showFuture,
                             onShowFutureChange = { vm.setShowFuture(it) },
+                            onRefresh = {
+                                if (pullRefreshEnabled) {
+                                    gitHubUpdate.triggerCheck(context, scope)
+                                }
+                            },
                             scrollToTopTrigger = scrollToTopTrigger,
                             justAddedIds = justAddedIds,
                             deletingIds = deletingIds,
@@ -5846,6 +5851,7 @@ fun LedgerContent(
     keyboardEditingRecord: Boolean = false,
     showFuture: Boolean,
     onShowFutureChange: (Boolean) -> Unit,
+    onRefresh: () -> Unit = {},
     scrollToTopTrigger: Int,
     justAddedIds: Set<String>,
     deletingIds: Set<String>,
@@ -6985,7 +6991,7 @@ fun LedgerContent(
                 ) {
                     val p = futureBtnProgress.value
                     val gap = 6.dp
-                    val btnCount = 2
+                    val btnCount = 3
                     val reservedForBtns = if (p > 0.001f) 16.dp else 0.dp
                     val totalW = maxWidth - reservedForBtns
                     val slotCount = 3f + btnCount * p
@@ -7034,6 +7040,12 @@ fun LedgerContent(
                             Box(Modifier.width(singleBtnWidth.coerceAtLeast(0.dp)).graphicsLayer { alpha = p }, contentAlignment = Alignment.Center) {
                                 IconButton(onClick = { showTopSettingsSheet = true }, modifier = Modifier.size(40.dp)) {
                                     Icon(Icons.Default.Settings, "設定", tint = TEXT_SECONDARY)
+                                }
+                            }
+                            Spacer(Modifier.width(gap * p.coerceIn(0f, 1f)))
+                            Box(Modifier.width(singleBtnWidth.coerceAtLeast(0.dp)).graphicsLayer { alpha = p }, contentAlignment = Alignment.Center) {
+                                IconButton(onClick = onRefresh, modifier = Modifier.size(40.dp)) {
+                                    Icon(Icons.Default.Refresh, "檢查更新", tint = TEXT_SECONDARY)
                                 }
                             }
                         }
@@ -7932,6 +7944,7 @@ fun LedgerContent(
                 showFuture = showFuture,
                 onToggleFuture = { onShowFutureChange(!showFuture) },
                 onSettingsClick = { showTopSettingsSheet = true },
+                onRefresh = onRefresh,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .zIndex(2f)
@@ -8467,6 +8480,7 @@ private fun LandscapeStatsRail(
     showFuture: Boolean,
     onToggleFuture: () -> Unit,
     onSettingsClick: () -> Unit,
+    onRefresh: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val balance = income - expense
@@ -8544,6 +8558,19 @@ private fun LandscapeStatsRail(
                     ) {
                         Icon(
                             Icons.Default.Settings, "設定",
+                            tint = TEXT_SECONDARY, modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier.size(34.dp).clip(CircleShape)
+                            .background(SURFACE_CARD.copy(alpha = 0.82f))
+                            .border(0.5.dp, DIVIDER_COLOR, CircleShape)
+                            .clickable { onRefresh() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.Refresh, "檢查更新",
                             tint = TEXT_SECONDARY, modifier = Modifier.size(18.dp)
                         )
                     }
