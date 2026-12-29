@@ -14833,7 +14833,7 @@ fun CalendarDayCell(
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = if (cellCompact) 1.dp else 2.dp),
+                                .padding(bottom = if (cellCompact) 0.5.dp else 1.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             AnimatedAmount(
