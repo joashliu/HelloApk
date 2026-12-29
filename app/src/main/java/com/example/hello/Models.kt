@@ -108,7 +108,10 @@ data class Record(
     val category: String = "飲食",
     val timestamp: Long = System.currentTimeMillis(),
     val iconUrl: String = "",
-    val id: String = ""
+    val id: String = "",
+    val originalAmount: Double = 0.0,
+    val currency: String = "HKD",
+    val exchangeRateText: String = ""
 )
 
 @Immutable

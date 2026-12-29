@@ -2108,18 +2108,24 @@ fun LightweightEntryApp(
             return
         }
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        val amt = if (keyboardState.category == "旅遊" && keyboardState.currency == "JPY") {
-            val rate = keyboardState.exchangeRateText.toDoubleOrNull() ?: 0.052
-            inputAmt * rate
-        } else inputAmt
+        val usedCurrency = if (keyboardState.category == "旅遊") keyboardState.currency else "HKD"
+        val savedRate = keyboardState.exchangeRateText.toDoubleOrNull() ?: 0.052
+        val amt = if (usedCurrency == "JPY") inputAmt * savedRate else inputAmt
+        val savedOriginalAmount = if (usedCurrency == "JPY") inputAmt else 0.0
+        val savedExchangeRateText = if (usedCurrency == "JPY") keyboardState.exchangeRateText else ""
 
         val ts = keyboardState.timestamp
         val inherited = vm.latestIconForNote(keyboardState.noteText)
 
         vm.updateLastSavedCategory(keyboardState.category)
         vm.addRecord(
-            Record(amount = amt, note = keyboardState.noteText, category = keyboardState.category,
-                   timestamp = ts, iconUrl = inherited)
+            Record(
+                amount = amt, note = keyboardState.noteText, category = keyboardState.category,
+                timestamp = ts, iconUrl = inherited,
+                originalAmount = savedOriginalAmount,
+                currency = usedCurrency,
+                exchangeRateText = savedExchangeRateText
+            )
         )
         Toast.makeText(context, "✅ 記帳成功", Toast.LENGTH_SHORT).show()
 
@@ -3288,20 +3294,36 @@ LaunchedEffect(showKeyboard) {
         if (resolvedNote.isNotBlank()) nameFlashTrigger++
     }
 
+    fun foreignMetadata(r: Record): Triple<Double, String, String> {
+        val hasForeign = r.currency == "JPY" && r.originalAmount > 0.0
+        return if (hasForeign) {
+            Triple(r.originalAmount, "JPY", r.exchangeRateText.ifEmpty { "0.052" })
+        } else {
+            Triple(r.amount, "HKD", "0.052")
+        }
+    }
+
+    fun formatRecordAmount(value: Double): String {
+        return if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()
+    }
+
     fun openKeyboardForCopy(r: Record) {
+        val (copyAmount, copyCurrency, copyRate) = foreignMetadata(r)
         keyboardState = KeyboardState(
-            amountText = r.amount.toString(), noteText = r.note,
+            amountText = formatRecordAmount(copyAmount), noteText = r.note,
             category = r.category, selectAmountOnInput = true,
-            editingNote = false, focusedField = "amount")
+            editingNote = false, focusedField = "amount",
+            currency = copyCurrency, exchangeRateText = copyRate)
         showKeyboard = true
     }
 
     fun openKeyboardForEdit(r: Record) {
-        val amt = if (r.amount % 1.0 == 0.0) r.amount.toInt().toString() else r.amount.toString()
+        val (editAmount, editCurrency, editRate) = foreignMetadata(r)
         keyboardState = KeyboardState(
-            amountText = amt, noteText = r.note, category = r.category,
+            amountText = formatRecordAmount(editAmount), noteText = r.note, category = r.category,
             editingNote = false, focusedField = "amount",
-            editingRecordId = r.id, timestamp = r.timestamp, selectAmountOnInput = true)
+            editingRecordId = r.id, timestamp = r.timestamp, selectAmountOnInput = true,
+            currency = editCurrency, exchangeRateText = editRate)
         showKeyboard = true
     }
 
@@ -3358,28 +3380,36 @@ LaunchedEffect(showKeyboard) {
             Toast.makeText(context, "請輸入金額", Toast.LENGTH_SHORT).show(); return
         }
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        val amt = if (keyboardState.category == "旅遊" && keyboardState.currency == "JPY") {
-            val rate = keyboardState.exchangeRateText.toDoubleOrNull() ?: 0.052
-            inputAmt * rate
-        } else inputAmt
         val note = keyboardState.noteText
         val category = keyboardState.category
+        val usedCurrency = if (category == "旅遊") keyboardState.currency else "HKD"
+        val savedRate = keyboardState.exchangeRateText.toDoubleOrNull() ?: 0.052
+        val amt = if (usedCurrency == "JPY") inputAmt * savedRate else inputAmt
+        val savedOriginalAmount = if (usedCurrency == "JPY") inputAmt else 0.0
+        val savedExchangeRateText = if (usedCurrency == "JPY") keyboardState.exchangeRateText else ""
         vm.updateLastSavedCategory(category)
         val editId = keyboardState.editingRecordId
         val ts = keyboardState.timestamp
         if (editId != null) {
-            vm.updateRecord(editId, amt, note, category, ts)
+            vm.updateRecord(
+                editId, amt, note, category, ts,
+                savedOriginalAmount, usedCurrency, savedExchangeRateText
+            )
         } else {
             if (note.isNotBlank()) {
-                val usedCurrency = if (category == "旅遊") keyboardState.currency else "HKD"
                 saveLastNoteInput(note, inputAmt, usedCurrency)
             }
             val inherited = vm.latestIconForNote(note)
             val monthKey = monthKeyFromTimestamp(ts)
             val totalThisMonth = vm.monthTotal(category, monthKey) + amt
             vm.addRecord(
-                Record(amount = amt, note = note, category = category,
-                       timestamp = ts, iconUrl = inherited)
+                Record(
+                    amount = amt, note = note, category = category,
+                    timestamp = ts, iconUrl = inherited,
+                    originalAmount = savedOriginalAmount,
+                    currency = usedCurrency,
+                    exchangeRateText = savedExchangeRateText
+                )
             ) { newId -> afterSaveHint = AfterSaveHint(newId, category, totalThisMonth) }
         }
 
