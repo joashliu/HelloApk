@@ -13656,35 +13656,40 @@ fun AnimatedCalendarCategoryChips(
     val fullHeight = if (rowCount == 0) 0.dp else (40.dp * rowCount) + (6.dp * (rowCount - 1)) + 2.dp
     val p = collapseProgress.coerceIn(0f, 1f)
     val height = fullHeight + (42.dp - fullHeight) * p
-    val selIdx = targetKeys.indexOf(filterCategory).coerceAtLeast(0)
+    val chipMoveSpec = spring<Float>(dampingRatio = 0.88f, stiffness = 360f)
     BoxWithConstraints(Modifier.fillMaxWidth().height(height)) {
         val gap = 4.dp
         val chipW = (maxWidth - gap * (cols - 1)) / cols
         val selX = (maxWidth - chipW) / 2 // ★ 73.42 縮埋移去中間，唔淨上移
         targetKeys.forEachIndexed { idx, cat ->
-            // ★ 73.39 逐個 delay：每粒進度錯開，展開/堆疊逐粒郁唔同時
-            val span = 1f + (targetKeys.size - 1).coerceAtLeast(0) * 0.036f // ★73.42派卡delay同篩選45ms一致
-            val pi = (p * span - idx * 0.036f).coerceIn(0f, 1f)
-            val gx = (chipW + gap) * (idx % cols)
-            val gy = 46.dp * (idx / cols)
-            val x = gx + (selX - gx) * pi
-            val y = gy * (1f - pi)
-            val selected = filterCategory == cat
-            Box(
-                Modifier.offset(x = x, y = y).width(chipW).height(40.dp)
-                    .zIndex(if (selected) 10f else 1f)
-                    .graphicsLayer { alpha = if (selected) 1f else 1f - pi * 0.25f }
-            ) {
-                CalendarFilterChip(
-                    modifier = Modifier.fillMaxSize(),
-                    selected = selected,
-                    label = cat ?: "全部",
-                    onClick = {
-                        // ★ 73.36 堆疊狀態㩒已選chip展開返所有chips（同篩選一樣）
-                        if (p > 0.5f && selected) onExpandRequest()
-                        else onFilterCategoryChange(if (selected) null else cat)
-                    }
-                )
+            key(cat) {
+                // ★ 73.53 切換月份導致類別排序／位置改變時，每粒 chip 按自身 key
+                // 保留上一個位置，用 spring 滑到新格；收起堆疊進度仍跟手即時更新。
+                val span = 1f + (targetKeys.size - 1).coerceAtLeast(0) * 0.036f // ★73.42派卡delay同篩選45ms一致
+                val pi = (p * span - idx * 0.036f).coerceIn(0f, 1f)
+                val gx = (chipW + gap) * (idx % cols)
+                val gy = 46.dp * (idx / cols)
+                val x = gx + (selX - gx) * pi
+                val y = gy * (1f - pi)
+                val animX by animateFloatAsState(x.value, animationSpec = chipMoveSpec, label = "calendarChipX")
+                val animY by animateFloatAsState(y.value, animationSpec = chipMoveSpec, label = "calendarChipY")
+                val selected = filterCategory == cat
+                Box(
+                    Modifier.offset(x = animX.dp, y = animY.dp).width(chipW).height(40.dp)
+                        .zIndex(if (selected) 10f else 1f)
+                        .graphicsLayer { alpha = if (selected) 1f else 1f - pi * 0.25f }
+                ) {
+                    CalendarFilterChip(
+                        modifier = Modifier.fillMaxSize(),
+                        selected = selected,
+                        label = cat ?: "全部",
+                        onClick = {
+                            // ★ 73.36 堆疊狀態㩒已選chip展開返所有chips（同篩選一樣）
+                            if (p > 0.5f && selected) onExpandRequest()
+                            else onFilterCategoryChange(if (selected) null else cat)
+                        }
+                    )
+                }
             }
         }
     }
