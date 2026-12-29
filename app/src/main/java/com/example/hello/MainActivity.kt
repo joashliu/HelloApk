@@ -11711,10 +11711,7 @@ fun SwipeableRecordItem(
     val density = LocalDensity.current
     val bw = 56.dp; val bh = 44.dp; val gap = 6.dp
     val bwPx = remember(density) { with(density) { bw.toPx() } }
-    val gapPx = remember(density) { with(density) { gap.toPx() } }
     val edgePx = remember(density) { with(density) { 8.dp.toPx() } }
-    val leftTotal = bwPx * 4 + gapPx * 3
-    val maxLeft = -(leftTotal + edgePx)
     val maxRight = bwPx + edgePx
 
     var targetOffset by remember { mutableFloatStateOf(0f) }
@@ -11748,7 +11745,6 @@ fun SwipeableRecordItem(
 
     LaunchedEffect(isExpanded) { if (!isExpanded && targetOffset != 0f) targetOffset = 0f }
 
-    val leftProgress = if (maxLeft == 0f) 0f else (offsetX / maxLeft).coerceIn(0f, 1f)
     val rightProgress = if (maxRight == 0f) 0f else (offsetX / maxRight).coerceIn(0f, 1f)
 
     // ★ 73.44 項目詳情永遠顯示類別·時間（精確名稱篩選都唔再隱藏類別）
@@ -11761,10 +11757,6 @@ fun SwipeableRecordItem(
 
     val latestRecord by rememberUpdatedState(record)
     val latestOnExpand by rememberUpdatedState(onExpand)
-    val latestOnCopy by rememberUpdatedState(onCopy)
-    val latestOnEdit by rememberUpdatedState(onEdit)
-    val latestOnFilter by rememberUpdatedState(onFilter)
-    val latestOnDelete by rememberUpdatedState(onDelete)
     val latestOnChangeIcon by rememberUpdatedState(onChangeIcon)
     val latestOnFanStart by rememberUpdatedState(onFanMenuStart)
     val latestOnFanDrag by rememberUpdatedState(onFanMenuDrag)
@@ -11797,9 +11789,7 @@ fun SwipeableRecordItem(
                                 val hasIcon = latestRecord.iconUrl.isNotBlank()
                                 var shouldTriggerIconAction = false
                                 val newOffset = when {
-                                    startOffset == maxLeft && dist > 15f -> 0f
                                     startOffset == maxRight && dist < -15f -> 0f
-                                    targetOffset < maxLeft * 0.65f -> maxLeft
                                     targetOffset > maxRight * 0.65f -> {
                                         if (hasIcon) maxRight
                                         else { shouldTriggerIconAction = true; 0f }
@@ -11813,12 +11803,10 @@ fun SwipeableRecordItem(
                             onDragCancel = { isDragging = false; targetOffset = 0f; latestOnExpand(null) },
                             onHorizontalDrag = { c, d ->
                                 c.consume()
-                                val dampFactor = when {
-                                    targetOffset < maxLeft && d < 0 -> 0.35f
-                                    targetOffset > maxRight && d > 0 -> 0.35f
-                                    else -> 1f
+                                if (d > 0f) {
+                                    val dampFactor = if (targetOffset > maxRight) 0.35f else 1f
+                                    targetOffset += d * dampFactor
                                 }
-                                targetOffset += d * dampFactor
                             })
                     }
                 } else Modifier
@@ -11855,39 +11843,6 @@ fun SwipeableRecordItem(
                 indication = null
             ) { if (hasAnyExpanded) onExpand(null) }
     ) {
-        if (leftProgress > 0.005f) {
-            Row(
-                Modifier.matchParentSize()
-                    .offset {
-                        val overscroll = if (offsetX < maxLeft) (offsetX - maxLeft).roundToInt() else 0
-                        IntOffset(overscroll, 0)
-                    }
-                    .padding(end = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(gap, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AnimatedActionButton(Icons.Default.ContentCopy, "複製",
-                    iconTint = Color(0xFF64748B), width = bw, height = bh,
-                    progress = leftProgress, delay = 0f
-                ) { targetOffset = 0f; onExpand(null); onCopy(record) }
-
-                AnimatedActionButton(Icons.Default.Edit, "編輯",
-                    iconTint = Color(0xFF3B82F6), width = bw, height = bh,
-                    progress = leftProgress, delay = 0.12f
-                ) { targetOffset = 0f; onExpand(null); onEdit(record) }
-
-                AnimatedActionButton(Icons.Default.FilterList, "篩選",
-                    iconTint = Color(0xFF8B5CF6), width = bw, height = bh,
-                    progress = leftProgress, delay = 0.24f
-                ) { targetOffset = 0f; onExpand(null); onFilter(record) }
-
-                AnimatedActionButton(Icons.Default.Delete, "刪除",
-                    iconTint = COLOR_EXPENSE, width = bw, height = bh,
-                    progress = leftProgress, delay = 0.36f
-                ) { targetOffset = 0f; onExpand(null); onDelete(record) }
-            }
-        }
-
         if (rightProgress > 0.005f) {
             Row(
                 Modifier.matchParentSize()
