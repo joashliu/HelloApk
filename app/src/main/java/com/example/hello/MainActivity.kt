@@ -14109,7 +14109,7 @@ fun QuickInputChip(
     Surface(
         modifier = modifier
             .height(36.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(CircleShape)
             .then(
                 if (onLongClick != null) {
                     Modifier.pointerInput(Unit) {
@@ -14122,7 +14122,7 @@ fun QuickInputChip(
                     Modifier.clickable { onClick() }
                 }
             ),
-        shape = RoundedCornerShape(12.dp),
+        shape = CircleShape,
         color = bgColor,
         shadowElevation = 0.dp
     ) {
