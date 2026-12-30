@@ -5014,6 +5014,16 @@ private fun AnimatedFabLayer(
             }
         }
 
+        val fabSizePx = with(LocalDensity.current) { 56.dp.toPx() }
+        val fabEdgeBrush = Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (fabPressed) 1f else 0.92f),
+                Color.White.copy(alpha = 0.58f),
+                BRAND_PRIMARY.copy(alpha = if (fabPressed) 0.34f else 0.20f)
+            ),
+            start = Offset.Zero,
+            end = Offset(fabSizePx, fabSizePx)
+        )
         Box(
             modifier = Modifier
                 .size(56.dp)
@@ -5025,9 +5035,60 @@ private fun AnimatedFabLayer(
                     scaleX = fabPressScale
                     scaleY = fabPressScale
                 }
+                .shadow(
+                    elevation = if (fabPressed) 12.dp else 8.dp,
+                    shape = CircleShape,
+                    clip = false,
+                    ambientColor = Color.Black.copy(alpha = 0.08f),
+                    spotColor = Color.Black.copy(alpha = 0.14f)
+                )
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.62f))
-                .border(1.dp, Color.White.copy(alpha = 0.85f), CircleShape) // ★ 直屏／橫屏統一玻璃 FAB
+                .drawBehind {
+                    // 玻璃本體：上亮下深，保留通透感而唔係純白實心。
+                    drawCircle(
+                        brush = Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (fabPressed) 0.82f else 0.72f),
+                                Color.White.copy(alpha = 0.52f),
+                                Color(0xFFE9EEF8).copy(alpha = 0.42f)
+                            )
+                        )
+                    )
+                    // 左上大面積高光，模擬光線射入玻璃後嘅亮斑。
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = if (fabPressed) 0.62f else 0.48f),
+                                Color.White.copy(alpha = 0.08f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.30f, size.height * 0.20f),
+                            radius = size.width * 0.68f
+                        )
+                    )
+                    // 右下少少冷色折射，同金色主色形成細微邊緣色散。
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFFD8E5FF).copy(alpha = 0.24f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.80f, size.height * 0.88f),
+                            radius = size.width * 0.58f
+                        )
+                    )
+                    // 頂左弧形內反光，令圓邊有玻璃厚度。
+                    drawArc(
+                        color = Color.White.copy(alpha = 0.42f),
+                        startAngle = 202f,
+                        sweepAngle = 68f,
+                        useCenter = false,
+                        topLeft = Offset(2.5.dp.toPx(), 2.5.dp.toPx()),
+                        size = Size(size.width - 5.dp.toPx(), size.height - 5.dp.toPx()),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx())
+                    )
+                }
+                .border(1.2.dp, fabEdgeBrush, CircleShape) // ★ 漸層折射邊，取代單調純白描邊
                 .combinedClickable(
                     interactionSource = fabInteractionSource,
                     indication = null,
@@ -5195,7 +5256,26 @@ private fun AnimatedKeyboardLayer(
                 Box(
                     Modifier
                         .matchParentSize()
-                        .background(Color.White.copy(alpha = 0.62f * fabColorAlpha)) // ★ 直屏／橫屏 morph 都跟白色玻璃 FAB
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.72f * fabColorAlpha),
+                                    Color.White.copy(alpha = 0.52f * fabColorAlpha),
+                                    Color(0xFFE9EEF8).copy(alpha = 0.42f * fabColorAlpha)
+                                )
+                            )
+                        )
+                        .border(
+                            1.2.dp,
+                            Brush.linearGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.92f * fabColorAlpha),
+                                    Color.White.copy(alpha = 0.58f * fabColorAlpha),
+                                    BRAND_PRIMARY.copy(alpha = 0.20f * fabColorAlpha)
+                                )
+                            ),
+                            RoundedCornerShape(cornerDp.dp)
+                        ) // ★ morph 起點連埋玻璃邊，fade 後交俾鍵盤面板本身
                 )
             }
         }
