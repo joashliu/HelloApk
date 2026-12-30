@@ -10148,6 +10148,29 @@ fun CalendarContent(
     }
 
     var monthDirection by remember { mutableIntStateOf(1) }
+    // 由月曆手勢「真正 commit」嘅月份 key 登記。滑動中標題已跟手移動（直屏），
+    // 或月份已隨 grid settle（週滑跨月／橫屏），當 currentMonthKey 落到登記 key
+    // 時，標題動畫會消費登記並跳過 arrow／程式切月用嘅 roll，避免 settle 後
+    // 因為 StateFlow 時序、重組或舊動畫狀態重播。
+    //
+    // 用集合而非單一 key＋計時器：連續快滑時中間月份可能被 StateFlow 合併，
+    // 單 key 會漏寫；每個 key 只會被標題 effect 消費一次，並有容量上限兜底。
+    // 注意：新手勢 down 唔可以 blanket clear 未消費嘅 key——上一個 commit 嘅
+    // currentMonthKey 可能仲未發射，clear 會令延遲到達嘅月份誤播 roll。
+    // 程序化切月（arrow／today）因為一定想播動畫，先主動 clear。
+    val swipeCommittedTitleKeys = remember { mutableStateListOf<String>() }
+    fun markSwipeTitleCommitted(key: String) {
+        if (key !in swipeCommittedTitleKeys) {
+            swipeCommittedTitleKeys.add(key)
+            while (swipeCommittedTitleKeys.size > 8) swipeCommittedTitleKeys.removeAt(0)
+        }
+    }
+    /** 標題動畫消費一個 swipe commit key；命中並移除返 true。 */
+    fun consumeSwipeTitleKey(key: String): Boolean {
+        val hit = key in swipeCommittedTitleKeys
+        if (hit) swipeCommittedTitleKeys.remove(key)
+        return hit
+    }
     // 月曆格仔左右滑切換月份：完全跟手，過一半先跳去下一個月，唔過一半退返原位
     var monthSwipeOffsetPx by remember { mutableFloatStateOf(0f) }
     var monthSwipeWidthPx by remember { mutableFloatStateOf(0f) }
@@ -10654,6 +10677,10 @@ fun CalendarContent(
             }
             if (ui != null) safeUiState = ui
             monthDirection = if (target.monthKey > latestSafeMonthKey) 1 else -1
+            // 週滑跨月都係手勢 commit（applyWeekShift 只由 settle／中斷 pending 分支調用）：
+            // 登記後由標題 effect 消費，唔好當成程序化切月喺 settle 後重播 roll。
+            // 同月份嘅週滑唔會入呢個分支，標題本來就唔變。
+            markSwipeTitleCommitted(target.monthKey)
             safeMonthKey = target.monthKey
             latestOnMonthChange(target.monthKey)
         }
@@ -10675,9 +10702,14 @@ fun CalendarContent(
                     requireUnconsumed = false,
                     pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
                 )
+                // 新手勢開始：唔好 blanket clear swipeCommittedTitleKeys。上一個
+                // commit 嘅 currentMonthKey 可能仲未經 StateFlow 發射，清空會令
+                // 延遲到達嘅月份被當成程序化切月而重播 roll。已消費嘅 key 會自行
+                // 移除，殘留嘅合併月份由容量上限同程序化切月 clear 兜底。
                 val pending = pendingMonthTarget[0]
                 if (pending != null) {
                     pendingMonthTarget[0] = null
+                    markSwipeTitleCommitted(pending)
                     calendarUiLocalCache[pending]?.let { safeUiState = it }
                     safeMonthKey = pending
                     monthSwipeOffsetPx = 0f
@@ -10780,6 +10812,7 @@ fun CalendarContent(
                                 safeMonthKey = targetKey
                                 pendingMonthTarget[0] = null
                                 monthSwipeOffsetPx = 0f
+                                markSwipeTitleCommitted(targetKey)
                                 latestOnMonthChange(targetKey)
                             }
                             commitPrev -> {
@@ -10795,6 +10828,7 @@ fun CalendarContent(
                                 safeMonthKey = targetKey
                                 pendingMonthTarget[0] = null
                                 monthSwipeOffsetPx = 0f
+                                markSwipeTitleCommitted(targetKey)
                                 latestOnMonthChange(targetKey)
                             }
                             else -> androidx.compose.animation.core.animate(monthSwipeOffsetPx, 0f, animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f)) { v, _ -> monthSwipeOffsetPx = v }
@@ -10880,7 +10914,7 @@ fun CalendarContent(
             if (!isLandscapeCal) Box(Modifier.fillMaxWidth().background(SURFACE_BG).zIndex(30f).padding(horizontal = 10.dp, vertical = 10.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Surface(
-                        onClick = { monthDirection = -1; onMonthChange(shiftMonthKey(currentMonthKey, -1)) },
+                        onClick = { monthDirection = -1; swipeCommittedTitleKeys.clear(); onMonthChange(shiftMonthKey(currentMonthKey, -1)) },
                         modifier = Modifier.size(32.dp), shape = CircleShape, color = SURFACE_CARD, border = BorderStroke(0.5.dp, DIVIDER_COLOR)
                     ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronLeft, "上個月", tint = TEXT_PRIMARY, modifier = Modifier.size(20.dp)) } }
                     Spacer(Modifier.width(4.dp))
@@ -10889,6 +10923,7 @@ fun CalendarContent(
                         modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                             if (currentMonthKey != todayKey) {
                                 monthDirection = if (todayKey > currentMonthKey) 1 else -1
+                                swipeCommittedTitleKeys.clear()
                                 onMonthChange(todayKey)
                             }
                         }
@@ -10905,7 +10940,11 @@ fun CalendarContent(
                             val titleStepPx = with(density) { 74.dp.toPx() }
                             val titleRoll = remember { Animatable(0f) }
                             LaunchedEffect(currentMonthKey) {
-                                if (monthDirection != 0) {
+                                if (consumeSwipeTitleKey(currentMonthKey)) {
+                                    // 滑動提交：標題已跟手移到定位，消費登記，
+                                    // 唔好再由舊月份重播一次 roll。
+                                    titleRoll.snapTo(0f)
+                                } else if (monthDirection != 0) {
                                     titleRoll.snapTo(-monthDirection * titleStepPx)
                                     titleRoll.animateTo(0f, tween(280, easing = FastOutSlowInEasing))
                                 }
@@ -10928,7 +10967,7 @@ fun CalendarContent(
                     }
                     Spacer(Modifier.width(4.dp))
                     Surface(
-                        onClick = { monthDirection = 1; onMonthChange(shiftMonthKey(currentMonthKey, 1)) },
+                        onClick = { monthDirection = 1; swipeCommittedTitleKeys.clear(); onMonthChange(shiftMonthKey(currentMonthKey, 1)) },
                         modifier = Modifier.size(32.dp), shape = CircleShape, color = SURFACE_CARD, border = BorderStroke(0.5.dp, DIVIDER_COLOR)
                     ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.ChevronRight, "下個月", tint = TEXT_PRIMARY, modifier = Modifier.size(20.dp)) } }
                     Spacer(Modifier.weight(1f))
@@ -11652,12 +11691,23 @@ fun CalendarContent(
             ) {
                 // ★ 73.15 月份拍齊左欄頂，格仔頂到最頂
                 // ★ 73.38 橫屏月曆唔顯示左右箭嘴（滑動切月）；月份切換標題方向滑動動畫
+                // 橫屏標題用 AnimatedContent，唔會經直屏 titleRoll effect 消費，
+                // 所以呢度獨立消費 swipe commit 登記，避免 settle 後重播 slide。
+                LaunchedEffect(currentMonthKey) {
+                    consumeSwipeTitleKey(currentMonthKey)
+                }
                 Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
                     AnimatedContent(
                         targetState = currentMonthKey,
                         transitionSpec = {
-                            (slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { monthDirection * it } + fadeIn(tween(200)))
-                                .togetherWith(slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { -monthDirection * it } + fadeOut(tween(180)))
+                            // 手勢 commit 嘅月份：grid 已跟手／settle，標題唔好再播
+                            // 程式切換用嘅 slide；其餘（arrow／today／jump）保留原動畫。
+                            if (targetState in swipeCommittedTitleKeys) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else {
+                                (slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { monthDirection * it } + fadeIn(tween(200)))
+                                    .togetherWith(slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { -monthDirection * it } + fadeOut(tween(180)))
+                            }
                         },
                         label = "landscapeMonthTitle",
                         modifier = Modifier.weight(1f)
