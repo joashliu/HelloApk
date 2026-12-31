@@ -411,7 +411,16 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun updateRecord(id: String, amount: Double, note: String, category: String, timestamp: Long) {
+    fun updateRecord(
+        id: String,
+        amount: Double,
+        note: String,
+        category: String,
+        timestamp: Long,
+        originalAmount: Double = 0.0,
+        currency: String = "HKD",
+        exchangeRateText: String = ""
+    ) {
         getTimestampMeta(timestamp)
         viewModelScope.launch(storeDispatcher) {
             val existing = recordsById[id] ?: return@launch
@@ -423,15 +432,27 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             recordsById[id] = existing.copy(
-                amount = amount, note = note, category = category, timestamp = timestamp, iconUrl = newIconUrl
+                amount = amount,
+                note = note,
+                category = category,
+                timestamp = timestamp,
+                iconUrl = newIconUrl,
+                originalAmount = originalAmount,
+                currency = currency,
+                exchangeRateText = exchangeRateText
             )
             emitSorted()
             viewModelScope.launch(Dispatchers.IO) {
                 try {
                     db.collection("records").document(id).update(mapOf(
-                        "amount" to amount, "note" to note,
-                        "category" to category, "timestamp" to timestamp,
-                        "iconUrl" to newIconUrl
+                        "amount" to amount,
+                        "note" to note,
+                        "category" to category,
+                        "timestamp" to timestamp,
+                        "iconUrl" to newIconUrl,
+                        "originalAmount" to originalAmount,
+                        "currency" to currency,
+                        "exchangeRateText" to exchangeRateText
                     )).await()
                 } catch (_: Exception) {}
             }
