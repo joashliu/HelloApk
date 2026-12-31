@@ -11062,7 +11062,51 @@ fun CalendarContent(
                             }
                         }
                     ) {
-                        Text("${year}年", fontSize = 11.sp, lineHeight = 12.sp, color = TEXT_PRIMARY, fontWeight = FontWeight.Medium)
+                        // ★ 73.83 跨年時年份跟月份／日曆同一條翻頁進度連續滑動；
+                        // 同年份內切月維持靜態年份，避免無謂位移。位移量與月份三頁 roll 完全共用。
+                        val titleStepPx = with(density) { 74.dp.toPx() }
+                        val titleRoll = remember { Animatable(0f) }
+                        LaunchedEffect(currentMonthKey) {
+                            if (consumeSwipeTitleKey(currentMonthKey)) {
+                                // 滑動提交：標題已跟手移到定位，消費登記，唔好再由舊月份重播 roll。
+                                titleRoll.snapTo(0f)
+                            } else if (monthDirection != 0) {
+                                titleRoll.snapTo(-monthDirection * titleStepPx)
+                                titleRoll.animateTo(0f, tween(280, easing = FastOutSlowInEasing))
+                            }
+                        }
+                        val titleShiftPx = if (!swipeWeekMode && monthSwipeWidthPx > 0f)
+                            monthSwipeOffsetPx / monthSwipeWidthPx * titleStepPx else 0f
+                        val yearWindow = listOf(-1, 0, 1).map { delta ->
+                            shiftMonthKey(safeMonthKey, delta).substringBefore("-").toIntOrNull() ?: year
+                        }
+                        val yearCrossesBoundary = calendarYearWindowCrosses(year, yearWindow.first(), yearWindow.last())
+                        Box(
+                            Modifier
+                                .width(74.dp)
+                                .clipToBounds(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (!yearCrossesBoundary) {
+                                // 同年份切月：年份保持靜態，保留原有動畫。
+                                Text("${year}年", fontSize = 11.sp, lineHeight = 12.sp, color = TEXT_PRIMARY, fontWeight = FontWeight.Medium)
+                            } else {
+                                // 跨年：年份跟月份用同一條翻頁位移，相鄰年份分開滑動＋淡入淡出，
+                                // 跟手、中途反向可還原，唔會等 settle 先 snap。
+                                yearWindow.forEachIndexed { index, yv ->
+                                    val delta = index - 1
+                                    val pageOffsetPx = titleShiftPx + titleRoll.value + delta * titleStepPx
+                                    val fade = calendarYearPageAlpha(pageOffsetPx, titleStepPx)
+                                    Text(
+                                        "${yv}年",
+                                        fontSize = 11.sp, lineHeight = 12.sp, color = TEXT_PRIMARY, fontWeight = FontWeight.Medium,
+                                        modifier = Modifier
+                                            .graphicsLayer { alpha = fade }
+                                            .offset { IntOffset(pageOffsetPx.roundToInt(), 0) }
+                                    )
+                                }
+                            }
+                        }
                         // 月份標題跟住格仔滑動實時同步：上／今／下個月一齊移
                         Box(
                             Modifier
@@ -11071,20 +11115,7 @@ fun CalendarContent(
                                 .clipToBounds(),
                             contentAlignment = Alignment.Center
                         ) {
-                            val titleStepPx = with(density) { 74.dp.toPx() }
-                            val titleRoll = remember { Animatable(0f) }
-                            LaunchedEffect(currentMonthKey) {
-                                if (consumeSwipeTitleKey(currentMonthKey)) {
-                                    // 滑動提交：標題已跟手移到定位，消費登記，
-                                    // 唔好再由舊月份重播一次 roll。
-                                    titleRoll.snapTo(0f)
-                                } else if (monthDirection != 0) {
-                                    titleRoll.snapTo(-monthDirection * titleStepPx)
-                                    titleRoll.animateTo(0f, tween(280, easing = FastOutSlowInEasing))
-                                }
-                            }
-                            val titleShiftPx = if (!swipeWeekMode && monthSwipeWidthPx > 0f)
-                                monthSwipeOffsetPx / monthSwipeWidthPx * titleStepPx else 0f
+                            // titleStepPx／titleRoll／titleShiftPx 已上提至年份標題，年份與月份共用同一翻頁進度。
                             for (delta in -1..1) {
                                 val key = shiftMonthKey(safeMonthKey, delta)
                                 val m = key.split("-").getOrNull(1)?.toIntOrNull() ?: month
