@@ -3533,11 +3533,11 @@ LaunchedEffect(showKeyboard) {
         WindowInsets.safeDrawing.asPaddingValues()
             .calculateLeftPadding(androidx.compose.ui.platform.LocalLayoutDirection.current) + 16.dp
     } else 0.dp
-    // ★ 73.75 FAB 液態玻璃：Haze 即時背景模糊（僅 Android 12+），低版本用靜態漸層降級
-    val fabBackdropSupported = Build.VERSION.SDK_INT >= 31
+    // ★ 73.78 FAB 真折射 PoC：API33+ 用 Haze 只做背景取樣（唔做模糊），
+    // 再由 AGSL RenderEffect 喺邊緣做 UV 折射/色散；API24-32 走清晰玻璃降級。
     val fabHazeState = remember { HazeState() }
     Box(Modifier.fillMaxSize().background(SURFACE_BG)
-        .then(if (fabBackdropSupported) Modifier.haze(fabHazeState) else Modifier)
+        .then(if (Build.VERSION.SDK_INT >= 33) Modifier.haze(fabHazeState) else Modifier)
         .onSizeChanged { rootHeightPx = it.height.toFloat() }) {
 
         // ★ 73.34 還款橫幅全寬（橫屏唔再畀左 padding 同右導航欄收窄）
@@ -4875,6 +4875,46 @@ private fun BoxScope.KeyboardAndFabLayer(
     }
 }
 
+// ★ 73.78 FAB 真折射 PoC（API33+）：輸入係 Haze 擷取到嘅 FAB 後方畫面（inputShader），
+// 只喺外圍邊緣帶依距離/法線做 UV 位移、輕微放大同 RGB 色散；中央 smoothstep 後位移為 0，
+// 保持清晰透視，唔做全圓 blur。邊緣強度/色散係經驗值，實機需微調。
+private const val FAB_EDGE_REFRACTION_SHADER = """
+uniform shader inputShader;
+uniform float2 size;
+uniform float edgeStrength;
+half4 main(float2 fragCoord) {
+    float2 c = size * 0.5;
+    float2 p = fragCoord - c;
+    float r = length(p);
+    float radius = max(size.x * 0.5, 1.0);
+    float rn = clamp(r / radius, 0.0, 1.0);
+    // 中央約 46% 半徑內完全不折射，向外逐步增強，令中央透視清晰。
+    float edge = smoothstep(0.46, 1.0, rn);
+    float2 n = r > 0.0001 ? p / r : float2(0.0);
+    float bend = edge * edge * edgeStrength;
+    float2 uv = fragCoord + n * bend;
+    float disp = edge * 1.8;
+    half4 col;
+    col.r = inputShader.eval(uv + n * disp).r;
+    col.g = inputShader.eval(uv).g;
+    col.b = inputShader.eval(uv - n * disp).b;
+    col.a = 1.0;
+    return col;
+}
+"""
+
+@androidx.annotation.RequiresApi(33)
+private fun createFabRefractionEffect(sizePx: Float): androidx.compose.ui.graphics.RenderEffect {
+    val shader = android.graphics.RuntimeShader(FAB_EDGE_REFRACTION_SHADER)
+    shader.setFloatUniform("size", sizePx, sizePx)
+    shader.setFloatUniform("edgeStrength", 11f)
+    // 第二個參數必須同 shader 入面嘅 `uniform shader inputShader;` 對應。
+    // Compose graphicsLayer 要 Compose 包裝型別，故轉換 framework RenderEffect。
+    return android.graphics.RenderEffect
+        .createRuntimeShaderEffect(shader, "inputShader")
+        .asComposeRenderEffect()
+}
+
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun AnimatedFabLayer(
@@ -5042,9 +5082,8 @@ private fun AnimatedFabLayer(
         }
 
         val fabSizePx = with(LocalDensity.current) { 56.dp.toPx() }
-        // ★ 73.75 Android 12+ 用 Haze 即時模糊背後內容；低版本無 RenderEffect 模糊，
-        // 改用較實色嘅漸層玻璃，避免文字直接透過圓盤造成混亂。
-        val backdropBlurSupported = Build.VERSION.SDK_INT >= 31
+        // ★ 73.78 FAB 清晰玻璃：API33+ 真背景取樣＋邊緣 AGSL 折射（見層 1），
+        // API24-32 用近乎透明漸層＋邊緣光學降級；中央都唔會係灰磨砂圓餅。
         val fabEdgeBrush = Brush.linearGradient(
             colors = listOf(
                 // 左上微微暖紅、右下微微冷藍，模擬玻璃邊緣色散（輕微，唔好變彩虹）
@@ -5059,20 +5098,6 @@ private fun AnimatedFabLayer(
         Box(
             modifier = Modifier
                 .size(56.dp)
-                .then(
-                    if (backdropBlurSupported) {
-                        Modifier.hazeChild(
-                            state = hazeState,
-                            shape = CircleShape,
-                            style = HazeStyle(
-                                tint = Color.White.copy(alpha = if (fabPressed) 0.20f else 0.13f),
-                                blurRadius = 26.dp
-                            )
-                        )
-                    } else {
-                        Modifier
-                    }
-                )
                 .onGloballyPositioned { c ->
                     FabBoundsState.centerRootState.value = c.positionInRoot() + androidx.compose.ui.geometry.Offset(c.size.width/2f, c.size.height/2f)
                     FabBoundsState.sizePxState.floatValue = c.size.width.toFloat()
@@ -5088,74 +5113,7 @@ private fun AnimatedFabLayer(
                     ambientColor = Color.Black.copy(alpha = 0.08f),
                     spotColor = Color.Black.copy(alpha = 0.14f)
                 )
-                .clip(CircleShape)
-                .drawBehind {
-                    // 有即時背景模糊時，底色要夠透，先睇到後面嘅模糊內容；
-                    // 低版本無模糊，則保留較實嘅磨砂漸層，避免文字直接透過。
-                    val topA = if (backdropBlurSupported) {
-                        if (fabPressed) 0.42f else 0.32f
-                    } else {
-                        if (fabPressed) 0.82f else 0.72f
-                    }
-                    val midA = if (backdropBlurSupported) 0.22f else 0.52f
-                    val botA = if (backdropBlurSupported) 0.16f else 0.42f
-                    // 玻璃本體：上亮下深，保留通透感而唔係純白實心。
-                    drawCircle(
-                        brush = Brush.verticalGradient(
-                            listOf(
-                                Color.White.copy(alpha = topA),
-                                Color.White.copy(alpha = midA),
-                                Color(0xFFE9EEF8).copy(alpha = botA)
-                            )
-                        )
-                    )
-                    // 左上大面積高光，模擬光線射入玻璃後嘅亮斑。
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = if (fabPressed) 0.62f else 0.48f),
-                                Color.White.copy(alpha = 0.08f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.30f, size.height * 0.20f),
-                            radius = size.width * 0.68f
-                        )
-                    )
-                    // 右下少少冷色折射，同金色主色形成細微邊緣色散。
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color(0xFFD8E5FF).copy(alpha = 0.24f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.80f, size.height * 0.88f),
-                            radius = size.width * 0.58f
-                        )
-                    )
-                    // 頂左弧形內反光，令圓邊有玻璃厚度。
-                    drawArc(
-                        color = Color.White.copy(alpha = if (fabPressed) 0.60f else 0.48f),
-                        startAngle = 202f,
-                        sweepAngle = 68f,
-                        useCenter = false,
-                        topLeft = Offset(2.5.dp.toPx(), 2.5.dp.toPx()),
-                        size = Size(size.width - 5.dp.toPx(), size.height - 5.dp.toPx()),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx())
-                    )
-                    // 底部內側陰影/反射，加強圓盤厚度同折射層次（唔係實心灰邊）。
-                    drawArc(
-                        color = Color(0xFF1B2436).copy(
-                            alpha = if (backdropBlurSupported) 0.10f else 0.18f
-                        ),
-                        startAngle = 24f,
-                        sweepAngle = 132f,
-                        useCenter = false,
-                        topLeft = Offset(2.5.dp.toPx(), 2.5.dp.toPx()),
-                        size = Size(size.width - 5.dp.toPx(), size.height - 5.dp.toPx()),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx())
-                    )
-                }
-                .border(1.2.dp, fabEdgeBrush, CircleShape) // ★ 漸層折射邊，取代單調純白描邊
+                // 玻璃背景、邊緣光學同圖標拆成獨立層，見下方。
                 .combinedClickable(
                     interactionSource = fabInteractionSource,
                     indication = null,
@@ -5164,22 +5122,147 @@ private fun AnimatedFabLayer(
                 ),
             contentAlignment = Alignment.Center
         ) {
+            val refractionEffect = if (Build.VERSION.SDK_INT >= 33) {
+                remember(fabSizePx) { createFabRefractionEffect(fabSizePx) }
+            } else {
+                null
+            }
+            // 層 1：玻璃背景。
+            // API33+ 用 Haze 擷取後方畫面（blurRadius=0、透明 tint，唔係磨砂），
+            // 再由 AGSL RenderEffect 只喺邊緣做折射/色散；中央保持清晰透視。
+            // API24-32 無 AGSL RenderEffect，改用近乎透明嘅冷白漸層，仍唔係灰磨砂。
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(CircleShape)
+                    .then(
+                        if (Build.VERSION.SDK_INT >= 33 && refractionEffect != null) {
+                            Modifier
+                                .hazeChild(
+                                    state = hazeState,
+                                    shape = CircleShape,
+                                    style = HazeStyle(
+                                        tint = Color.Transparent,
+                                        blurRadius = 0.dp
+                                    )
+                                )
+                                .graphicsLayer {
+                                    renderEffect = refractionEffect
+                                }
+                        } else {
+                            Modifier.drawBehind {
+                                val topA = if (fabPressed) 0.26f else 0.16f
+                                val midA = if (fabPressed) 0.13f else 0.06f
+                                val botA = if (fabPressed) 0.18f else 0.11f
+                                drawCircle(
+                                    brush = Brush.verticalGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = topA),
+                                            Color.White.copy(alpha = midA),
+                                            Color(0xFFDCE8FF).copy(alpha = botA)
+                                        )
+                                    )
+                                )
+                            }
+                        }
+                    )
+            )
+            // 層 2：邊緣光學（Fresnel 高光、色散弧、底部內影、漸層描邊）。
+            // 呢層唔經折射 shader，保持邊緣線條銳利，亦係低版本嘅玻璃暗示。
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(CircleShape)
+                    .drawBehind {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = if (fabPressed) 0.55f else 0.38f),
+                                    Color.White.copy(alpha = 0.06f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.24f, size.height * 0.18f),
+                                radius = size.width * 0.42f
+                            )
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFFCfe0FF).copy(alpha = 0.20f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.82f, size.height * 0.86f),
+                                radius = size.width * 0.40f
+                            )
+                        )
+                        drawArc(
+                            color = Color(0xFFFF8A8A).copy(alpha = 0.22f),
+                            startAngle = 196f, sweepAngle = 52f, useCenter = false,
+                            topLeft = Offset(1.6.dp.toPx(), 1.6.dp.toPx()),
+                            size = Size(size.width - 3.2.dp.toPx(), size.height - 3.2.dp.toPx()),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx())
+                        )
+                        drawArc(
+                            color = Color(0xFF7FB2FF).copy(alpha = 0.26f),
+                            startAngle = 18f, sweepAngle = 58f, useCenter = false,
+                            topLeft = Offset(2.6.dp.toPx(), 2.6.dp.toPx()),
+                            size = Size(size.width - 5.2.dp.toPx(), size.height - 5.2.dp.toPx()),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx())
+                        )
+                        drawArc(
+                            color = Color.White.copy(alpha = if (fabPressed) 0.72f else 0.58f),
+                            startAngle = 200f, sweepAngle = 74f, useCenter = false,
+                            topLeft = Offset(2.2.dp.toPx(), 2.2.dp.toPx()),
+                            size = Size(size.width - 4.4.dp.toPx(), size.height - 4.4.dp.toPx()),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx())
+                        )
+                        drawArc(
+                            color = Color(0xFF1B2436).copy(alpha = 0.12f),
+                            startAngle = 26f, sweepAngle = 128f, useCenter = false,
+                            topLeft = Offset(2.4.dp.toPx(), 2.4.dp.toPx()),
+                            size = Size(size.width - 4.8.dp.toPx(), size.height - 4.8.dp.toPx()),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx())
+                        )
+                    }
+                    .border(1.2.dp, fabEdgeBrush, CircleShape)
+            )
+            // 層 3：加號圖標固定最上層，唔會被折射/高光/陰影吞沒。
             androidx.compose.animation.Crossfade(
                 targetState = fabPressed,
                 animationSpec = tween(110),
                 label = "fabIcon"
             ) { pressed ->
-                Icon(
-                    if (pressed) Icons.Default.Mic else Icons.Default.Add,
-                    contentDescription = if (pressed) "語音記帳（放開手指取消）" else "新增（長按語音）",
-                    tint = BRAND_PRIMARY_DARK,
+                // 圖標固定最上層，用加深嘅泥金色＋局部柔光，確保透明玻璃上仍清晰；
+                // 光暈只覆蓋圖標周圍一小圈，唔係成個灰圓餅。
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(24.dp)
-                        .graphicsLayer {
-                            // 展開過程中 icon 輕微旋轉，增加流體感
-                            rotationZ = currentP * 90f
+                        .size(28.dp)
+                        .drawBehind {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.34f),
+                                        Color.White.copy(alpha = 0.08f),
+                                        Color.Transparent
+                                    ),
+                                    radius = size.width * 0.52f
+                                )
+                            )
                         }
-                )
+                ) {
+                    Icon(
+                        if (pressed) Icons.Default.Mic else Icons.Default.Add,
+                        contentDescription = if (pressed) "語音記帳（放開手指取消）" else "新增（長按語音）",
+                        tint = Color(0xFF6A4E1A),
+                        modifier = Modifier
+                            .size(24.dp)
+                            .graphicsLayer {
+                                // 展開過程中 icon 輕微旋轉，增加流體感
+                                rotationZ = currentP * 90f
+                            }
+                    )
+                }
             }
         }
     }
