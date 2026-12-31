@@ -8028,6 +8028,11 @@ fun LedgerContent(
                                     ignoreScrollClip = isLandscapeLedger || (isModeSwitching && !listState.isScrollInProgress),
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                                // ★ 73.79 只增加滾動內容中「近7日支出」卡底（週幾標籤）
+                                // 到第一個日期 Header 頂部嘅淨間距；唔動置頂 Header、
+                                // 摘要卡距離或列表 contentPadding。卡內已有 12dp 底 padding，
+                                // 呢度係卡外額外 14dp（連同後面 1dp anchor，卡邊到日期約 15dp）。
+                                Spacer(Modifier.height(14.dp))
                             } else {
                                 Spacer(Modifier.height(0.dp))
                             }
