@@ -16,8 +16,8 @@ android {
         applicationId = "com.example.hello"
         minSdk = 24
         targetSdk = 35
-        versionCode = 340
-        versionName = "73.79"
+        versionCode = 341
+        versionName = "73.80"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -128,9 +128,8 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:33.5.1"))
     implementation("com.google.firebase:firebase-firestore-ktx")
 
-    // ============ Haze (FAB 即時背景模糊 / 擬真玻璃) ============
-    // 0.6.x 對應 Kotlin 1.9 / Compose 1.7（2.x 要 compileSdk 37+、Compose 1.13，暫不相容）。
-    // 實際背景模糊只在 Android 12+（API 31，RenderEffect）生效；低版本由 Compose 漸層玻璃降級。
+    // Haze 0.6.2 僅用於 API33+ FAB 真折射 PoC 嘅背景取樣（blurRadius=0，唔係模糊）；
+    // 2.x 需 compileSdk37+/Compose1.13，屬大版升級，未經確認唔升級。
     implementation("dev.chrisbanes.haze:haze:0.6.2")
     // ============ Coil (圖片載入) ============
     implementation("io.coil-kt:coil-compose:2.7.0")
