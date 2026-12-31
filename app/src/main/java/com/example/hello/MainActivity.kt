@@ -6379,9 +6379,21 @@ fun LedgerContent(
 
     // 快速輸入 Chips 只喺列表最頂顯示：離開頂部就保持收起，避免滾動途中被滑動餘量彈出。
     // 橫屏沿用跟手 1:1 收起，唔喺呢度強制吸附到最大收起位。
-    LaunchedEffect(atListTop, isLandscapeLedger, filterMode, topNotes.isNotEmpty(), maxCollapsePx, isModeSwitching, isAutoAnimating) {
-        if (!isLandscapeLedger && !filterMode && topNotes.isNotEmpty() && !isModeSwitching && !isAutoAnimating) {
-            quickInputCollapseOffset = if (atListTop) 0f else maxCollapsePx
+    // ★ 73.72 唔可以喺 atListTop 閾值翻轉時直接 snap 0/max（會成塊閃現）：
+    // 滾動中交俾 onPre/onPostScroll 跟手同放手 spring（見上面 isListScrolling effect），
+    // 只有靜止時因結構變化（記錄增減、高度重算、模式切換完）先以 spring 校正到端點。
+    LaunchedEffect(
+        atListTop, isLandscapeLedger, filterMode, topNotes.isNotEmpty(),
+        maxCollapsePx, isModeSwitching, isAutoAnimating, isListScrolling
+    ) {
+        if (isLandscapeLedger || filterMode || topNotes.isEmpty() ||
+            isModeSwitching || isAutoAnimating || isListScrolling
+        ) return@LaunchedEffect
+        val target = if (atListTop) 0f else maxCollapsePx
+        if (quickInputCollapseOffset != target) {
+            Animatable(quickInputCollapseOffset).animateTo(
+                target, spring(dampingRatio = 0.85f, stiffness = 400f)
+            ) { quickInputCollapseOffset = value }
         }
     }
 
