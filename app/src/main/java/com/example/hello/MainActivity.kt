@@ -12059,6 +12059,8 @@ fun SwipeableRecordItem(
     val bwPx = remember(density) { with(density) { bw.toPx() } }
     val edgePx = remember(density) { with(density) { 8.dp.toPx() } }
     val maxRight = bwPx + edgePx
+    // ★ 73.82 已展開時向左滑收合嘅最小拖距（鬆手吸附用），避免輕微誤觸就關閉
+    val closeSlopPx = remember(density) { with(density) { 10.dp.toPx() } }
 
     var targetOffset by remember { mutableFloatStateOf(0f) }
     var startOffset by remember { mutableFloatStateOf(0f) }
@@ -12135,7 +12137,9 @@ fun SwipeableRecordItem(
                                 val hasIcon = latestRecord.iconUrl.isNotBlank()
                                 var shouldTriggerIconAction = false
                                 val newOffset = when {
-                                    startOffset == maxRight && dist < -15f -> 0f
+                                    // ★ 73.82 由全開位向左滑超過收合門檻：鬆手即收。
+                                    // 跟手位移已喺 onHorizontalDrag 即時更新，這裡只做吸附判斷。
+                                    startOffset >= maxRight - 0.5f && dist < -closeSlopPx -> 0f
                                     targetOffset > maxRight * 0.65f -> {
                                         if (hasIcon) maxRight
                                         else { shouldTriggerIconAction = true; 0f }
@@ -12149,9 +12153,16 @@ fun SwipeableRecordItem(
                             onDragCancel = { isDragging = false; targetOffset = 0f; latestOnExpand(null) },
                             onHorizontalDrag = { c, d ->
                                 c.consume()
-                                if (d > 0f) {
-                                    val dampFactor = if (targetOffset > maxRight) 0.35f else 1f
-                                    targetOffset += d * dampFactor
+                                when {
+                                    d > 0f -> {
+                                        val dampFactor = if (targetOffset > maxRight) 0.35f else 1f
+                                        targetOffset += d * dampFactor
+                                    }
+                                    // ★ 73.82 已展開/展開中向左：跟手收合；左側沒有操作，
+                                    // 不允許越過 0（未展開時向左滑亦不會彈出任何動作）。
+                                    d < 0f && targetOffset > 0f -> {
+                                        targetOffset = (targetOffset + d).coerceAtLeast(0f)
+                                    }
                                 }
                             })
                     }
