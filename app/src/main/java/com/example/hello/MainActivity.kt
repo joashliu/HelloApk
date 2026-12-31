@@ -90,8 +90,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14377,18 +14375,23 @@ fun QuickInputSection(
                 }
             }
 
-            val pagerState = rememberPagerState(pageCount = { pagesWithChips.size.coerceAtLeast(1) })
+            // ★ 73.73 改為自由橫向滾動：不再用 HorizontalPager（有強制吸附/翻頁），
+            // 用普通 horizontalScroll，用家滑到邊就停邊，鬆手保留當前 offset，
+            // 唔會因為滑過一半而自動換頁、漲縮高度或改 chips 版面。
+            val pageWidthDp = maxWidth
+            val pageWidthPx = with(density) { pageWidthDp.toPx() }
+            val chipScrollState = rememberScrollState()
 
             LaunchedEffect(pagesWithChips.size) {
-                val maxPage = (pagesWithChips.size - 1).coerceAtLeast(0)
-                if (pagerState.currentPage > maxPage) pagerState.scrollToPage(maxPage)
+                val maxScroll = chipScrollState.maxValue
+                if (chipScrollState.value > maxScroll) chipScrollState.scrollTo(maxScroll)
             }
 
             LaunchedEffect(scrollToFirstTrigger) {
                 if (scrollToFirstTrigger <= 0) return@LaunchedEffect
-                if (pagerState.currentPage != 0 || pagerState.currentPageOffsetFraction != 0f) {
-                    pagerState.animateScrollToPage(
-                        page = 0,
+                if (chipScrollState.value > 0) {
+                    chipScrollState.animateScrollTo(
+                        0,
                         animationSpec = spring(dampingRatio = 0.85f, stiffness = 300f)
                     )
                 }
@@ -14414,7 +14417,7 @@ fun QuickInputSection(
                         return Offset.Zero
                     }
                     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                        if (pagerState.currentPage == 0 && available.x > 0f && source == NestedScrollSource.UserInput) {
+                        if (chipScrollState.value <= 0 && available.x > 0f && source == NestedScrollSource.UserInput) {
                             val consume = available.x.coerceAtMost((1f - manageRevealProgress) * manageButtonWidthPx)
                             manageRevealProgress = ((manageRevealProgress * manageButtonWidthPx + consume) / manageButtonWidthPx).coerceIn(0f, 1f)
                             return Offset(consume, 0f)
@@ -14424,8 +14427,8 @@ fun QuickInputSection(
                 }
             }
 
-            LaunchedEffect(pagerState.isScrollInProgress) {
-                if (!pagerState.isScrollInProgress) {
+            LaunchedEffect(chipScrollState.isScrollInProgress) {
+                if (!chipScrollState.isScrollInProgress) {
                     val target = if (manageRevealProgress >= 0.45f) 1f else 0f
                     manageRevealAnim.snapTo(manageRevealProgress)
                     manageRevealAnim.animateTo(target, spring(dampingRatio = 0.8f, stiffness = 400f)) {
@@ -14435,18 +14438,21 @@ fun QuickInputSection(
             }
 
             val hasIndicator = pagesWithChips.size > 1
-            val safeCurrentPage = pagerState.currentPage.coerceIn(0, (pagesWithChips.size - 1).coerceAtLeast(0))
 
-            val targetHeightDp = remember(pagesWithChips, safeCurrentPage, hasIndicator) {
-                val currentRowCount = pagesWithChips.getOrNull(safeCurrentPage)?.let { chips ->
-                    if (chips.isEmpty()) 1 else {
-                        val maxY = chips.maxOf { it.targetY }
+            // ★ 73.73 自由滾動下高度唔可以跟「當前頁行數」即時漲縮（否則滑動中會閃現/變形）。
+            // 改用所有分頁入面最多嘅行數，只喺內容本身增減導致 maxRowCount 改變時先順滑動畫。
+            val maxRowCount = remember(pagesWithChips) {
+                pagesWithChips.maxOfOrNull { pageChips ->
+                    if (pageChips.isEmpty()) 1 else {
+                        val maxY = pageChips.maxOf { it.targetY }
                         ((maxY / (chipHeightPx + verticalGapPx)).roundToInt() + 1)
                     }
                 } ?: 1
+            }
 
-                chipHeightDp * currentRowCount +
-                verticalGapDp * (currentRowCount - 1).coerceAtLeast(0) +
+            val targetHeightDp = remember(maxRowCount, hasIndicator) {
+                chipHeightDp * maxRowCount +
+                verticalGapDp * (maxRowCount - 1).coerceAtLeast(0) +
                 panelVPaddingDp * 2 +
                 (if (hasIndicator) indicatorSpaceDp else 0.dp)
             }
@@ -14615,18 +14621,22 @@ fun QuickInputSection(
                             transformOrigin = TransformOrigin(0.5f, 0f)
                         }
                     ) {
-                        HorizontalPager(
-                            state = pagerState,
-                            modifier = Modifier.fillMaxSize(),
+                        // ★ 73.73 自由橫向滾動（取代 HorizontalPager）：無吸附、無自動翻頁，
+                        // 鬆手保留當前 offset；每個分頁固定視口寬度，chip 座標同舊版一致。
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .horizontalScroll(chipScrollState),
                             verticalAlignment = Alignment.Top
-                        ) { page ->
+                        ) {
                             if (pagesWithChips.isEmpty()) {
                                 // 旅遊模式無項目提示
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Box(Modifier.width(pageWidthDp).fillMaxHeight(), contentAlignment = Alignment.Center) {
                                     Text("暫時冇旅遊相關項目", color = TEXT_SECONDARY, fontSize = 13.sp)
                                 }
                             } else {
-                                val chips = pagesWithChips.getOrNull(page) ?: emptyList()
+                                pagesWithChips.forEach { chips ->
+                                    key(chips) {
                                 // ★ 移動中嘅 chip 永遠置頂：記住上一輪順序，計每隻 chip 向前移咗幾多格
                                 // 向前移得愈多，zIndex 愈高，確保升上第一位嗰隻唔會畀其他 chip 遮住
                                 var prevChipOrder by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -14638,7 +14648,7 @@ fun QuickInputSection(
                                     }.toMap()
                                 }
                                 LaunchedEffect(chips) { prevChipOrder = chips.map { it.name } }
-                                Box(Modifier.fillMaxWidth()
+                                Box(Modifier.width(pageWidthDp)
                                     .padding(start = 14.dp, end = 14.dp, top = panelVPaddingDp)) {
                                     chips.forEach { chip ->
                                         key(chip.name) {
@@ -14681,13 +14691,19 @@ fun QuickInputSection(
                                         }
                                     }
                                 }
-                            }
-                        }
+                                    } // key(chips)
+                                } // pagesWithChips.forEach
+                            } // else
+                        } // 自由橫向滾動 Row
 
                         if (hasIndicator) {
                             Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                val safeCurrent = pagerState.currentPage.coerceIn(0, (pagesWithChips.size - 1).coerceAtLeast(0))
+                                val safeCurrent = remember(chipScrollState.value, pageWidthPx, pagesWithChips.size) {
+                                    if (pageWidthPx <= 0f) 0
+                                    else (chipScrollState.value / pageWidthPx).roundToInt()
+                                        .coerceIn(0, (pagesWithChips.size - 1).coerceAtLeast(0))
+                                }
                                 repeat(pagesWithChips.size) { i ->
                                     val isSelected = safeCurrent == i
                                     Box(Modifier
