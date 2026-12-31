@@ -134,6 +134,20 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) { prefs.edit().putString("compare_month_b", v).apply() }
     }
 
+    // ★ 73.71 比較頁年份選擇器：獨立於所選月份，用嚟瀏覽往年；預設跟 A 月所屬年份
+    private val _compareViewYear = MutableStateFlow(
+        getTimestampMeta(System.currentTimeMillis()).year
+    )
+    val compareViewYear: StateFlow<Int> = _compareViewYear.asStateFlow()
+
+    fun setCompareViewYear(year: Int) {
+        if (year <= 0 || year == _compareViewYear.value) return
+        _compareViewYear.value = year
+        viewModelScope.launch(Dispatchers.IO) {
+            prefs.edit().putInt("compare_view_year", year).apply()
+        }
+    }
+
     fun updateLastSavedCategory(category: String) {
         _lastSavedCategory.value = category
         viewModelScope.launch(Dispatchers.IO) {
@@ -267,6 +281,11 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
             _lastSavedCategory.value = savedCategory
             _compareMonthA.value = savedMonthA
             _compareMonthB.value = savedMonthB
+            // 年份選擇器：優先讀上次選擇，否則跟返 A 月所屬年份（例如 A 月係舊年）
+            val savedViewYear = prefs.getInt("compare_view_year", 0).takeIf { it > 0 }
+            val monthAYear = savedMonthA.substringBefore("-").toIntOrNull()
+            _compareViewYear.value = savedViewYear ?: monthAYear
+                ?: getTimestampMeta(System.currentTimeMillis()).year
             _hiddenQuickNotes.value = savedHidden
         }
 
@@ -781,6 +800,23 @@ internal fun computeCompareUiState(records: List<Record>, monthA: String, monthB
     val currentYear = nowMeta.year
     val currentMonthNum = nowMeta.month
     val monthlyKeysThisYear = (1..currentMonthNum).map { m -> "$currentYear-${pad2(m)}" }
+
+    // ★ 73.71 年份選擇器範圍：實際有記錄嘅年份、所選月份年份、當前年份；
+    // 最早記錄前預留一年，等用家可以睇埋冇記錄嘅歷史月份（數字會係 0）
+    val recordYears = records.mapNotNull {
+        getTimestampMeta(it.timestamp).year.takeIf { y -> y in 1900..currentYear }
+    }.toSet()
+    val selectedYears = listOf(monthA, monthB).mapNotNull {
+        it.substringBefore("-").toIntOrNull()?.takeIf { y -> y in 1900..currentYear }
+    }
+    val earliestRecordYear = recordYears.minOrNull()
+    val availableYears = (
+        recordYears + selectedYears + currentYear +
+            (earliestRecordYear?.minus(1)?.takeIf { it >= 1900 }?.let { setOf(it) } ?: emptySet())
+        )
+        .distinct()
+        .sortedDescending()
+
     val histogramData = EXPENSE_CATEGORIES.associateWith { cat ->
         monthlyKeysThisYear.map { key -> sumLocal(cat, key) }
     }
@@ -794,6 +830,7 @@ internal fun computeCompareUiState(records: List<Record>, monthA: String, monthB
         balanceA = incomeA - totalExpenseA, balanceB = incomeB - totalExpenseB,
         histogramData = histogramData,
         monthlyKeysThisYear = monthlyKeysThisYear,
+        availableYears = availableYears,
     )
 }
 
