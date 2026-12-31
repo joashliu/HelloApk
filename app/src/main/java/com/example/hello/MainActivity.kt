@@ -92,6 +92,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.haze
+import dev.chrisbanes.haze.hazeChild
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -3527,7 +3531,11 @@ LaunchedEffect(showKeyboard) {
         WindowInsets.safeDrawing.asPaddingValues()
             .calculateLeftPadding(androidx.compose.ui.platform.LocalLayoutDirection.current) + 16.dp
     } else 0.dp
+    // ★ 73.75 FAB 液態玻璃：Haze 即時背景模糊（僅 Android 12+），低版本用靜態漸層降級
+    val fabBackdropSupported = Build.VERSION.SDK_INT >= 31
+    val fabHazeState = remember { HazeState() }
     Box(Modifier.fillMaxSize().background(SURFACE_BG)
+        .then(if (fabBackdropSupported) Modifier.haze(fabHazeState) else Modifier)
         .onSizeChanged { rootHeightPx = it.height.toFloat() }) {
 
         // ★ 73.34 還款橫幅全寬（橫屏唔再畀左 padding 同右導航欄收窄）
@@ -3942,6 +3950,7 @@ LaunchedEffect(showKeyboard) {
                 quickInputScrollToFirstTrigger++
             },
             voiceLaunchToken = voiceLaunchToken,
+            hazeState = fabHazeState,
             keyboardState = keyboardState,
             onKeyboardStateChange = { newState ->
                 if (newState.amountText != keyboardState.amountText) {
@@ -4405,6 +4414,7 @@ private fun BoxScope.KeyboardAndFabLayer(
     onFabTap: () -> Unit,
     onVoiceResult: (note: String, amount: Double?) -> Unit = { _, _ -> },
     voiceLaunchToken: Int = 0,
+    hazeState: HazeState = remember { HazeState() },
     keyboardState: KeyboardState,
     onKeyboardStateChange: (KeyboardState) -> Unit,
     onKeyboardDismiss: () -> Unit,
@@ -4740,6 +4750,7 @@ private fun BoxScope.KeyboardAndFabLayer(
             onFabTap = onFabTap,
             onVoiceResult = wrappedOnVoiceResult,
             voiceLaunchToken = voiceLaunchToken,
+            hazeState = hazeState,
             modifier = Modifier.align(Alignment.BottomEnd)
         )
 
@@ -4870,6 +4881,7 @@ private fun AnimatedFabLayer(
     onFabTap: () -> Unit,
     onVoiceResult: (note: String, amount: Double?) -> Unit = { _, _ -> },
     voiceLaunchToken: Int = 0,
+    hazeState: HazeState = remember { HazeState() },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -5028,11 +5040,16 @@ private fun AnimatedFabLayer(
         }
 
         val fabSizePx = with(LocalDensity.current) { 56.dp.toPx() }
+        // ★ 73.75 Android 12+ 用 Haze 即時模糊背後內容；低版本無 RenderEffect 模糊，
+        // 改用較實色嘅漸層玻璃，避免文字直接透過圓盤造成混亂。
+        val backdropBlurSupported = Build.VERSION.SDK_INT >= 31
         val fabEdgeBrush = Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = if (fabPressed) 1f else 0.92f),
-                Color.White.copy(alpha = 0.58f),
-                BRAND_PRIMARY.copy(alpha = if (fabPressed) 0.34f else 0.20f)
+                // 左上微微暖紅、右下微微冷藍，模擬玻璃邊緣色散（輕微，唔好變彩虹）
+                Color(0xFFFFE3E3).copy(alpha = if (fabPressed) 0.85f else 0.62f),
+                Color.White.copy(alpha = if (fabPressed) 0.95f else 0.82f),
+                Color(0xFFE4EEFF).copy(alpha = 0.55f),
+                Color(0xFFBFE6FF).copy(alpha = if (fabPressed) 0.55f else 0.34f)
             ),
             start = Offset.Zero,
             end = Offset(fabSizePx, fabSizePx)
@@ -5040,6 +5057,20 @@ private fun AnimatedFabLayer(
         Box(
             modifier = Modifier
                 .size(56.dp)
+                .then(
+                    if (backdropBlurSupported) {
+                        Modifier.hazeChild(
+                            state = hazeState,
+                            shape = CircleShape,
+                            style = HazeStyle(
+                                tint = Color.White.copy(alpha = if (fabPressed) 0.20f else 0.13f),
+                                blurRadius = 26.dp
+                            )
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
                 .onGloballyPositioned { c ->
                     FabBoundsState.centerRootState.value = c.positionInRoot() + androidx.compose.ui.geometry.Offset(c.size.width/2f, c.size.height/2f)
                     FabBoundsState.sizePxState.floatValue = c.size.width.toFloat()
@@ -5057,13 +5088,22 @@ private fun AnimatedFabLayer(
                 )
                 .clip(CircleShape)
                 .drawBehind {
+                    // 有即時背景模糊時，底色要夠透，先睇到後面嘅模糊內容；
+                    // 低版本無模糊，則保留較實嘅磨砂漸層，避免文字直接透過。
+                    val topA = if (backdropBlurSupported) {
+                        if (fabPressed) 0.42f else 0.32f
+                    } else {
+                        if (fabPressed) 0.82f else 0.72f
+                    }
+                    val midA = if (backdropBlurSupported) 0.22f else 0.52f
+                    val botA = if (backdropBlurSupported) 0.16f else 0.42f
                     // 玻璃本體：上亮下深，保留通透感而唔係純白實心。
                     drawCircle(
                         brush = Brush.verticalGradient(
                             listOf(
-                                Color.White.copy(alpha = if (fabPressed) 0.82f else 0.72f),
-                                Color.White.copy(alpha = 0.52f),
-                                Color(0xFFE9EEF8).copy(alpha = 0.42f)
+                                Color.White.copy(alpha = topA),
+                                Color.White.copy(alpha = midA),
+                                Color(0xFFE9EEF8).copy(alpha = botA)
                             )
                         )
                     )
@@ -5092,13 +5132,25 @@ private fun AnimatedFabLayer(
                     )
                     // 頂左弧形內反光，令圓邊有玻璃厚度。
                     drawArc(
-                        color = Color.White.copy(alpha = 0.42f),
+                        color = Color.White.copy(alpha = if (fabPressed) 0.60f else 0.48f),
                         startAngle = 202f,
                         sweepAngle = 68f,
                         useCenter = false,
                         topLeft = Offset(2.5.dp.toPx(), 2.5.dp.toPx()),
                         size = Size(size.width - 5.dp.toPx(), size.height - 5.dp.toPx()),
                         style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx())
+                    )
+                    // 底部內側陰影/反射，加強圓盤厚度同折射層次（唔係實心灰邊）。
+                    drawArc(
+                        color = Color(0xFF1B2436).copy(
+                            alpha = if (backdropBlurSupported) 0.10f else 0.18f
+                        ),
+                        startAngle = 24f,
+                        sweepAngle = 132f,
+                        useCenter = false,
+                        topLeft = Offset(2.5.dp.toPx(), 2.5.dp.toPx()),
+                        size = Size(size.width - 5.dp.toPx(), size.height - 5.dp.toPx()),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx())
                     )
                 }
                 .border(1.2.dp, fabEdgeBrush, CircleShape) // ★ 漸層折射邊，取代單調純白描邊

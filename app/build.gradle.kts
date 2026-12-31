@@ -16,8 +16,8 @@ android {
         applicationId = "com.example.hello"
         minSdk = 24
         targetSdk = 35
-        versionCode = 335
-        versionName = "73.74"
+        versionCode = 336
+        versionName = "73.75"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -128,8 +128,10 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:33.5.1"))
     implementation("com.google.firebase:firebase-firestore-ktx")
 
-    // ============ Haze (日期 Header 背景模糊) ============
-
+    // ============ Haze (FAB 即時背景模糊 / 擬真玻璃) ============
+    // 0.6.x 對應 Kotlin 1.9 / Compose 1.7（2.x 要 compileSdk 37+、Compose 1.13，暫不相容）。
+    // 實際背景模糊只在 Android 12+（API 31，RenderEffect）生效；低版本由 Compose 漸層玻璃降級。
+    implementation("dev.chrisbanes.haze:haze:0.6.2")
     // ============ Coil (圖片載入) ============
     implementation("io.coil-kt:coil-compose:2.7.0")
 
