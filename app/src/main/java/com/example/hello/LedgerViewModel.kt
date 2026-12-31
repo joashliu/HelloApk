@@ -774,6 +774,20 @@ internal fun computeLedgerUiState(
     )
 }
 
+/**
+ * 比較頁年份選擇器：只保留實際有記錄、且年份合理（1900..currentYear）嘅年份，
+ * 由新到舊排序。唔會預留最早記錄前一年、唔會強制加入當前年份，
+ * 亦唔會因為已選 A/B 月份殘留而加入無記錄年份。
+ *
+ * 注意：已選嘅 A/B 月份字串（monthA/monthB）由 ViewModel 狀態保留，
+ * 唔會因為年份唔喺可選列表而被靜默重置；呢個函式只負責「可選年份」。
+ */
+internal fun computeCompareAvailableYears(years: Collection<Int>, currentYear: Int): List<Int> =
+    years
+        .filter { it in 1900..currentYear }
+        .distinct()
+        .sortedDescending()
+
 internal fun computeCompareUiState(records: List<Record>, monthA: String, monthB: String): CompareUiState {
     val categoryMonthSum = HashMap<String, HashMap<String, Double>>()
     for (r in records) {
@@ -801,21 +815,14 @@ internal fun computeCompareUiState(records: List<Record>, monthA: String, monthB
     val currentMonthNum = nowMeta.month
     val monthlyKeysThisYear = (1..currentMonthNum).map { m -> "$currentYear-${pad2(m)}" }
 
-    // ★ 73.71 年份選擇器範圍：實際有記錄嘅年份、所選月份年份、當前年份；
-    // 最早記錄前預留一年，等用家可以睇埋冇記錄嘅歷史月份（數字會係 0）
+    // ★ 73.81 比較頁年份選擇器：只列「實際有記錄」嘅年份。
+    // 不再預留最早記錄前一年（睇冇記錄嘅歷史月）、唔強制加入當前年份；
+    // 已選 A/B 月份所屬年份亦唔會僅因 monthA/monthB state 殘留而變成可選年。
+    // A/B 月份本身由 _compareMonthA/_compareMonthB 保留，呢度只係計年份列表，唔會改寫選擇。
     val recordYears = records.mapNotNull {
-        getTimestampMeta(it.timestamp).year.takeIf { y -> y in 1900..currentYear }
+        getTimestampMeta(it.timestamp).year
     }.toSet()
-    val selectedYears = listOf(monthA, monthB).mapNotNull {
-        it.substringBefore("-").toIntOrNull()?.takeIf { y -> y in 1900..currentYear }
-    }
-    val earliestRecordYear = recordYears.minOrNull()
-    val availableYears = (
-        recordYears + selectedYears + currentYear +
-            (earliestRecordYear?.minus(1)?.takeIf { it >= 1900 }?.let { setOf(it) } ?: emptySet())
-        )
-        .distinct()
-        .sortedDescending()
+    val availableYears = computeCompareAvailableYears(recordYears, currentYear)
 
     val histogramData = EXPENSE_CATEGORIES.associateWith { cat ->
         monthlyKeysThisYear.map { key -> sumLocal(cat, key) }

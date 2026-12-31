@@ -15910,6 +15910,14 @@ fun CompareContent(
     // 歷史年份回傳 1–12 月，當前年份只到現時月份
     val currentYearNow = getTimestampMeta(System.currentTimeMillis()).year
     val effectiveViewYear = if (viewYear > 0) viewYear else currentYearNow
+    // ★ 73.81 年份下拉只列實際有記錄年份。若目前瀏覽年已唔喺可選列表
+    // （例如今年尚無記錄，或 A/B 所屬年份冇記錄），將月份網格收斂到最近一個
+    // 有記錄年份。只改瀏覽年，唔會改寫已選 A/B 月份；列表空白時 YearDropdown 會隱藏。
+    LaunchedEffect(availableYears, effectiveViewYear) {
+        if (availableYears.isNotEmpty() && effectiveViewYear !in availableYears) {
+            onYearChange(availableYears.first())
+        }
+    }
     val monthlyKeysThisYear = remember(effectiveViewYear) { monthKeysForYear(effectiveViewYear) }
     val histogramData = remember(categoryMonthSum, monthlyKeysThisYear) {
         EXPENSE_CATEGORIES.associateWith { cat ->
