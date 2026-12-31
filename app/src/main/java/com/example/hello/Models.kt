@@ -207,6 +207,8 @@ data class CompareUiState(
     val balanceB: Double = 0.0,
     val histogramData: Map<String, List<Double>> = emptyMap(),
     val monthlyKeysThisYear: List<String> = emptyList(),
+    /** 比較頁年份選擇器：由實際記錄年份（預留早一年）＋選取月份年份＋當前年份組成，遞減排序 */
+    val availableYears: List<Int> = emptyList(),
 )
 
 @Immutable

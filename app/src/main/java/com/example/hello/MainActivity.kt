@@ -1509,12 +1509,23 @@ fun shiftMonthKey(key: String, delta: Int): String {
     return "$newY-${pad2(newM)}"
 }
 
-fun formatMonthLabel(ym: String): String {
+fun formatMonthLabel(ym: String, alwaysShowYear: Boolean = false): String {
     val p = ym.split("-"); if (p.size != 2) return ym
     val y = p[0].toIntOrNull() ?: return ym
     val m = p[1].toIntOrNull() ?: return ym
     getTodayStartMillis()
-    return if (y == cachedCurrentYear) "${m}月" else "${y % 100}年${m}月"
+    return if (!alwaysShowYear && y == cachedCurrentYear) "${m}月" else "${y % 100}年${m}月"
+}
+
+/**
+ * 某一年可供選擇嘅月份 key（YYYY-MM）：
+ * 當前年份只到現時月份（同舊有行為一致），歷史年份返回 1–12 月。
+ */
+fun monthKeysForYear(year: Int, nowMillis: Long = System.currentTimeMillis()): List<String> {
+    if (year <= 0) return emptyList()
+    val meta = getTimestampMeta(nowMillis)
+    val lastMonth = if (year == meta.year) meta.month else 12
+    return (1..lastMonth).map { m -> "$year-${pad2(m)}" }
 }
 
 fun formatDateHeader(dateKey: String): String {
@@ -3657,6 +3668,7 @@ LaunchedEffect(showKeyboard) {
                     Box(Modifier.widthIn(max = 920.dp).fillMaxHeight().align(Alignment.TopCenter).padding(top = pageTopInsetDp).pageTransitionLayer(1)) {
                         val compareMonthA by vm.compareMonthA.collectAsStateWithLifecycle()
                         val compareMonthB by vm.compareMonthB.collectAsStateWithLifecycle()
+                        val compareViewYear by vm.compareViewYear.collectAsStateWithLifecycle()
                         val compareUi by vm.compareUiState.collectAsStateWithLifecycle()
                         CompareContent(
                             isActive = currentPage == 1,
@@ -3675,6 +3687,9 @@ LaunchedEffect(showKeyboard) {
                                 vm.setCompareMonthB(newB)
                                 if (newA != compareMonthA) vm.setCompareMonthA(newA)
                             },
+                            viewYear = compareViewYear,
+                            availableYears = compareUi.availableYears,
+                            onYearChange = { vm.setCompareViewYear(it) },
                             onAddClick = { goLedgerAndAdd { openKeyboardForNew() } }
                         )
                     }
@@ -15723,6 +15738,9 @@ fun CompareContent(
     onMonthAChange: (String) -> Unit,
     selectedMonthB: String,
     onMonthBChange: (String) -> Unit,
+    viewYear: Int = 0,
+    availableYears: List<Int> = emptyList(),
+    onYearChange: (Int) -> Unit = {},
     onAddClick: () -> Unit,
 ) {
     // 首次進入唔播動畫
@@ -15741,8 +15759,23 @@ fun CompareContent(
     val incomeB = compareUi.incomeB
     val balanceA = compareUi.balanceA
     val balanceB = compareUi.balanceB
-    val histogramData = compareUi.histogramData
-    val monthlyKeysThisYear = compareUi.monthlyKeysThisYear
+    // ★ 73.71 年份選擇器：月份選單、迷你柱圖、全年模式都跟所選年份；
+    // 歷史年份回傳 1–12 月，當前年份只到現時月份
+    val currentYearNow = getTimestampMeta(System.currentTimeMillis()).year
+    val effectiveViewYear = if (viewYear > 0) viewYear else currentYearNow
+    val monthlyKeysThisYear = remember(effectiveViewYear) { monthKeysForYear(effectiveViewYear) }
+    val histogramData = remember(categoryMonthSum, monthlyKeysThisYear) {
+        EXPENSE_CATEGORIES.associateWith { cat ->
+            monthlyKeysThisYear.map { key -> sumLocal(cat, key) }
+        }
+    }
+    // 所選月份唔屬於目前瀏覽年份時（例如 A=舊年、B=今年），標籤要強制顯示年份，避免淨係見到「1月」
+    val forceYearA = remember(selectedMonthA, effectiveViewYear) {
+        selectedMonthA.substringBefore("-").toIntOrNull()?.let { it != effectiveViewYear } ?: false
+    }
+    val forceYearB = remember(selectedMonthB, effectiveViewYear) {
+        selectedMonthB.substringBefore("-").toIntOrNull()?.let { it != effectiveViewYear } ?: false
+    }
     // ★ 73.40 全年模式：任何月份有類別支出就show（例如旅遊只喺某月有），
     // 唔沿用兩月 displayCategories 隱藏嗰行；兩月模式照舊
     val yearCategories = compareUi.sortedCategories.filter { cat ->
@@ -15819,6 +15852,8 @@ fun CompareContent(
         if (monthlyKeysThisYear.isEmpty()) return@LaunchedEffect
 
         val nowMeta = getTimestampMeta(System.currentTimeMillis())
+        // 瀏覽歷史年份時唔好自動滾到「現時月份」，保留用家自己嘅滾動位置
+        if (effectiveViewYear != nowMeta.year) return@LaunchedEffect
         val monthIdx = monthlyKeysThisYear.indexOfFirst {
             it.substringAfter("-").toIntOrNull() == nowMeta.month
         }
@@ -15863,6 +15898,13 @@ fun CompareContent(
                     .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
+                // ★ 73.71 左上角年份選擇器（截圖紅圈位），可睇往年月份
+                YearDropdown(
+                    value = effectiveViewYear,
+                    years = availableYears,
+                    onChange = onYearChange,
+                    modifier = Modifier.align(Alignment.CenterStart)
+                )
                 // Liquid Glass Toggle（同導航欄藥丸同一套）：折射、擠壓膨脹、
                 // 高光跟手指、放手彈返，冇 ripple 水波變色
                 CompareModeButton(showAllMonths, { showAllMonths = !showAllMonths }, Modifier.size(width = 64.dp, height = 44.dp))
@@ -15901,6 +15943,15 @@ fun CompareContent(
                                     .padding(horizontal = 10.dp, vertical = if (isLandscapeCompare) 4.dp else 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                // 橫屏沒有頂部 toggle 列，年份選擇器放月份表頭最前；直屏已在頂部列
+                                if (isLandscapeCompare) {
+                                    YearDropdown(
+                                        value = effectiveViewYear,
+                                        years = availableYears,
+                                        onChange = onYearChange
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                }
                                 Text(
                                     "類別",
                                     Modifier.weight(1.0f),
@@ -15917,7 +15968,8 @@ fun CompareContent(
                                     MonthDropdown(
                                         value = selectedMonthA,
                                         months = monthlyKeysThisYear,
-                                        onChange = { onMonthAChange(it) }
+                                        onChange = { onMonthAChange(it) },
+                                        forceShowYear = forceYearA
                                     )
                                 }
                                 Spacer(Modifier.width(6.dp))
@@ -15929,7 +15981,8 @@ fun CompareContent(
                                     MonthDropdown(
                                         value = selectedMonthB,
                                         months = monthlyKeysThisYear,
-                                        onChange = { onMonthBChange(it) }
+                                        onChange = { onMonthBChange(it) },
+                                        forceShowYear = forceYearB
                                     )
                                 }
                             }
@@ -16101,6 +16154,15 @@ fun CompareContent(
                                     .padding(vertical = if (isLandscapeCompare) 4.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                // 橫屏全年模式：頂部無 toggle 列，年份選擇器放表頭；直屏已在頂部列
+                                if (isLandscapeCompare) {
+                                    YearDropdown(
+                                        value = effectiveViewYear,
+                                        years = availableYears,
+                                        onChange = onYearChange
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                }
                                 Text(
                                     "類別",
                                     Modifier.width(catColW).padding(start = 10.dp),
@@ -16410,9 +16472,9 @@ private fun CompareModeButton(allMonths: Boolean, onToggle: () -> Unit, modifier
 
 @Composable
 fun MonthDropdown(value: String, months: List<String>, onChange: (String) -> Unit,
-                  modifier: Modifier = Modifier) {
+                  modifier: Modifier = Modifier, forceShowYear: Boolean = false) {
     var expanded by remember { mutableStateOf(false) }
-    val labelText = remember(value) { formatMonthLabel(value) }
+    val labelText = remember(value, forceShowYear) { formatMonthLabel(value, alwaysShowYear = forceShowYear) }
     Box(modifier) {
         Surface(onClick = { expanded = true }, shape = RoundedCornerShape(10.dp),
             color = SURFACE_CARD) {
@@ -16435,6 +16497,40 @@ fun MonthDropdown(value: String, months: List<String>, onChange: (String) -> Uni
                 DropdownMenuItem(
                     text = { Text(formatMonthLabel(m), fontSize = 15.sp) },
                     onClick = { onChange(m); expanded = false }
+                )
+            }
+        }
+    }
+}
+
+// ★ 73.71 比較頁年份選擇器：風格同 MonthDropdown 一致，用嚟瀏覽非當前年份
+@Composable
+fun YearDropdown(value: Int, years: List<Int>, onChange: (Int) -> Unit,
+                 modifier: Modifier = Modifier) {
+    if (years.isEmpty()) return
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Surface(onClick = { expanded = true }, shape = RoundedCornerShape(10.dp),
+            color = SURFACE_CARD) {
+            Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("${value}年", fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold, color = BRAND_PRIMARY)
+                Spacer(Modifier.width(3.dp))
+                Icon(Icons.Default.ArrowDropDown, "選擇年份",
+                    tint = BRAND_PRIMARY, modifier = Modifier.size(18.dp))
+            }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            shape = RoundedCornerShape(14.dp),
+            containerColor = SURFACE_CARD
+        ) {
+            years.forEach { y ->
+                DropdownMenuItem(
+                    text = { Text("${y}年", fontSize = 15.sp) },
+                    onClick = { onChange(y); expanded = false }
                 )
             }
         }
