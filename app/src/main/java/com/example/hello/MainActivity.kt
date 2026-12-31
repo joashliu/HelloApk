@@ -13918,9 +13918,10 @@ fun DayHeader(
 ) {
     val parsed = parseDateHeader(dateKey)
     val currentYear = remember { getTimestampMeta(System.currentTimeMillis()).year }
-    val dayStr = if (parsed != null) pad2(parsed.day) else dateKey
-    val monthStr = if (parsed != null) "${parsed.month}月" else ""
-    val weekStr = if (parsed != null) (if (parsed.dayTag == "今日") "今日" else "週${parsed.weekdayChar}") else ""
+    // ★ 73.74 自然日期格式「X月X日」，不再用超大日子數字置左、月份另排
+    val dateText = if (parsed != null) "${parsed.month}月${parsed.day}日" else dateKey
+    // 次要資訊：週幾；今日唔再喺下方重複「今日」（相對日期 chip 已顯示）
+    val weekText = parsed?.let { "週${it.weekdayChar}" } ?: ""
     val incStr = if (income > 0) "+$${formatAmountNoDecimal(income)}" else ""
     val expStr = if (expense > 0) "-$${formatAmountNoDecimal(expense)}" else ""
     val isToday = parsed?.dayTag == "今日"
@@ -13931,84 +13932,97 @@ fun DayHeader(
     val isFutureYear = parsed != null && parsed.year > currentYear
 
     Row(
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier.fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(modifier = Modifier.width(46.dp), contentAlignment = Alignment.CenterStart) {
-                Row {
-                    dayStr.forEach { char ->
+        // 左邊日期 block：weight(1f) 可收縮，金額固定喺右，兩者唔會重疊
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.Center
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = dateText,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (isToday) BRAND_PRIMARY else TEXT_PRIMARY,
+                    letterSpacing = (-0.3).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+
+                // 相對日期 chip 緊貼日期文字右側（日期 block 內），唔再放中間或下方
+                if (relativeTag != null) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(tagBgColor)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Text(
-                            text = char.toString(),
-                            fontSize = 34.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = if (isToday) BRAND_PRIMARY else TEXT_PRIMARY,
-                            letterSpacing = (-1).sp,
-                            style = TextStyle(fontFeatureSettings = "tnum")
+                            text = relativeTag,
+                            fontSize = 10.5.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = tagFgColor,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
-            }
 
-            if (relativeTag != null) {
-                Spacer(modifier = Modifier.width(6.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(tagBgColor)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = relativeTag,
-                        fontSize = 11.sp,
-                        lineHeight = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = tagFgColor,
-                        maxLines = 1,
-                        softWrap = false
+                if (onClick != null) {
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Icon(
+                        Icons.Default.KeyboardArrowDown,
+                        "跳去日期",
+                        tint = TEXT_SECONDARY,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
 
-            if (monthStr.isNotEmpty()) {
-                Spacer(modifier = Modifier.width(4.dp))
-                Column(verticalArrangement = Arrangement.Center) {
-                    Text(monthStr, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                        color = if (isToday) BRAND_PRIMARY else TEXT_SECONDARY)
-                    Spacer(Modifier.height(1.dp))
-                    Text(weekStr, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                        color = if (isToday) BRAND_PRIMARY else TEXT_SECONDARY)
+            // 次要資訊：週幾＋年份（低對比小字），唔同主行爭位
+            if (weekText.isNotEmpty() || showYearBadge) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (weekText.isNotEmpty()) {
+                        Text(
+                            weekText,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TEXT_SECONDARY,
+                            maxLines = 1
+                        )
+                    }
+                    if (showYearBadge && parsed != null) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        YearBadge(year = parsed.year, isFutureYear = isFutureYear)
+                    }
                 }
-            }
-
-            if (showYearBadge && parsed != null) {
-                Spacer(modifier = Modifier.width(8.dp))
-                YearBadge(year = parsed.year, isFutureYear = isFutureYear)
-            }
-            if (onClick != null) {
-                Spacer(modifier = Modifier.width(2.dp))
-                Icon(Icons.Default.KeyboardArrowDown, "跳去日期", tint = TEXT_SECONDARY, modifier = Modifier.size(18.dp))
             }
         }
 
-        Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.width(12.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (income > 0) {
                 Column(horizontalAlignment = Alignment.End) {
                     Text("收入", fontSize = 10.sp, color = TEXT_SECONDARY, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(2.dp))
-                    Text(incStr, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = COLOR_INCOME)
+                    Text(incStr, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = COLOR_INCOME, maxLines = 1)
                 }
             }
             if (expense > 0) {
                 Column(horizontalAlignment = Alignment.End) {
                     Text("支出", fontSize = 10.sp, color = TEXT_SECONDARY, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(2.dp))
-                    Text(expStr, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = COLOR_EXPENSE)
+                    Text(expStr, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = COLOR_EXPENSE, maxLines = 1)
                 }
             }
         }
