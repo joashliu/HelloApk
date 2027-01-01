@@ -2170,7 +2170,7 @@ fun LightweightEntryApp(
             )
         }
         val savedRate = keyboardState.exchangeRateText.toDoubleOrNull()?.takeIf { it > 0.0 }
-            ?: DEFAULT_JPY_HKD_RATE
+            ?: DEFAULT_JPY_HKD_RATE.toDouble()
         val amt = if (usedCurrency == JPY_CURRENCY) inputAmt * savedRate else inputAmt
         val savedOriginalAmount = if (usedCurrency == JPY_CURRENCY) inputAmt else 0.0
         val savedExchangeRateText = if (usedCurrency == JPY_CURRENCY) keyboardState.exchangeRateText else ""
@@ -3559,7 +3559,7 @@ LaunchedEffect(showKeyboard) {
             )
         }
         val savedRate = keyboardState.exchangeRateText.toDoubleOrNull()?.takeIf { it > 0.0 }
-            ?: DEFAULT_JPY_HKD_RATE
+            ?: DEFAULT_JPY_HKD_RATE.toDouble()
         val amt = if (usedCurrency == JPY_CURRENCY) inputAmt * savedRate else inputAmt
         val savedOriginalAmount = if (usedCurrency == JPY_CURRENCY) inputAmt else 0.0
         val savedExchangeRateText = if (usedCurrency == JPY_CURRENCY) keyboardState.exchangeRateText else ""
