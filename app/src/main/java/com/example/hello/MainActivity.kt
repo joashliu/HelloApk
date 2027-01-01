@@ -4875,46 +4875,6 @@ private fun BoxScope.KeyboardAndFabLayer(
     }
 }
 
-// ★ 73.78 FAB 真折射 PoC（API33+）：輸入係 Haze 擷取到嘅 FAB 後方畫面（inputShader），
-// 只喺外圍邊緣帶依距離/法線做 UV 位移、輕微放大同 RGB 色散；中央 smoothstep 後位移為 0，
-// 保持清晰透視，唔做全圓 blur。邊緣強度/色散係經驗值，實機需微調。
-private const val FAB_EDGE_REFRACTION_SHADER = """
-uniform shader inputShader;
-uniform float2 size;
-uniform float edgeStrength;
-half4 main(float2 fragCoord) {
-    float2 c = size * 0.5;
-    float2 p = fragCoord - c;
-    float r = length(p);
-    float radius = max(size.x * 0.5, 1.0);
-    float rn = clamp(r / radius, 0.0, 1.0);
-    // 中央約 46% 半徑內完全不折射，向外逐步增強，令中央透視清晰。
-    float edge = smoothstep(0.46, 1.0, rn);
-    float2 n = r > 0.0001 ? p / r : float2(0.0);
-    float bend = edge * edge * edgeStrength;
-    float2 uv = fragCoord + n * bend;
-    float disp = edge * 1.8;
-    half4 col;
-    col.r = inputShader.eval(uv + n * disp).r;
-    col.g = inputShader.eval(uv).g;
-    col.b = inputShader.eval(uv - n * disp).b;
-    col.a = 1.0;
-    return col;
-}
-"""
-
-@androidx.annotation.RequiresApi(33)
-private fun createFabRefractionEffect(sizePx: Float): androidx.compose.ui.graphics.RenderEffect {
-    val shader = android.graphics.RuntimeShader(FAB_EDGE_REFRACTION_SHADER)
-    shader.setFloatUniform("size", sizePx, sizePx)
-    shader.setFloatUniform("edgeStrength", 11f)
-    // 第二個參數必須同 shader 入面嘅 `uniform shader inputShader;` 對應。
-    // Compose graphicsLayer 要 Compose 包裝型別，故轉換 framework RenderEffect。
-    return android.graphics.RenderEffect
-        .createRuntimeShaderEffect(shader, "inputShader")
-        .asComposeRenderEffect()
-}
-
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun AnimatedFabLayer(
@@ -5082,6 +5042,12 @@ private fun AnimatedFabLayer(
         }
 
         val fabSizePx = with(LocalDensity.current) { 56.dp.toPx() }
+        // 73.85：折射參數按 56dp 實際 px＋密度校準（色散/內彎用 dp 換算），
+        // 不再用固定 px，避免高密度機邊緣位移細到睇唔到。
+        val fabDensity = LocalDensity.current.density
+        val fabLensParams = remember(fabDensity) {
+            computeFabLensParams(56f, fabDensity)
+        }
         // ★ 73.78 FAB 清晰玻璃：API33+ 真背景取樣＋邊緣 AGSL 折射（見層 1），
         // API24-32 用近乎透明漸層＋邊緣光學降級；中央都唔會係灰磨砂圓餅。
         val fabEdgeBrush = Brush.linearGradient(
@@ -5123,7 +5089,7 @@ private fun AnimatedFabLayer(
             contentAlignment = Alignment.Center
         ) {
             val refractionEffect = if (Build.VERSION.SDK_INT >= 33) {
-                remember(fabSizePx) { createFabRefractionEffect(fabSizePx) }
+                remember(fabLensParams) { createFabLensEffect(fabLensParams) }
             } else {
                 null
             }
