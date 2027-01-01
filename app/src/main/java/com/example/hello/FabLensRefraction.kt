@@ -121,12 +121,20 @@ half4 main(float2 fragCoord) {
 }
 """
 
+/** 建立結果：effect 為 null 時帶具體錯誤，供診斷/降級。 */
+data class FabLensBuild(
+    val effect: RenderEffect?,
+    val error: Throwable?,
+) {
+    val succeeded: Boolean get() = effect != null
+}
+
 /**
- * 建立 FAB 折射 RenderEffect。API33+ 先有 RuntimeShader；
- * 任何編譯/制服設定失敗都回傳 null，由呼叫端走清晰玻璃降級，唔會令 FAB 崩潰。
+ * 建立 FAB 折射 RenderEffect，並保留失敗原因（不只寫 log）。
+ * 任何編譯/制服設定失敗都回傳 effect=null，由呼叫端走清晰玻璃降級，唔會令 FAB 崩潰。
  */
 @RequiresApi(33)
-fun createFabLensEffect(params: FabLensParams): RenderEffect? =
+fun buildFabLensEffect(params: FabLensParams): FabLensBuild =
     try {
         val shader = RuntimeShader(FAB_LENS_SHADER)
         shader.setFloatUniform("size", params.sizePx, params.sizePx)
@@ -135,12 +143,11 @@ fun createFabLensEffect(params: FabLensParams): RenderEffect? =
         shader.setFloatUniform("chromaPx", params.chromaPx)
         shader.setFloatUniform("bendPx", params.bendPx)
         shader.setFloatUniform("rimStrength", params.rimStrength)
-        AndroidRenderEffect
+        val effect = AndroidRenderEffect
             .createRuntimeShaderEffect(shader, "inputShader")
             .asComposeRenderEffect()
             .also {
-                // 73.87：自動記錄實際命中嘅 API/密度/參數，方便日後唔使靠用家手動 log
-                // 都能判斷係咪走咗 AGSL 路徑；只喺建立成功時打一次。
+                // 只喺建立成功時打一次，記錄實際密度/參數，方便判斷係咪走咗 AGSL 路徑。
                 Log.i(
                     "FabLens",
                     "AGSL refraction active: api=${android.os.Build.VERSION.SDK_INT}, " +
@@ -148,7 +155,13 @@ fun createFabLensEffect(params: FabLensParams): RenderEffect? =
                         "bendPx=${params.bendPx}, mag=${params.mag}"
                 )
             }
+        FabLensBuild(effect, null)
     } catch (t: Throwable) {
         Log.w("FabLens", "refraction effect unavailable, fallback to clear glass", t)
-        null
+        FabLensBuild(null, t)
     }
+
+/** 向後相容：只取 RenderEffect。 */
+@RequiresApi(33)
+fun createFabLensEffect(params: FabLensParams): RenderEffect? =
+    buildFabLensEffect(params).effect

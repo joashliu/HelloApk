@@ -5048,6 +5048,28 @@ private fun AnimatedFabLayer(
         val fabLensParams = remember(fabDensity) {
             computeFabLensParams(56f, fabDensity)
         }
+        // 73.88：建立結果同 Haze 註冊區域寫入診斷狀態，設定頁可截圖/複製，唔使靠 logcat。
+        val fabLensBuild = remember(fabLensParams) {
+            if (Build.VERSION.SDK_INT >= 33) buildFabLensEffect(fabLensParams)
+            else FabLensBuild(null, null)
+        }
+        LaunchedEffect(fabLensBuild) {
+            FabLensDiagnostics.markEffect(
+                density = fabDensity,
+                created = fabLensBuild.succeeded,
+                error = fabLensBuild.error,
+            )
+        }
+        LaunchedEffect(Unit) {
+            // Haze 區域喺首次 layout/draw 後先註冊，延遲讀一次。
+            delay(700)
+            runCatching {
+                FabLensDiagnostics.markHaze(
+                    areas = hazeState.areas.size,
+                    attached = true,
+                )
+            }
+        }
         // ★ 73.78 FAB 清晰玻璃：API33+ 真背景取樣＋邊緣 AGSL 折射（見層 1），
         // API24-32 用近乎透明漸層＋邊緣光學降級；中央都唔會係灰磨砂圓餅。
         val fabEdgeBrush = Brush.linearGradient(
@@ -5089,7 +5111,7 @@ private fun AnimatedFabLayer(
             contentAlignment = Alignment.Center
         ) {
             val refractionEffect = if (Build.VERSION.SDK_INT >= 33) {
-                remember(fabLensParams) { createFabLensEffect(fabLensParams) }
+                fabLensBuild.effect
             } else {
                 null
             }
@@ -7321,6 +7343,41 @@ fun LedgerContent(
                                         showTopSettingsSheet = false
                                         voiceEdgeConfig = loadVoiceEdgeGestureConfig(context)
                                         showVoiceGestureSettingsSheet = true
+                                    }
+                                )
+                                // 73.88：FAB 透鏡自動診斷，點擊複製，方便回報實機命中嘅路徑。
+                                val fabLensDiag = FabLensDiagnostics.snapshot
+                                val fabClipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                                ListItem(
+                                    headlineContent = { Text("FAB 透鏡診斷", fontSize = 15.sp) },
+                                    supportingContent = {
+                                        Text(
+                                            fabLensDiag.detail,
+                                            fontSize = 12.sp,
+                                            color = TEXT_SECONDARY,
+                                        )
+                                    },
+                                    leadingContent = {
+                                        Icon(
+                                            Icons.Default.Info,
+                                            null,
+                                            tint = when (fabLensDiag.mode) {
+                                                FabLensDiagnostics.Mode.AGSL_HAZE -> BRAND_PRIMARY
+                                                FabLensDiagnostics.Mode.OPTICAL_FALLBACK,
+                                                FabLensDiagnostics.Mode.AGSL_ERROR,
+                                                FabLensDiagnostics.Mode.AGSL_NO_HAZE_AREA ->
+                                                    Color(0xFFF59E0B)
+                                                else -> TEXT_TERTIARY
+                                            },
+                                        )
+                                    },
+                                    modifier = Modifier.clickable {
+                                        fabClipboard.setText(
+                                            androidx.compose.ui.text.AnnotatedString(fabLensDiag.detail)
+                                        )
+                                        android.widget.Toast
+                                            .makeText(context, "已複製 FAB 透鏡診斷資訊", android.widget.Toast.LENGTH_SHORT)
+                                            .show()
                                     }
                                 )
                             }
