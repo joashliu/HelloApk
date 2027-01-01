@@ -329,21 +329,35 @@ private const val PREF_KB_EDIT_ID = "keyboard_draft_edit_id"
 private const val PREF_KB_TIMESTAMP = "keyboard_draft_timestamp"
 private const val PREF_KB_CURRENCY = "keyboard_draft_currency"
 private const val PREF_KB_RATE = "keyboard_draft_rate"
+private const val PREF_KB_RATE_MANUAL = "keyboard_draft_rate_manual"
+private const val PREF_KB_RATE_LOCKED = "keyboard_draft_rate_locked"
 private const val PREF_KB_FOCUS = "keyboard_draft_focus"
 
 fun loadKeyboardDraft(context: Context): Pair<Boolean, KeyboardState> {
     val p = context.getSharedPreferences("ledger_prefs", Context.MODE_PRIVATE)
     val open = p.getBoolean(PREF_KB_OPEN, false)
+    val category = p.getString(PREF_KB_CATEGORY, "飲食") ?: "飲食"
+    val currency = p.getString(PREF_KB_CURRENCY, "HKD") ?: "HKD"
+    val storedRate = p.getString(PREF_KB_RATE, null)
+    val defaultRate = if (category == TRAVEL_CATEGORY && currency == JPY_CURRENCY) {
+        ExchangeRateMemory(SharedPreferencesExchangeRateStore(context))
+            .initialRateForNewEntry(JPY_CURRENCY, HKD_CURRENCY)
+            ?: DEFAULT_JPY_HKD_RATE
+    } else {
+        DEFAULT_JPY_HKD_RATE
+    }
     val state = KeyboardState(
         amountText = p.getString(PREF_KB_AMOUNT, "") ?: "",
         noteText = p.getString(PREF_KB_NOTE, "") ?: "",
-        category = p.getString(PREF_KB_CATEGORY, "飲食") ?: "飲食",
+        category = category,
         editingNote = p.getBoolean(PREF_KB_EDITING_NOTE, false),
         editingRecordId = p.getString(PREF_KB_EDIT_ID, null),
         timestamp = p.getLong(PREF_KB_TIMESTAMP, System.currentTimeMillis()),
         selectAmountOnInput = false,
-        currency = p.getString(PREF_KB_CURRENCY, "HKD") ?: "HKD",
-        exchangeRateText = p.getString(PREF_KB_RATE, "0.052") ?: "0.052",
+        currency = currency,
+        exchangeRateText = storedRate ?: defaultRate,
+        rateManuallyEdited = p.getBoolean(PREF_KB_RATE_MANUAL, false),
+        rateLockedFromRecord = p.getBoolean(PREF_KB_RATE_LOCKED, false),
         focusedField = p.getString(PREF_KB_FOCUS, "amount") ?: "amount"
     )
     return open to state
@@ -360,6 +374,8 @@ fun saveKeyboardDraft(context: Context, open: Boolean, state: KeyboardState) {
         .putLong(PREF_KB_TIMESTAMP, state.timestamp)
         .putString(PREF_KB_CURRENCY, state.currency)
         .putString(PREF_KB_RATE, state.exchangeRateText)
+        .putBoolean(PREF_KB_RATE_MANUAL, state.rateManuallyEdited)
+        .putBoolean(PREF_KB_RATE_LOCKED, state.rateLockedFromRecord)
         .putString(PREF_KB_FOCUS, state.focusedField)
         .apply()
 }
@@ -371,6 +387,9 @@ fun clearKeyboardDraftPrefs(context: Context) {
         .putString(PREF_KB_NOTE, "")
         .putString(PREF_KB_EDIT_ID, null)
         .putBoolean(PREF_KB_EDITING_NOTE, false)
+        .remove(PREF_KB_RATE)
+        .remove(PREF_KB_RATE_MANUAL)
+        .remove(PREF_KB_RATE_LOCKED)
         .apply()
 }
 
@@ -2099,6 +2118,9 @@ fun LightweightEntryApp(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val rateMemory = remember(context) {
+        ExchangeRateMemory(SharedPreferencesExchangeRateStore(context))
+    }
 
     val ui by vm.ledgerUiState.collectAsStateWithLifecycle()
     val lastSavedCategory by vm.lastSavedCategory.collectAsStateWithLifecycle()
@@ -2106,7 +2128,19 @@ fun LightweightEntryApp(
     var keyboardState by remember {
         val cat = if (lastSavedCategory == "旅遊") "旅遊" else "飲食"
         val cur = if (cat == "旅遊") "JPY" else "HKD"
-        mutableStateOf(KeyboardState(category = cat, currency = cur, selectAmountOnInput = false))
+        val rate = if (cat == TRAVEL_CATEGORY && cur == JPY_CURRENCY) {
+            ExchangeRateSelection.initialForNewJpyEntry(rateMemory)
+        } else {
+            DEFAULT_JPY_HKD_RATE
+        }
+        mutableStateOf(
+            KeyboardState(
+                category = cat,
+                currency = cur,
+                exchangeRateText = rate,
+                selectAmountOnInput = false
+            )
+        )
     }
 
     val appearProgress = remember { Animatable(0f) }
@@ -2121,11 +2155,25 @@ fun LightweightEntryApp(
             return
         }
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        val usedCurrency = if (keyboardState.category == "旅遊") keyboardState.currency else "HKD"
-        val savedRate = keyboardState.exchangeRateText.toDoubleOrNull() ?: 0.052
-        val amt = if (usedCurrency == "JPY") inputAmt * savedRate else inputAmt
-        val savedOriginalAmount = if (usedCurrency == "JPY") inputAmt else 0.0
-        val savedExchangeRateText = if (usedCurrency == "JPY") keyboardState.exchangeRateText else ""
+        val usedCurrency = if (keyboardState.category == TRAVEL_CATEGORY) keyboardState.currency else "HKD"
+        if (ExchangeRateSelection.shouldRememberOnSave(
+                keyboardState.category,
+                usedCurrency,
+                keyboardState.rateManuallyEdited,
+                keyboardState.exchangeRateText
+            )
+        ) {
+            rateMemory.rememberManualRate(
+                JPY_CURRENCY,
+                HKD_CURRENCY,
+                keyboardState.exchangeRateText
+            )
+        }
+        val savedRate = keyboardState.exchangeRateText.toDoubleOrNull()?.takeIf { it > 0.0 }
+            ?: DEFAULT_JPY_HKD_RATE.toDouble()
+        val amt = if (usedCurrency == JPY_CURRENCY) inputAmt * savedRate else inputAmt
+        val savedOriginalAmount = if (usedCurrency == JPY_CURRENCY) inputAmt else 0.0
+        val savedExchangeRateText = if (usedCurrency == JPY_CURRENCY) keyboardState.exchangeRateText else ""
 
         val ts = keyboardState.timestamp
         val inherited = vm.latestIconForNote(keyboardState.noteText)
@@ -2208,12 +2256,22 @@ fun LightweightEntryApp(
                         val cat = ui.noteCategoryMap[name] ?: if (lastSavedCategory == "旅遊") "旅遊" else "飲食"
                         val cur = if (cat == "旅遊") "JPY" else "HKD"
                         val amtText = amt?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() } ?: ""
+                        val nextRate = ExchangeRateSelection.onCurrencyOrCategoryChanged(
+                            memory = rateMemory,
+                            category = cat,
+                            sourceCurrency = cur,
+                            currentRateText = keyboardState.exchangeRateText,
+                            userEditedThisSession = keyboardState.rateManuallyEdited,
+                            rateLockedFromRecord = keyboardState.rateLockedFromRecord,
+                            editingRecordId = keyboardState.editingRecordId
+                        ) ?: keyboardState.exchangeRateText
 
                         keyboardState = keyboardState.copy(
                             noteText = name,
                             amountText = amtText,
                             category = cat,
                             currency = cur,
+                            exchangeRateText = nextRate,
                             selectAmountOnInput = amt != null && amt > 0.0,
                             focusedField = "amount"
                         )
@@ -3031,6 +3089,9 @@ fun MainApp(
     var keyboardState by remember { mutableStateOf(restoredDraft.second) }
 
     var lastManualAmountInputMs by remember { mutableLongStateOf(0L) }
+    val rateMemory = remember(context) {
+        ExchangeRateMemory(SharedPreferencesExchangeRateStore(context))
+    }
 
     // ★ iOS 27.3 Beta 式展開：比舊版快約 30%（開約 0.17s、關約 0.235s），
     // 輕微 spring 彈性（damping 0.85，到位有一丁點過衝回彈）；背景唔縮細，維持原狀
@@ -3324,25 +3385,43 @@ LaunchedEffect(showKeyboard) {
             ?: resolvedNote.takeIf { it.isNotBlank() }?.let { ui.noteCategoryMap[it] }
             ?: if (lastSavedCategory == "旅遊") "旅遊" else "飲食"
         val defaultCurrency = when {
-            defaultCategory != "旅遊" -> "HKD"
-            keepManualAmount && keyboardState.category == "旅遊" -> keyboardState.currency
-            forceCurrency == "HKD" || forceCurrency == "JPY" -> forceCurrency
-            else -> "JPY"
+            defaultCategory != TRAVEL_CATEGORY -> "HKD"
+            keepManualAmount && keyboardState.category == TRAVEL_CATEGORY -> keyboardState.currency
+            forceCurrency == HKD_CURRENCY || forceCurrency == JPY_CURRENCY -> forceCurrency
+            else -> JPY_CURRENCY
+        }
+        val initialRate = if (defaultCategory == TRAVEL_CATEGORY && defaultCurrency == JPY_CURRENCY) {
+            ExchangeRateSelection.initialForNewJpyEntry(rateMemory)
+        } else {
+            DEFAULT_JPY_HKD_RATE
         }
         if (!showKeyboard) {
             keyboardState = KeyboardState(
                 noteText = resolvedNote, amountText = amtText,
                 category = defaultCategory, currency = defaultCurrency,
+                exchangeRateText = initialRate,
+                rateManuallyEdited = false,
+                rateLockedFromRecord = false,
                 selectAmountOnInput = amount != null && !keepManualAmount,
                 editingNote = false,
                 focusedField = "amount"
             )
             showKeyboard = true
         } else {
+            val resolvedRate = ExchangeRateSelection.onCurrencyOrCategoryChanged(
+                memory = rateMemory,
+                category = defaultCategory,
+                sourceCurrency = defaultCurrency,
+                currentRateText = keyboardState.exchangeRateText,
+                userEditedThisSession = keyboardState.rateManuallyEdited,
+                rateLockedFromRecord = keyboardState.rateLockedFromRecord,
+                editingRecordId = keyboardState.editingRecordId
+            ) ?: keyboardState.exchangeRateText
             keyboardState = keyboardState.copy(
                 noteText = resolvedNote,
                 amountText = amtText.ifBlank { keyboardState.amountText },
                 category = defaultCategory, currency = defaultCurrency,
+                exchangeRateText = resolvedRate,
                 selectAmountOnInput = if (keepManualAmount) false else (amount != null),
                 editingNote = false,
                 focusedField = "amount"
@@ -3352,11 +3431,11 @@ LaunchedEffect(showKeyboard) {
     }
 
     fun foreignMetadata(r: Record): Triple<Double, String, String> {
-        val hasForeign = r.currency == "JPY" && r.originalAmount > 0.0
+        val hasForeign = r.currency == JPY_CURRENCY && r.originalAmount > 0.0
         return if (hasForeign) {
-            Triple(r.originalAmount, "JPY", r.exchangeRateText.ifEmpty { "0.052" })
+            Triple(r.originalAmount, JPY_CURRENCY, r.exchangeRateText.ifEmpty { DEFAULT_JPY_HKD_RATE })
         } else {
-            Triple(r.amount, "HKD", "0.052")
+            Triple(r.amount, HKD_CURRENCY, DEFAULT_JPY_HKD_RATE)
         }
     }
 
@@ -3370,7 +3449,8 @@ LaunchedEffect(showKeyboard) {
             amountText = formatRecordAmount(copyAmount), noteText = r.note,
             category = r.category, selectAmountOnInput = true,
             editingNote = false, focusedField = "amount",
-            currency = copyCurrency, exchangeRateText = copyRate)
+            currency = copyCurrency, exchangeRateText = copyRate,
+            rateManuallyEdited = false, rateLockedFromRecord = true)
         showKeyboard = true
     }
 
@@ -3380,25 +3460,50 @@ LaunchedEffect(showKeyboard) {
             amountText = formatRecordAmount(editAmount), noteText = r.note, category = r.category,
             editingNote = false, focusedField = "amount",
             editingRecordId = r.id, timestamp = r.timestamp, selectAmountOnInput = true,
-            currency = editCurrency, exchangeRateText = editRate)
+            currency = editCurrency, exchangeRateText = editRate,
+            rateManuallyEdited = false, rateLockedFromRecord = true)
         showKeyboard = true
     }
 
     fun openKeyboardForce(note: String?, forceCategory: String? = null) {
-        val defaultCategory = forceCategory ?: if (lastSavedCategory == "旅遊") "旅遊" else "飲食"
-        val defaultCurrency = if (defaultCategory == "旅遊") "JPY" else "HKD"
+        val defaultCategory = forceCategory ?: if (lastSavedCategory == TRAVEL_CATEGORY) "旅遊" else "飲食"
+        val defaultCurrency = if (defaultCategory == TRAVEL_CATEGORY) JPY_CURRENCY else HKD_CURRENCY
+        val initialRate = if (defaultCategory == TRAVEL_CATEGORY && defaultCurrency == JPY_CURRENCY) {
+            ExchangeRateSelection.initialForNewJpyEntry(rateMemory)
+        } else {
+            DEFAULT_JPY_HKD_RATE
+        }
         if (note == null) {
             keyboardState = KeyboardState(
                 noteText = "", amountText = "",
-                category = defaultCategory, currency = defaultCurrency
+                category = defaultCategory, currency = defaultCurrency,
+                exchangeRateText = initialRate,
+                rateManuallyEdited = false, rateLockedFromRecord = false
             )
         } else {
             if (showKeyboard) {
-                keyboardState = keyboardState.copy(noteText = note, editingNote = false)
+                val resolvedRate = ExchangeRateSelection.onCurrencyOrCategoryChanged(
+                    memory = rateMemory,
+                    category = defaultCategory,
+                    sourceCurrency = defaultCurrency,
+                    currentRateText = keyboardState.exchangeRateText,
+                    userEditedThisSession = keyboardState.rateManuallyEdited,
+                    rateLockedFromRecord = keyboardState.rateLockedFromRecord,
+                    editingRecordId = keyboardState.editingRecordId
+                ) ?: keyboardState.exchangeRateText
+                keyboardState = keyboardState.copy(
+                    noteText = note,
+                    category = defaultCategory,
+                    currency = defaultCurrency,
+                    exchangeRateText = resolvedRate,
+                    editingNote = false
+                )
             } else {
                 keyboardState = KeyboardState(
                     noteText = note, amountText = "",
-                    category = defaultCategory, currency = defaultCurrency
+                    category = defaultCategory, currency = defaultCurrency,
+                    exchangeRateText = initialRate,
+                    rateManuallyEdited = false, rateLockedFromRecord = false
                 )
             }
             if (note.isNotBlank()) nameFlashTrigger++
@@ -3439,11 +3544,25 @@ LaunchedEffect(showKeyboard) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         val note = keyboardState.noteText
         val category = keyboardState.category
-        val usedCurrency = if (category == "旅遊") keyboardState.currency else "HKD"
-        val savedRate = keyboardState.exchangeRateText.toDoubleOrNull() ?: 0.052
-        val amt = if (usedCurrency == "JPY") inputAmt * savedRate else inputAmt
-        val savedOriginalAmount = if (usedCurrency == "JPY") inputAmt else 0.0
-        val savedExchangeRateText = if (usedCurrency == "JPY") keyboardState.exchangeRateText else ""
+        val usedCurrency = if (category == TRAVEL_CATEGORY) keyboardState.currency else HKD_CURRENCY
+        if (ExchangeRateSelection.shouldRememberOnSave(
+                category,
+                usedCurrency,
+                keyboardState.rateManuallyEdited,
+                keyboardState.exchangeRateText
+            )
+        ) {
+            rateMemory.rememberManualRate(
+                JPY_CURRENCY,
+                HKD_CURRENCY,
+                keyboardState.exchangeRateText
+            )
+        }
+        val savedRate = keyboardState.exchangeRateText.toDoubleOrNull()?.takeIf { it > 0.0 }
+            ?: DEFAULT_JPY_HKD_RATE.toDouble()
+        val amt = if (usedCurrency == JPY_CURRENCY) inputAmt * savedRate else inputAmt
+        val savedOriginalAmount = if (usedCurrency == JPY_CURRENCY) inputAmt else 0.0
+        val savedExchangeRateText = if (usedCurrency == JPY_CURRENCY) keyboardState.exchangeRateText else ""
         vm.updateLastSavedCategory(category)
         val editId = keyboardState.editingRecordId
         val ts = keyboardState.timestamp
@@ -12439,6 +12558,32 @@ fun LedgerKeyboardPanel(
     // 揀建議後短暫忽略 TextField onValueChange（IME composing 強制 commit 會蓋掉）
     var suppressNoteInputUntil by remember { mutableLongStateOf(0L) }
     var pendingSuggestionNote by remember { mutableStateOf<String?>(null) }
+    val rateMemory = remember(ctx) {
+        ExchangeRateMemory(SharedPreferencesExchangeRateStore(ctx))
+    }
+    var previousRatePair by remember { mutableStateOf(state.category to state.currency) }
+
+    // 只喺使用者切換分類/幣別時帶入記憶值；初次組裝、編輯舊記錄、使用者正在輸入時都唔覆寫。
+    LaunchedEffect(state.category, state.currency) {
+        val currentPair = state.category to state.currency
+        val pairChanged = currentPair != previousRatePair
+        previousRatePair = currentPair
+        if (!pairChanged) return@LaunchedEffect
+
+        val current = latestState
+        val resolvedRate = ExchangeRateSelection.onCurrencyOrCategoryChanged(
+            memory = rateMemory,
+            category = current.category,
+            sourceCurrency = current.currency,
+            currentRateText = current.exchangeRateText,
+            userEditedThisSession = current.rateManuallyEdited,
+            rateLockedFromRecord = current.rateLockedFromRecord,
+            editingRecordId = current.editingRecordId
+        ) ?: return@LaunchedEffect
+        if (resolvedRate != current.exchangeRateText) {
+            latestOnStateChange(current.copy(exchangeRateText = resolvedRate))
+        }
+    }
 
     // 🟢 已固定為 34.dp
     val panelShape = RoundedCornerShape(34.dp)
@@ -13019,7 +13164,12 @@ fun LedgerKeyboardPanel(
     val cur = latestState
     if (cur.focusedField == "rate") {
         selectRateOnInput = false
-        latestOnStateChange(cur.copy(exchangeRateText = ""))
+        latestOnStateChange(
+            cur.copy(
+                exchangeRateText = "",
+                rateManuallyEdited = true
+            )
+        )
     } else {
         latestOnStateChange(
             cur.copy(
@@ -13063,7 +13213,9 @@ fun LedgerKeyboardPanel(
                                                         selectRateOnInput = false
                                                         val t = state.exchangeRateText
                                                         onStateChange(state.copy(
-                                                            exchangeRateText = if (t.isEmpty()) t else t.dropLast(1)))
+                                                            exchangeRateText = if (t.isEmpty()) t else t.dropLast(1),
+                                                            rateManuallyEdited = true
+                                                        ))
                                                     }
                                                 }
                                                 "." -> {
@@ -13080,7 +13232,9 @@ fun LedgerKeyboardPanel(
                                                         selectRateOnInput = false
                                                         if (!base.contains(".") && base.length < 10) {
                                                             onStateChange(state.copy(
-                                                                exchangeRateText = if (base.isEmpty()) "0." else "$base."))
+                                                                exchangeRateText = if (base.isEmpty()) "0." else "$base.",
+                                                                rateManuallyEdited = true
+                                                            ))
                                                         }
                                                     }
                                                 }
@@ -13103,7 +13257,12 @@ fun LedgerKeyboardPanel(
                                                         val base = if (selectRateOnInput) "" else state.exchangeRateText
                                                         selectRateOnInput = false
                                                         val newT = if (base.length >= 10) base else "$base$key"
-                                                        onStateChange(state.copy(exchangeRateText = newT))
+                                                        onStateChange(
+                                                            state.copy(
+                                                                exchangeRateText = newT,
+                                                                rateManuallyEdited = true
+                                                            )
+                                                        )
                                                     }
                                                 }
                                             }

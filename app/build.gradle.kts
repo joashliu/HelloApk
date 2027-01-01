@@ -16,8 +16,8 @@ android {
         applicationId = "com.example.hello"
         minSdk = 24
         targetSdk = 35
-        versionCode = 355
-        versionName = "73.94"
+        versionCode = 356
+        versionName = "73.95"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -34,7 +34,11 @@ android {
             val keystorePath = System.getenv("KEYSTORE_PATH")
             val ksFile = if (keystorePath.isNullOrBlank()) file("release.keystore")
                          else file(keystorePath)
-            if (!ksFile.exists()) {
+            val requiresSigning = gradle.startParameter.taskNames.any { taskName ->
+                taskName.contains("assemble", ignoreCase = true) ||
+                    taskName.contains("bundle", ignoreCase = true)
+            }
+            if (!ksFile.exists() && requiresSigning) {
                 throw GradleException(
                     "keystore 唔存在: ${ksFile.absolutePath}\n" +
                     "請確認 workflow 有 decode keystore,同 KEYSTORE_PATH 環境變數正確。"
