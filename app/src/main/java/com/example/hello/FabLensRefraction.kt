@@ -27,13 +27,13 @@ data class FabLensParams(
     /** 開始出現折射嘅正規化半徑（0..1），中央保留清晰區。 */
     val edgeStart: Float = 0.5f,
     /** 邊緣最大徑向放大強度（0..1）；取樣半徑乘以 (1 - mag*edge)。 */
-    val mag: Float = 0.32f,
+    val mag: Float = 0.34f,
     /** 邊緣最大 RGB 分離（px），按密度校準。 */
     val chromaPx: Float,
     /** 邊緣沿法線額外內彎位移（px），按密度校準。 */
     val bendPx: Float,
     /** 邊緣明暗輪廓強度（0..1），克制使用。 */
-    val rimStrength: Float = 0.30f,
+    val rimStrength: Float = 0.28f,
 ) {
     init {
         require(sizePx > 0f) { "sizePx must be > 0" }
@@ -47,15 +47,16 @@ data class FabLensParams(
 
 /**
  * 由 FAB 邏輯尺寸（dp）同設備密度計算 shader 參數。
- * 56dp 直徑下：色散約 1.6dp、內彎約 1.4dp，喺 xxhdpi（density=3）分別約 4.8px/4.2px。
+ * 56dp 直徑下：色散約 1.8dp、內彎約 1.5dp，喺 xxhdpi（density=3）分別約 5.4px/4.5px。
+ * 73.87 略為提高，令高對比背景邊緣嘅真實折射更易察覺；色散只跟背景取樣，唔係常駐彩弧。
  */
 fun computeFabLensParams(sizeDp: Float, density: Float): FabLensParams {
     require(density > 0f) { "density must be > 0" }
     val d = density
     return FabLensParams(
         sizePx = sizeDp * d,
-        chromaPx = 1.6f * d,
-        bendPx = 1.4f * d,
+        chromaPx = 1.8f * d,
+        bendPx = 1.5f * d,
     )
 }
 
@@ -107,11 +108,13 @@ half4 main(float2 fragCoord) {
     float lightDir = clamp(dot(n, normalize(float2(-0.55, -0.83))) * 0.5 + 0.5, 0.0, 1.0);
     float darkAmt = rim * (1.0 - lightDir) * rimStrength * 0.45;
     float lightAmt = rim * lightDir * rimStrength * 0.40;
-    col.r = mix(col.r, half(0.16), darkAmt);
+    // 73.87：背光面用暖中性暗部，唔好出冷藍邊；迎光面用暖白高光。
+    col.r = mix(col.r, half(0.24), darkAmt);
     col.g = mix(col.g, half(0.20), darkAmt);
-    col.b = mix(col.b, half(0.30), darkAmt);
+    col.b = mix(col.b, half(0.15), darkAmt);
     col.r = mix(col.r, half(1.0), lightAmt);
-    col.g = mix(col.g, half(1.0), lightAmt);
+    col.g = mix(col.g, half(0.97), lightAmt);
+    col.b = mix(col.b, half(0.90), lightAmt);
     col.b = mix(col.b, half(1.0), lightAmt);
 
     return col;
@@ -135,6 +138,16 @@ fun createFabLensEffect(params: FabLensParams): RenderEffect? =
         AndroidRenderEffect
             .createRuntimeShaderEffect(shader, "inputShader")
             .asComposeRenderEffect()
+            .also {
+                // 73.87：自動記錄實際命中嘅 API/密度/參數，方便日後唔使靠用家手動 log
+                // 都能判斷係咪走咗 AGSL 路徑；只喺建立成功時打一次。
+                Log.i(
+                    "FabLens",
+                    "AGSL refraction active: api=${android.os.Build.VERSION.SDK_INT}, " +
+                        "sizePx=${params.sizePx}, chromaPx=${params.chromaPx}, " +
+                        "bendPx=${params.bendPx}, mag=${params.mag}"
+                )
+            }
     } catch (t: Throwable) {
         Log.w("FabLens", "refraction effect unavailable, fallback to clear glass", t)
         null
