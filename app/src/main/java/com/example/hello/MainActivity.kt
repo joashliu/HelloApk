@@ -12049,7 +12049,7 @@ fun SwipeableRecordItem(
     onFilter: (Record) -> Unit,
     onDelete: (Record) -> Unit,
     onChangeIcon: (Record) -> Unit,
-    /** false = 月曆等頁面唔支援左右滑 */
+    /** 月曆日詳情等頁面都可開啟右滑改圖標；預設 true，僅特殊不需要橫向手勢嘅容器先關閉。 */
     enableSwipe: Boolean = true,
     /** 長按優先：例如月曆開當日 pie；null 則用扇形選單 */
     onLongPressOverride: ((Record) -> Unit)? = null,
@@ -12139,37 +12139,29 @@ fun SwipeableRecordItem(
                             },
                             onDragEnd = {
                                 isDragging = false
-                                val dist = targetOffset - startOffset
                                 val hasIcon = latestRecord.iconUrl.isNotBlank()
-                                var shouldTriggerIconAction = false
-                                val newOffset = when {
-                                    // ★ 73.82 由全開位向左滑超過收合門檻：鬆手即收。
-                                    // 跟手位移已喺 onHorizontalDrag 即時更新，這裡只做吸附判斷。
-                                    startOffset >= maxRight - 0.5f && dist < -closeSlopPx -> 0f
-                                    targetOffset > maxRight * 0.65f -> {
-                                        if (hasIcon) maxRight
-                                        else { shouldTriggerIconAction = true; 0f }
-                                    }
-                                    else -> 0f
-                                }
-                                targetOffset = newOffset
-                                if (newOffset == 0f) latestOnExpand(null)
-                                if (shouldTriggerIconAction) latestOnChangeIcon(latestRecord)
+                                // 73.86 吸附/收合門檻抽成共用純函式，主列表同月曆一致。
+                                val settle = SwipeableItemGesture.settleOnRelease(
+                                    startOffset = startOffset,
+                                    targetOffset = targetOffset,
+                                    maxRight = maxRight,
+                                    closeSlopPx = closeSlopPx,
+                                    hasIcon = hasIcon,
+                                )
+                                targetOffset = settle.offset
+                                if (settle.offset == 0f) latestOnExpand(null)
+                                if (settle.triggerIconAction) latestOnChangeIcon(latestRecord)
                             },
                             onDragCancel = { isDragging = false; targetOffset = 0f; latestOnExpand(null) },
                             onHorizontalDrag = { c, d ->
                                 c.consume()
-                                when {
-                                    d > 0f -> {
-                                        val dampFactor = if (targetOffset > maxRight) 0.35f else 1f
-                                        targetOffset += d * dampFactor
-                                    }
-                                    // ★ 73.82 已展開/展開中向左：跟手收合；左側沒有操作，
-                                    // 不允許越過 0（未展開時向左滑亦不會彈出任何動作）。
-                                    d < 0f && targetOffset > 0f -> {
-                                        targetOffset = (targetOffset + d).coerceAtLeast(0f)
-                                    }
-                                }
+                                // ★ 73.82 已展開/展開中向左跟手收合；未展開時向左不越過 0，
+                                // 亦唔會彈出任何左側操作鍵。跟手規則抽成共用純函式。
+                                targetOffset = SwipeableItemGesture.followDrag(
+                                    current = targetOffset,
+                                    delta = d,
+                                    maxRight = maxRight,
+                                )
                             })
                     }
                 } else Modifier
@@ -12360,7 +12352,9 @@ fun DayDetailPanel(
                             onFilter = { onFilter(r) },
                             onDelete = { onDelete(r) },
                             onChangeIcon = { onChangeIcon(r) },
-                            enableSwipe = false,
+                            // 73.86 月曆日詳情都支援右滑顯示單個「改圖標」入口，
+                            // 並繼承 #153 左滑收合；未展開時不會出現舊左滑 4 鍵。
+                            enableSwipe = true,
                             onFanMenuStart = { _, offset -> onFanMenuStart(r, offset) },
                             onFanMenuDrag = onFanMenuDrag,
                             onFanMenuEnd = onFanMenuEnd,
