@@ -11062,8 +11062,8 @@ fun CalendarContent(
                             }
                         }
                     ) {
-                        // ★ 73.83 跨年時年份跟月份／日曆同一條翻頁進度連續滑動；
-                        // 同年份內切月維持靜態年份，避免無謂位移。位移量與月份三頁 roll 完全共用。
+                        // ★ 73.84 跨年時年份跟月份／日曆同一條翻頁進度連續滑動；
+                        // 同年份內切月（例如 12→11）保持靜態，位移量與月份三頁 roll 完全共用。
                         val titleStepPx = with(density) { 74.dp.toPx() }
                         val titleRoll = remember { Animatable(0f) }
                         LaunchedEffect(currentMonthKey) {
@@ -11077,34 +11077,43 @@ fun CalendarContent(
                         }
                         val titleShiftPx = if (!swipeWeekMode && monthSwipeWidthPx > 0f)
                             monthSwipeOffsetPx / monthSwipeWidthPx * titleStepPx else 0f
-                        val yearWindow = listOf(-1, 0, 1).map { delta ->
-                            shiftMonthKey(safeMonthKey, delta).substringBefore("-").toIntOrNull() ?: year
+                        // ★ 73.84 翻頁中凍結年份基準月：程序化箭嘴/今日跳月時 safeMonthKey
+                        // 會等背景 calendarUi 計算先翻，若途中跟住翻會令年份重算/重播；
+                        // 標題歸位（titleRoll 停、offset 歸零）後先同步到最新月。
+                        var yearAnchorKey by remember { mutableStateOf(safeMonthKey) }
+                        val titleYearAtRest = !titleRoll.isRunning &&
+                            kotlin.math.abs(monthSwipeOffsetPx) < 0.5f && !swipeWeekMode
+                        LaunchedEffect(titleYearAtRest, safeMonthKey) {
+                            if (titleYearAtRest) yearAnchorKey = safeMonthKey
                         }
-                        val yearCrossesBoundary = calendarYearWindowCrosses(year, yearWindow.first(), yearWindow.last())
+                        // ★ 73.84 年份只跟「本次實際切換方向」嘅跨年頁面：
+                        // 12 月常駐窗口雖含下年 1 月，但 12→11（同年）唔應播年份動畫。
+                        // 用實際翻頁進度包住中心嘅兩個月頁判斷，同年即回傳靜態單一年份。
+                        val titleScrollQ = ((titleShiftPx + titleRoll.value) / titleStepPx).coerceIn(-1.2f, 1.2f)
+                        val anchorYear = yearAnchorKey.substringBefore("-").toIntOrNull() ?: year
+                        val prevYear = shiftMonthKey(yearAnchorKey, -1).substringBefore("-").toIntOrNull() ?: anchorYear
+                        val nextYear = shiftMonthKey(yearAnchorKey, 1).substringBefore("-").toIntOrNull() ?: anchorYear
+                        val yearPages = calendarYearRollPages(
+                            prevYear = prevYear,
+                            baseYear = anchorYear,
+                            nextYear = nextYear,
+                            scrollQ = titleScrollQ,
+                            stepPx = titleStepPx,
+                        )
                         Box(
                             Modifier
                                 .width(74.dp)
                                 .clipToBounds(),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (!yearCrossesBoundary) {
-                                // 同年份切月：年份保持靜態，保留原有動畫。
-                                Text("${year}年", fontSize = 11.sp, lineHeight = 12.sp, color = TEXT_PRIMARY, fontWeight = FontWeight.Medium)
-                            } else {
-                                // 跨年：年份跟月份用同一條翻頁位移，相鄰年份分開滑動＋淡入淡出，
-                                // 跟手、中途反向可還原，唔會等 settle 先 snap。
-                                yearWindow.forEachIndexed { index, yv ->
-                                    val delta = index - 1
-                                    val pageOffsetPx = titleShiftPx + titleRoll.value + delta * titleStepPx
-                                    val fade = calendarYearPageAlpha(pageOffsetPx, titleStepPx)
-                                    Text(
-                                        "${yv}年",
-                                        fontSize = 11.sp, lineHeight = 12.sp, color = TEXT_PRIMARY, fontWeight = FontWeight.Medium,
-                                        modifier = Modifier
-                                            .graphicsLayer { alpha = fade }
-                                            .offset { IntOffset(pageOffsetPx.roundToInt(), 0) }
-                                    )
-                                }
+                            yearPages.forEach { page ->
+                                Text(
+                                    "${page.year}年",
+                                    fontSize = 11.sp, lineHeight = 12.sp, color = TEXT_PRIMARY, fontWeight = FontWeight.Medium,
+                                    modifier = Modifier
+                                        .graphicsLayer { alpha = page.alpha }
+                                        .offset { IntOffset(page.offsetPx.roundToInt(), 0) }
+                                )
                             }
                         }
                         // 月份標題跟住格仔滑動實時同步：上／今／下個月一齊移
