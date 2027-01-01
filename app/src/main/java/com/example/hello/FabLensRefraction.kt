@@ -25,15 +25,15 @@ data class FabLensParams(
     /** FAB 直徑（px），shader 用嚟正規化半徑。 */
     val sizePx: Float,
     /** 開始出現折射嘅正規化半徑（0..1），中央保留清晰區。 */
-    val edgeStart: Float = 0.35f, // ★ 73.88 折射由更入開始，成個凸透鏡感，唔淨係最邊一圈
+    val edgeStart: Float = 0.25f, // ★ 73.89 真機證實舊版 shader 根本冇套到（modifier 次序錯，見 MainActivity）；今次成塊透鏡折射，中央細區先近乎原樣
     /** 邊緣最大徑向放大強度（0..1）；取樣半徑乘以 (1 - mag*edge)。 */
-    val mag: Float = 0.44f, // ★ 73.88 邊緣扭曲加強到導航藥丸級數，真機要睇得出背後內容彎
+    val mag: Float = 0.52f, // ★ 73.89 邊緣取樣半徑收縮到 0.48R，背後文字/數字過邊要明顯彎曲放大移位
     /** 邊緣最大 RGB 分離（px），按密度校準。 */
     val chromaPx: Float,
     /** 邊緣沿法線額外內彎位移（px），按密度校準。 */
     val bendPx: Float,
     /** 邊緣明暗輪廓強度（0..1），克制使用。 */
-    val rimStrength: Float = 0.36f,
+    val rimStrength: Float = 0f, // ★ 73.89 shader rim 係雙層圈其中一層，拆走；淨留 FAB 外圈描邊
 ) {
     init {
         require(sizePx > 0f) { "sizePx must be > 0" }
@@ -55,8 +55,8 @@ fun computeFabLensParams(sizeDp: Float, density: Float): FabLensParams {
     val d = density
     return FabLensParams(
         sizePx = sizeDp * d,
-        chromaPx = 1.1f * d, // ★ 73.88 色散收細，唔好出顏色邊
-        bendPx = 2.8f * d, // ★ 73.88 邊緣內彎加強
+        chromaPx = 1.4f * d, // ★ 73.89 色散跟真取樣走，邊緣高對比先見，唔係固定彩弧
+        bendPx = 3.5f * d, // ★ 73.89 邊緣沿法線再內彎，凸透鏡邊扭曲再明顯啲
     )
 }
 
@@ -102,21 +102,7 @@ half4 main(float2 fragCoord) {
     col.b = sB.b;
     col.a = sG.a;
 
-    // 克制嘅物理邊緣輪廓：迎光面（左上）微亮、背光面（右下）微暗。
-    // 只係輔助，真正嘅鏡片扭曲由上面嘅 UV 取樣完成。
-    float rim = smoothstep(0.80, 1.0, rn);
-    float lightDir = clamp(dot(n, normalize(float2(-0.55, -0.83))) * 0.5 + 0.5, 0.0, 1.0);
-    float darkAmt = rim * (1.0 - lightDir) * rimStrength * 0.22; // ★ 73.88 背光暗部收細，底部唔好一條深色邊
-    float lightAmt = rim * lightDir * rimStrength * 0.55;
-    // 73.87：背光面用暖中性暗部，唔好出冷藍邊；迎光面用暖白高光。
-    col.r = mix(col.r, half(0.24), darkAmt);
-    col.g = mix(col.g, half(0.20), darkAmt);
-    col.b = mix(col.b, half(0.15), darkAmt);
-    col.r = mix(col.r, half(1.0), lightAmt);
-    col.g = mix(col.g, half(0.97), lightAmt);
-    col.b = mix(col.b, half(0.90), lightAmt);
-    col.b = mix(col.b, half(1.0), lightAmt);
-
+    // ★ 73.89 唔再疊 rim 明暗圈：雙層圓圈就係 rim（rn 0.8 一圈）+描邊+兩條 inset arc 疊出嚟。
     return col;
 }
 """

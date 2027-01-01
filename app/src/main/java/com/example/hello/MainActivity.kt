@@ -5103,18 +5103,29 @@ private fun AnimatedFabLayer(
                     .clip(CircleShape)
                     .then(
                         if (Build.VERSION.SDK_INT >= 33 && refractionEffect != null) {
+                            // ★ 73.89 根因修正：modifier chain 第一條係最外層。
+                            // 舊寫法 hazeChild 在前、graphicsLayer 在後，renderEffect
+                            // 只套住 graphicsLayer 入面嘅空 Box，Haze 背景喺 layer
+                            // 外面畫，shader 從來冇扭曲過背景——真機邊緣零扭曲、
+                            // 同背景同一平面就係咁嚟。graphicsLayer 必須排喺
+                            // hazeChild 之前，令 Haze 取樣畫入 layer 再過 AGSL。
+                            // noiseFactor 預設 0.15 令成個 FAB 起沙磨砂沖淡背景，
+                            // 一併關到 0，透鏡要清、扭曲要睇得出。
                             Modifier
+                                .graphicsLayer {
+                                    renderEffect = refractionEffect
+                                    shape = CircleShape
+                                    clip = true
+                                }
                                 .hazeChild(
                                     state = hazeState,
                                     shape = CircleShape,
                                     style = HazeStyle(
                                         tint = Color.Transparent,
-                                        blurRadius = 0.dp
+                                        blurRadius = 0.dp,
+                                        noiseFactor = 0f
                                     )
                                 )
-                                .graphicsLayer {
-                                    renderEffect = refractionEffect
-                                }
                         } else {
                             Modifier.drawBehind {
                                 val topA = if (fabPressed) 0.26f else 0.16f
@@ -5134,56 +5145,15 @@ private fun AnimatedFabLayer(
                         }
                     )
             )
-            // 層 2：邊緣光學（中性 Fresnel 高光、克制暖內影、暖金漸層描邊）。
-            // 色散唔再用固定彩色弧，而係由層 1 AGSL 按真實背景高對比邊緣微弱產生。
+            // 層 2：淨返 FAB 自己一個圈。
+            // ★ 73.89 雙層圓圈根因：外圈 border + 兩條 inset 2.2/2.4dp arc +
+            // shader rim（rn 0.8）+ 兩層 radial 高光碟 + icon 光暈碟，疊到
+            // 加號入便仲有一圈。全部拆走，只留呢條外圈描邊；立體感靠層 1
+            // 真折射扭曲，唔靠高光/內圈扮。
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .clip(CircleShape)
-                    .drawBehind {
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = if (fabPressed) 0.55f else 0.38f),
-                                    Color.White.copy(alpha = 0.06f),
-                                    Color.Transparent
-                                ),
-                                center = Offset(size.width * 0.24f, size.height * 0.18f),
-                                radius = size.width * 0.42f
-                            )
-                        )
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    // 73.87：右下內反射改暖白，唔再用冷藍光暈。
-                                    Color(0xFFFFF1DA).copy(alpha = 0.14f),
-                                    Color.Transparent
-                                ),
-                                center = Offset(size.width * 0.82f, size.height * 0.86f),
-                                radius = size.width * 0.40f
-                            )
-                        )
-                        // 73.87：移除常駐紅/藍色散弧。色散由 AGSL 按真實背景邊緣取樣產生，
-                        // 唔應該係固定圓周線；這裡只留中性左上高光同克制嘅底部暖內影。
-                        drawArc(
-                            color = Color.White.copy(alpha = if (fabPressed) 0.72f else 0.58f),
-                            startAngle = 200f, sweepAngle = 74f, useCenter = false,
-                            topLeft = Offset(2.2.dp.toPx(), 2.2.dp.toPx()),
-                            size = Size(size.width - 4.4.dp.toPx(), size.height - 4.4.dp.toPx()),
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx())
-                        )
-                        // ★ 73.88 底部唔再畫深色弧（真機見到一條顏色邊就係佢
-                        // 加暖金描邊疊出嚟）；改底邊一圈淡白反光，凸透鏡底
-                        // 反射光，成圈連續、冇硬色邊。
-                        drawArc(
-                            color = Color.White.copy(alpha = if (fabPressed) 0.55f else 0.40f),
-                            startAngle = 35f, sweepAngle = 110f, useCenter = false,
-                            topLeft = Offset(2.4.dp.toPx(), 2.4.dp.toPx()),
-                            size = Size(size.width - 4.8.dp.toPx(), size.height - 4.8.dp.toPx()),
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx())
-                        )
-                    }
-                    .border(1.dp, fabEdgeBrush, CircleShape) // ★ 73.88 描邊收薄，唔好成條色邊
+                    .border(1.dp, fabEdgeBrush, CircleShape)
             )
             // 層 3：加號圖標固定最上層，唔會被折射/高光/陰影吞沒。
             androidx.compose.animation.Crossfade(
@@ -5193,22 +5163,10 @@ private fun AnimatedFabLayer(
             ) { pressed ->
                 // 圖標固定最上層，用加深嘅泥金色＋局部柔光，確保透明玻璃上仍清晰；
                 // 光暈只覆蓋圖標周圍一小圈，唔係成個灰圓餅。
+                // ★ 73.89 icon 光暈碟拆走，唔好喺加號周圍再畫一個圓。
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(28.dp)
-                        .drawBehind {
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = 0.34f),
-                                        Color.White.copy(alpha = 0.08f),
-                                        Color.Transparent
-                                    ),
-                                    radius = size.width * 0.52f
-                                )
-                            )
-                        }
+                    modifier = Modifier.size(28.dp)
                 ) {
                     Icon(
                         if (pressed) Icons.Default.Mic else Icons.Default.Add,

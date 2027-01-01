@@ -16,8 +16,8 @@ android {
         applicationId = "com.example.hello"
         minSdk = 24
         targetSdk = 35
-        versionCode = 349
-        versionName = "73.88"
+        versionCode = 350
+        versionName = "73.89"
 
         vectorDrawables {
             useSupportLibrary = true
