@@ -16,8 +16,8 @@ android {
         applicationId = "com.example.hello"
         minSdk = 24
         targetSdk = 35
-        versionCode = 351
-        versionName = "73.90"
+        versionCode = 352
+        versionName = "73.91"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -128,9 +128,8 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:33.5.1"))
     implementation("com.google.firebase:firebase-firestore-ktx")
 
-    // Haze 0.6.2 僅用於 API33+ FAB 真折射 PoC 嘅背景取樣（blurRadius=0，唔係模糊）；
-    // 2.x 需 compileSdk37+/Compose1.13，屬大版升級，未經確認唔升級。
-    implementation("dev.chrisbanes.haze:haze:0.6.2")
+    // 73.91：Haze 已移除——hazeChild blurRadius=0 唔畫嘢，FAB 折射
+    // 改用 GraphicsLayer 錄影 backdrop + AGSL，唔再需要模糊庫。
     // ============ Coil (圖片載入) ============
     implementation("io.coil-kt:coil-compose:2.7.0")
 
