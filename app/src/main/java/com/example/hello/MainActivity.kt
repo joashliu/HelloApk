@@ -5052,11 +5052,11 @@ private fun AnimatedFabLayer(
         // API24-32 用近乎透明漸層＋邊緣光學降級；中央都唔會係灰磨砂圓餅。
         val fabEdgeBrush = Brush.linearGradient(
             colors = listOf(
-                // 左上微微暖紅、右下微微冷藍，模擬玻璃邊緣色散（輕微，唔好變彩虹）
-                Color(0xFFFFE3E3).copy(alpha = if (fabPressed) 0.85f else 0.62f),
-                Color.White.copy(alpha = if (fabPressed) 0.95f else 0.82f),
-                Color(0xFFE4EEFF).copy(alpha = 0.55f),
-                Color(0xFFBFE6FF).copy(alpha = if (fabPressed) 0.55f else 0.34f)
+                // 73.87：移除固定冷藍/紅色散描邊，改為中性暖金玻璃邊，避免被看成藍色圓圈。
+                Color(0xFFFFF7E8).copy(alpha = if (fabPressed) 0.82f else 0.58f),
+                Color.White.copy(alpha = if (fabPressed) 0.92f else 0.74f),
+                Color(0xFFF0E6D4).copy(alpha = 0.42f),
+                Color(0xFFD9C6A4).copy(alpha = if (fabPressed) 0.50f else 0.30f)
             ),
             start = Offset.Zero,
             end = Offset(fabSizePx, fabSizePx)
@@ -5125,7 +5125,8 @@ private fun AnimatedFabLayer(
                                         listOf(
                                             Color.White.copy(alpha = topA),
                                             Color.White.copy(alpha = midA),
-                                            Color(0xFFDCE8FF).copy(alpha = botA)
+                                            // 73.87：低版本降級都用中性暖金，唔好出冷藍底。
+                                            Color(0xFFE9DDC9).copy(alpha = botA)
                                         )
                                     )
                                 )
@@ -5133,8 +5134,8 @@ private fun AnimatedFabLayer(
                         }
                     )
             )
-            // 層 2：邊緣光學（Fresnel 高光、色散弧、底部內影、漸層描邊）。
-            // 呢層唔經折射 shader，保持邊緣線條銳利，亦係低版本嘅玻璃暗示。
+            // 層 2：邊緣光學（中性 Fresnel 高光、克制暖內影、暖金漸層描邊）。
+            // 色散唔再用固定彩色弧，而係由層 1 AGSL 按真實背景高對比邊緣微弱產生。
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -5154,27 +5155,16 @@ private fun AnimatedFabLayer(
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    Color(0xFFCfe0FF).copy(alpha = 0.20f),
+                                    // 73.87：右下內反射改暖白，唔再用冷藍光暈。
+                                    Color(0xFFFFF1DA).copy(alpha = 0.14f),
                                     Color.Transparent
                                 ),
                                 center = Offset(size.width * 0.82f, size.height * 0.86f),
                                 radius = size.width * 0.40f
                             )
                         )
-                        drawArc(
-                            color = Color(0xFFFF8A8A).copy(alpha = 0.22f),
-                            startAngle = 196f, sweepAngle = 52f, useCenter = false,
-                            topLeft = Offset(1.6.dp.toPx(), 1.6.dp.toPx()),
-                            size = Size(size.width - 3.2.dp.toPx(), size.height - 3.2.dp.toPx()),
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx())
-                        )
-                        drawArc(
-                            color = Color(0xFF7FB2FF).copy(alpha = 0.26f),
-                            startAngle = 18f, sweepAngle = 58f, useCenter = false,
-                            topLeft = Offset(2.6.dp.toPx(), 2.6.dp.toPx()),
-                            size = Size(size.width - 5.2.dp.toPx(), size.height - 5.2.dp.toPx()),
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx())
-                        )
+                        // 73.87：移除常駐紅/藍色散弧。色散由 AGSL 按真實背景邊緣取樣產生，
+                        // 唔應該係固定圓周線；這裡只留中性左上高光同克制嘅底部暖內影。
                         drawArc(
                             color = Color.White.copy(alpha = if (fabPressed) 0.72f else 0.58f),
                             startAngle = 200f, sweepAngle = 74f, useCenter = false,
@@ -5183,7 +5173,7 @@ private fun AnimatedFabLayer(
                             style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx())
                         )
                         drawArc(
-                            color = Color(0xFF1B2436).copy(alpha = 0.12f),
+                            color = Color(0xFF4A3A26).copy(alpha = 0.10f),
                             startAngle = 26f, sweepAngle = 128f, useCenter = false,
                             topLeft = Offset(2.4.dp.toPx(), 2.4.dp.toPx()),
                             size = Size(size.width - 4.8.dp.toPx(), size.height - 4.8.dp.toPx()),

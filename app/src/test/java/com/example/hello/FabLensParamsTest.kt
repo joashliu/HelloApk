@@ -17,11 +17,11 @@ class FabLensParamsTest {
 
         assertEquals(56f, mdpi.sizePx, 0.01f)
         assertEquals(168f, xxhdpi.sizePx, 0.01f)
-        // 色散/內彎跟密度線性放大，唔係固定 1.8px。
-        assertEquals(1.6f, mdpi.chromaPx, 0.01f)
-        assertEquals(4.8f, xxhdpi.chromaPx, 0.01f)
-        assertEquals(1.4f, mdpi.bendPx, 0.01f)
-        assertEquals(4.2f, xxhdpi.bendPx, 0.01f)
+        // 色散/內彎跟密度線性放大，唔係固定 px；73.87 提高到 1.8/1.5dp。
+        assertEquals(1.8f, mdpi.chromaPx, 0.01f)
+        assertEquals(5.4f, xxhdpi.chromaPx, 0.01f)
+        assertEquals(1.5f, mdpi.bendPx, 0.01f)
+        assertEquals(4.5f, xxhdpi.bendPx, 0.01f)
     }
 
     @Test
