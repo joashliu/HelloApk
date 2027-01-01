@@ -203,9 +203,11 @@ fun LiquidGlassFabSurface(
     backdropLayer: GraphicsLayer?,
     backdropOriginProvider: () -> Offset,
     backdropFrameProvider: () -> Int,
+    centerRootProvider: () -> Offset? = { FabBoundsState.centerRootState.value },
     lightAngleOffsetProvider: () -> Float = { 0f },
     config: FabGlassConfig = DEFAULT_FAB_GLASS_CONFIG,
     baseBgColor: Color = SURFACE_BG,
+    tintOverlayColor: Color = Color.Transparent,
     enableLiveRefraction: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -257,7 +259,7 @@ fun LiquidGlassFabSurface(
                     val lightAngleOffset = lightAngleOffsetProvider()
                     val params = computeFabLensParams(density, config, lightAngleOffset)
                     val layer = backdropLayer
-                    val fabCenterRoot = FabBoundsState.centerRootState.value
+                    val fabCenterRoot = centerRootProvider()
 
                     if (size != pathSizeRef[0]) {
                         circlePath.reset()
@@ -318,6 +320,11 @@ fun LiquidGlassFabSurface(
                             }
                         }
 
+                        // 啟用狀態（例如篩選模式開啟）加極淡透光色調，保持透明玻璃透視同時一眼辨識狀態
+                        if (tintOverlayColor.alpha > 0.001f) {
+                            drawCircle(color = tintOverlayColor)
+                        }
+
                         // 克制嘅雙層細邊框定形（唔疊粗白圈）
                         drawFallbackGlassRimOnly(
                             config = config,
@@ -330,6 +337,9 @@ fun LiquidGlassFabSurface(
                             params = params,
                             pressProgress = pressProgress,
                         )
+                        if (tintOverlayColor.alpha > 0.001f) {
+                            drawCircle(color = tintOverlayColor)
+                        }
                     }
                 }
         )
