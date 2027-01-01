@@ -3536,12 +3536,15 @@ LaunchedEffect(showKeyboard) {
     // ★ 73.78 FAB 真折射 PoC：API33+ 用 Haze 只做背景取樣（唔做模糊），
     // 再由 AGSL RenderEffect 喺邊緣做 UV 折射/色散；API24-32 走清晰玻璃降級。
     val fabHazeState = remember { HazeState() }
+    // ★ 73.90 根因：Haze source 之前掛喺 root Box，FAB（hazeChild）本身
+    // 喺 source 入面，取樣快照包埋 FAB 自己嘅白面回饋，背景洗到近全白、
+    // 扭曲白底睇唔出。source 只掛內容 Column，FAB 喺 source 外面先係
+    // 正確 backdrop 取樣（同導航欄錄影層分開錄內容同一道理）。
     Box(Modifier.fillMaxSize().background(SURFACE_BG)
-        .then(if (Build.VERSION.SDK_INT >= 33) Modifier.haze(fabHazeState) else Modifier)
         .onSizeChanged { rootHeightPx = it.height.toFloat() }) {
 
         // ★ 73.34 還款橫幅全寬（橫屏唔再畀左 padding 同右導航欄收窄）
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().then(if (Build.VERSION.SDK_INT >= 33) Modifier.haze(fabHazeState) else Modifier)) {
         // ===== 全局最頂到期還錢提示條 =====
         RepaymentReminderBanner(
             info = repaymentReminder,
@@ -5050,13 +5053,12 @@ private fun AnimatedFabLayer(
         }
         // ★ 73.78 FAB 清晰玻璃：API33+ 真背景取樣＋邊緣 AGSL 折射（見層 1），
         // API24-32 用近乎透明漸層＋邊緣光學降級；中央都唔會係灰磨砂圓餅。
+        // ★ 73.90 淨一圈：舊白邊 alpha 0.74-0.92 喺白底上就係第二條白圈，
+        // 改一條淡中性邊定形，立體感靠真折射唔靠白描邊。
         val fabEdgeBrush = Brush.linearGradient(
             colors = listOf(
-                // 73.87：移除固定冷藍/紅色散描邊，改為中性暖金玻璃邊，避免被看成藍色圓圈。
-                Color(0xFFFFF7E8).copy(alpha = if (fabPressed) 0.82f else 0.58f),
-                Color.White.copy(alpha = if (fabPressed) 0.92f else 0.74f),
-                Color(0xFFF0E6D4).copy(alpha = 0.42f),
-                Color(0xFFD9C6A4).copy(alpha = if (fabPressed) 0.50f else 0.30f)
+                Color.Black.copy(alpha = if (fabPressed) 0.16f else 0.10f),
+                Color.Black.copy(alpha = 0.05f)
             ),
             start = Offset.Zero,
             end = Offset(fabSizePx, fabSizePx)
@@ -5073,7 +5075,7 @@ private fun AnimatedFabLayer(
                     scaleY = fabPressScale
                 }
                 .shadow(
-                    elevation = if (fabPressed) 12.dp else 8.dp,
+                    elevation = if (fabPressed) 4.dp else 2.dp, // ★ 73.90 大陰影喺白底形成外白圈感，收細
                     shape = CircleShape,
                     clip = false,
                     ambientColor = Color.Black.copy(alpha = 0.08f),
@@ -5339,25 +5341,17 @@ private fun AnimatedKeyboardLayer(
                     Modifier
                         .matchParentSize()
                         .background(
+                            // ★ 73.90 morph 白層 alpha 0.72 非等比縮放後就係
+                            // 加號周圍嗰塊白色八角形（真機截圖內圈），降到近透明
                             Brush.verticalGradient(
                                 listOf(
-                                    Color.White.copy(alpha = 0.72f * fabColorAlpha),
-                                    Color.White.copy(alpha = 0.52f * fabColorAlpha),
-                                    Color(0xFFFFF1DA).copy(alpha = 0.42f * fabColorAlpha) // ★ 73.88 暖白，唔好冷藍邊
+                                    Color.White.copy(alpha = 0.16f * fabColorAlpha),
+                                    Color.White.copy(alpha = 0.08f * fabColorAlpha),
+                                    Color(0xFFFFF1DA).copy(alpha = 0.10f * fabColorAlpha)
                                 )
                             )
                         )
-                        .border(
-                            1.2.dp,
-                            Brush.linearGradient(
-                                listOf(
-                                    Color.White.copy(alpha = 0.92f * fabColorAlpha),
-                                    Color.White.copy(alpha = 0.58f * fabColorAlpha),
-                                    BRAND_PRIMARY.copy(alpha = 0.20f * fabColorAlpha)
-                                )
-                            ),
-                            RoundedCornerShape(cornerDp.dp)
-                        ) // ★ morph 起點連埋玻璃邊，fade 後交俾鍵盤面板本身
+                        // ★ 73.90 morph 層唔畫邊，唔好同 FAB 外圈疊成雙圈
                 )
             }
         }
