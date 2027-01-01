@@ -25,15 +25,15 @@ data class FabLensParams(
     /** FAB 直徑（px），shader 用嚟正規化半徑。 */
     val sizePx: Float,
     /** 開始出現折射嘅正規化半徑（0..1），中央保留清晰區。 */
-    val edgeStart: Float = 0.5f,
+    val edgeStart: Float = 0.35f, // ★ 73.88 折射由更入開始，成個凸透鏡感，唔淨係最邊一圈
     /** 邊緣最大徑向放大強度（0..1）；取樣半徑乘以 (1 - mag*edge)。 */
-    val mag: Float = 0.34f,
+    val mag: Float = 0.44f, // ★ 73.88 邊緣扭曲加強到導航藥丸級數，真機要睇得出背後內容彎
     /** 邊緣最大 RGB 分離（px），按密度校準。 */
     val chromaPx: Float,
     /** 邊緣沿法線額外內彎位移（px），按密度校準。 */
     val bendPx: Float,
     /** 邊緣明暗輪廓強度（0..1），克制使用。 */
-    val rimStrength: Float = 0.28f,
+    val rimStrength: Float = 0.36f,
 ) {
     init {
         require(sizePx > 0f) { "sizePx must be > 0" }
@@ -55,8 +55,8 @@ fun computeFabLensParams(sizeDp: Float, density: Float): FabLensParams {
     val d = density
     return FabLensParams(
         sizePx = sizeDp * d,
-        chromaPx = 1.8f * d,
-        bendPx = 1.5f * d,
+        chromaPx = 1.1f * d, // ★ 73.88 色散收細，唔好出顏色邊
+        bendPx = 2.8f * d, // ★ 73.88 邊緣內彎加強
     )
 }
 
@@ -106,8 +106,8 @@ half4 main(float2 fragCoord) {
     // 只係輔助，真正嘅鏡片扭曲由上面嘅 UV 取樣完成。
     float rim = smoothstep(0.80, 1.0, rn);
     float lightDir = clamp(dot(n, normalize(float2(-0.55, -0.83))) * 0.5 + 0.5, 0.0, 1.0);
-    float darkAmt = rim * (1.0 - lightDir) * rimStrength * 0.45;
-    float lightAmt = rim * lightDir * rimStrength * 0.40;
+    float darkAmt = rim * (1.0 - lightDir) * rimStrength * 0.22; // ★ 73.88 背光暗部收細，底部唔好一條深色邊
+    float lightAmt = rim * lightDir * rimStrength * 0.55;
     // 73.87：背光面用暖中性暗部，唔好出冷藍邊；迎光面用暖白高光。
     col.r = mix(col.r, half(0.24), darkAmt);
     col.g = mix(col.g, half(0.20), darkAmt);
