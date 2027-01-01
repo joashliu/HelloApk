@@ -3545,6 +3545,8 @@ LaunchedEffect(showKeyboard) {
     // ★ 73.92：FAB 獨立 backdrop 錄影層，絕對唔同 navBlurLayer 共用，
     // 防止同一幀互改 renderEffect 令 RenderThread replay 互相污染。
     val fabBackdropLayer = rememberGraphicsLayer()
+    // ★ 73.94：篩選掣獨立 backdrop 錄影層，避免同 FAB 共用 renderEffect 互相覆寫。
+    val filterBackdropLayer = rememberGraphicsLayer()
     // ★ 72.6：頁面內容每錄一幀就 bump，模糊帶 drawBehind 讀佢嚟失效重畫，
     // 模糊副本即時跟內容，唔使等下一次重組（㩒實藥丸拖動嗰陣曾經清晰半秒先模糊返）
     var navBlurFrame by remember { mutableIntStateOf(0) }
@@ -3674,6 +3676,10 @@ LaunchedEffect(showKeyboard) {
                     }
                     if (Build.VERSION.SDK_INT >= 33) {
                         fabBackdropLayer.record {
+                            drawRect(SURFACE_BG)
+                            this@drawWithContent.drawContent()
+                        }
+                        filterBackdropLayer.record {
                             drawRect(SURFACE_BG)
                             this@drawWithContent.drawContent()
                         }
@@ -4049,6 +4055,7 @@ LaunchedEffect(showKeyboard) {
             },
             voiceLaunchToken = voiceLaunchToken,
             backdropLayer = fabBackdropLayer,
+            filterBackdropLayer = filterBackdropLayer,
             backdropOriginProvider = { fabContentOriginRoot },
             backdropFrameProvider = { fabBackdropFrame },
             lightAngleOffsetProvider = { fabScrollLightOffsetDeg },
@@ -4518,6 +4525,7 @@ private fun BoxScope.KeyboardAndFabLayer(
     onVoiceResult: (note: String, amount: Double?) -> Unit = { _, _ -> },
     voiceLaunchToken: Int = 0,
     backdropLayer: GraphicsLayer? = null,
+    filterBackdropLayer: GraphicsLayer? = null,
     backdropOriginProvider: () -> Offset = { Offset.Zero },
     backdropFrameProvider: () -> Int = { 0 },
     lightAngleOffsetProvider: () -> Float = { 0f },
@@ -4703,33 +4711,70 @@ private fun BoxScope.KeyboardAndFabLayer(
                 }
             }
 
-            Surface(
+            val filterGlassConfig = DEFAULT_FAB_GLASS_CONFIG
+            val filterActive = filterModeOn && currentPage == 0
+            val filterInteractionSource = remember { MutableInteractionSource() }
+            val filterPressed by filterInteractionSource.collectIsPressedAsState()
+            val filterPressScale by animateFloatAsState(
+                targetValue = if (filterPressed) filterGlassConfig.pressedScale else 1f,
+                animationSpec = spring(dampingRatio = 0.56f, stiffness = 520f),
+                label = "filterPressScale"
+            )
+            var filterBtnCenterRoot by remember { mutableStateOf<Offset?>(null) }
+            // ★ 73.94：篩選掣改用同 FAB 完全一致嘅 Liquid Glass 質感（尺寸維持 44.dp 不變），
+            // 用獨立 filterBackdropLayer 避免同 FAB 互相污染 renderEffect。
+            Box(
                 modifier = Modifier
                     // ★ 73.16 橫屏篩選掣放正 FAB 上便：同 FAB 同一垂直中線
                     // FAB 中心離右邊 20+28=48dp；篩選 44dp，右邊距要 26dp
                     // （Row end 16 + spacedBy 10 + spacer 0），下面 spacer 橫屏歸零達成
                     .offset(x = if (isLandscapeWideKb) 70.dp else 0.dp, y = if (isLandscapeWideKb) with(LocalDensity.current) { FabScrollState.hidePx.toDp() } else 0.dp) // ★ 73.35 篩選貼 FAB 左邊留 12dp 間距
+                    .size(44.dp)
+                    .onGloballyPositioned { c ->
+                        filterBtnCenterRoot = c.positionInRoot() + Offset(c.size.width / 2f, c.size.height / 2f)
+                    }
                     .graphicsLayer {
                         // 橫屏跟 FAB 一齊淡出隱藏（直屏原樣）
                         alpha = if (isLandscapeWideKb)
                             (1f - (FabScrollState.hidePx / 160f).coerceIn(0f, 1f)) else 1f
+                        scaleX = filterPressScale
+                        scaleY = filterPressScale
+                        transformOrigin = TransformOrigin(0.5f, 0.5f)
                     }
-                    .size(44.dp)
-                    .pointerInput(filterModeOn, currentPage) {
-                        detectTapGestures(onTap = { onFilterButtonTap() })
-                    },
-                shape = CircleShape,
-                color = if (filterModeOn && currentPage == 0) BRAND_PRIMARY else SURFACE_CARD,
-                border = if (filterModeOn && currentPage == 0) null
-                         else BorderStroke(0.5.dp, DIVIDER_COLOR)
+                    .clickable(
+                        interactionSource = filterInteractionSource,
+                        indication = null,
+                        onClick = { onFilterButtonTap() }
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Default.FilterAlt, "篩選",
-                        tint = if (filterModeOn && currentPage == 0) Color(0xFFFDFDFD) else BRAND_PRIMARY,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
+                LiquidGlassFabSurface(
+                    pressed = filterPressed,
+                    backdropLayer = filterBackdropLayer,
+                    backdropOriginProvider = backdropOriginProvider,
+                    backdropFrameProvider = backdropFrameProvider,
+                    centerRootProvider = { filterBtnCenterRoot },
+                    lightAngleOffsetProvider = lightAngleOffsetProvider,
+                    config = filterGlassConfig,
+                    baseBgColor = SURFACE_BG,
+                    tintOverlayColor = if (filterActive) BRAND_PRIMARY.copy(alpha = 0.24f) else Color.Transparent,
+                    modifier = Modifier.matchParentSize()
+                )
+                Icon(
+                    Icons.Default.FilterAlt, "篩選",
+                    tint = if (filterActive) BRAND_PRIMARY_DARK else filterGlassConfig.iconTint,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .drawBehind {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    0f to filterGlassConfig.iconHaloColor.copy(alpha = filterGlassConfig.iconHaloAlpha * 0.45f),
+                                    1f to Color.Transparent
+                                ),
+                                radius = 11.dp.toPx()
+                            )
+                        }
+                )
             }
 
             // 橫屏 spacer 歸零：篩選掣中線正正對齊 FAB 中線；直屏保留 60dp 原位
