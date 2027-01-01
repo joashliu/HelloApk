@@ -3036,30 +3036,47 @@ fun MainApp(
     // 輕微 spring 彈性（damping 0.85，到位有一丁點過衝回彈）；背景唔縮細，維持原狀
 val keyboardAnimProgress = remember { Animatable(0f) }
 var isDraggingKeyboard by remember { mutableStateOf(false) }
+// ★ 73.93：統一動畫 job——返回鍵／拖曳／鬆手 settle 共用同一參考，任何新動作立即 cancel 舊動畫
+var keyboardAnimJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+fun animateKeyboardTo(
+    target: Float,
+    dampingRatio: Float,
+    stiffness: Float,
+    onFinished: (() -> Unit)? = null,
+) {
+    keyboardAnimJob?.cancel()
+    keyboardAnimJob = scope.launch {
+        try {
+            if (target == 1f && keyboardAnimProgress.value < 0.02f) {
+                keyboardAnimProgress.snapTo(0f)
+            }
+            keyboardAnimProgress.animateTo(
+                targetValue = target,
+                animationSpec = spring(
+                    dampingRatio = dampingRatio,
+                    stiffness = stiffness,
+                    visibilityThreshold = 0.001f
+                )
+            )
+            keyboardAnimProgress.snapTo(target)
+            onFinished?.invoke()
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            // 被新拖曳或新狀態取代時安靜退出，唔觸發 onFinished
+        }
+    }
+}
 
 LaunchedEffect(showKeyboard) {
     if (isDraggingKeyboard) return@LaunchedEffect
     if (showKeyboard) {
-        if (keyboardAnimProgress.value < 0.02f) {
-            keyboardAnimProgress.snapTo(0f)
+        if (keyboardAnimProgress.value < 0.999f) {
+            animateKeyboardTo(target = 1f, dampingRatio = 0.90f, stiffness = 380f)
         }
-        keyboardAnimProgress.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = 0.9f,
-                stiffness = 380f,
-                visibilityThreshold = 0.001f
-            )
-        )
     } else {
-        keyboardAnimProgress.animateTo(
-            targetValue = 0f,
-            animationSpec = spring(
-                dampingRatio = 0.92f,
-                stiffness = 320f,
-                visibilityThreshold = 0.001f
-            )
-        )
+        if (keyboardAnimProgress.value > 0.001f) {
+            animateKeyboardTo(target = 0f, dampingRatio = 0.92f, stiffness = 320f)
+        }
     }
 }
 
@@ -3081,6 +3098,33 @@ LaunchedEffect(showKeyboard) {
         keyboardController?.hide()
         focusManager.clearFocus()
         saveKeyboardDraft(context, false, keyboardState)
+    }
+
+    /** 73.93：拖曳鬆手決定收起——由當前拖曳進度直落 0f，播完先解鎖避免雙重動畫 */
+    fun dismissKeyboardFromDrag(velocityY: Float) {
+        val stiffness = if (velocityY > 1800f) 560f else 460f
+        keyboardController?.hide()
+        focusManager.clearFocus()
+        animateKeyboardTo(
+            target = 0f,
+            dampingRatio = 0.92f,
+            stiffness = stiffness,
+            onFinished = {
+                showKeyboard = false
+                isDraggingKeyboard = false
+                saveKeyboardDraft(context, false, keyboardState)
+            }
+        )
+    }
+
+    /** 73.93：拖曳鬆手決定彈返展開狀態 */
+    fun snapBackKeyboardFromDrag() {
+        animateKeyboardTo(
+            target = 1f,
+            dampingRatio = 0.86f,
+            stiffness = 420f,
+            onFinished = { isDraggingKeyboard = false }
+        )
     }
 
     /** 入帳成功後先清空草稿 */
@@ -3559,6 +3603,16 @@ LaunchedEffect(showKeyboard) {
             fabBackdropFrame++
         }
     }
+    // ★ 73.93：鍵盤拖曳／收起 morph 接近完成期間同步刷新 FAB backdrop，
+    // 確保 FAB 浮現嗰一幀已經係最新後方列表，唔閃舊圖
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { keyboardAnimProgress.value }
+            .collect { p ->
+                if (p <= 0.25f) {
+                    fabBackdropFrame++
+                }
+            }
+    }
     Box(Modifier.fillMaxSize().background(SURFACE_BG)
         .onSizeChanged { rootHeightPx = it.height.toFloat() }) {
 
@@ -3942,7 +3996,12 @@ LaunchedEffect(showKeyboard) {
             showKeyboard = showKeyboard,
             progressProvider = keyboardProgressProvider,
             keyboardAnimProgress = keyboardAnimProgress,
-            onKeyboardDragStateChange = { dragging -> isDraggingKeyboard = dragging },
+            onKeyboardDragStart = {
+                isDraggingKeyboard = true
+                keyboardAnimJob?.cancel()
+            },
+            onKeyboardDismissFromDrag = { vy -> dismissKeyboardFromDrag(vy) },
+            onKeyboardSnapBackFromDrag = { snapBackKeyboardFromDrag() },
             currentPage = currentPage,
             filterModeOn = filter.modeOn,
             filterSearch = filterSearch,
@@ -4444,7 +4503,9 @@ private fun BoxScope.KeyboardAndFabLayer(
     showKeyboard: Boolean,
     progressProvider: () -> Float,
     keyboardAnimProgress: Animatable<Float, AnimationVector1D>,
-    onKeyboardDragStateChange: (Boolean) -> Unit = {},
+    onKeyboardDragStart: () -> Unit = {},
+    onKeyboardDismissFromDrag: (Float) -> Unit = {},
+    onKeyboardSnapBackFromDrag: () -> Unit = {},
     currentPage: Int,
     filterModeOn: Boolean,
     filterSearch: TextFieldValue,
@@ -4534,34 +4595,27 @@ private fun BoxScope.KeyboardAndFabLayer(
     // 記錄實體鍵盤實際高度，令拖曳距離 1:1 貼合手指移動
     var keyboardContainerHeightPx by remember { mutableFloatStateOf(950f) }
 
-    fun finishKeyboardDrag(velocityY: Float) {
-    val currentP = keyboardAnimProgress.value
-    val shouldDismiss = velocityY > 900f || (velocityY > -350f && currentP < 0.55f)
-    scope.launch {
-        if (shouldDismiss) {
-            keyboardAnimProgress.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.92f,
-                    stiffness = 480f,
-                    visibilityThreshold = 0.001f
-                )
-            )
-            onKeyboardDragStateChange(false)
-            onKeyboardDismiss()
-        } else {
-            keyboardAnimProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = 0.86f,
-                    stiffness = 420f,
-                    visibilityThreshold = 0.001f
-                )
-            )
-            onKeyboardDragStateChange(false)
+    // 73.93：單一 CONFLATED 通道序列化拖曳 snapTo，杜絕每幀開新 coroutine 同 settle 搶鎖閃跳
+    val dragSnapChannel = remember {
+        kotlinx.coroutines.channels.Channel<Float>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    }
+    LaunchedEffect(Unit) {
+        for (p in dragSnapChannel) {
+            keyboardAnimProgress.snapTo(p)
         }
     }
-}
+
+    fun finishKeyboardDrag(velocityY: Float) {
+        // 先清走尚未消費嘅舊拖曳幀，避免蓋過鬆手後嘅 animateTo
+        while (dragSnapChannel.tryReceive().isSuccess) { /* drain stale drag frames */ }
+        val currentP = keyboardAnimProgress.value
+        val shouldDismiss = velocityY > 900f || (velocityY > -350f && currentP < 0.55f)
+        if (shouldDismiss) {
+            onKeyboardDismissFromDrag(velocityY)
+        } else {
+            onKeyboardSnapBackFromDrag()
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -4709,6 +4763,7 @@ private fun BoxScope.KeyboardAndFabLayer(
                             var isDragging = false
                             var totalDx = 0f
                             var totalDy = 0f
+                            var dragP = keyboardAnimProgress.value
                             val pointerId = down.id
 
                             while (true) {
@@ -4741,26 +4796,24 @@ private fun BoxScope.KeyboardAndFabLayer(
                                             (totalDy > 0f || keyboardAnimProgress.value < 0.99f)
                                         ) {
                                             isDragging = true
-                                            onKeyboardDragStateChange(true)
-                                            scope.launch { keyboardAnimProgress.stop() }
+                                            onKeyboardDragStart()
                                             change.consume()
 
                                             val safeH = keyboardContainerHeightPx.coerceAtLeast(320f)
-                                            val nextP = (keyboardAnimProgress.value - (totalDy / safeH))
+                                            dragP = (keyboardAnimProgress.value - (totalDy / safeH))
                                                 .coerceIn(0f, 1f)
-                                            scope.launch { keyboardAnimProgress.snapTo(nextP) }
+                                            dragSnapChannel.trySend(dragP)
                                         } else {
                                             // 係左右滑動（例如掃常用項目 / 類別），放行俾子元件處理，唔再攔截
                                             break
                                         }
                                     }
                                 } else {
-                                    // 已進入跟手拖曳模式：食走事件防止誤觸按鍵，並 1:1 更新進度
+                                    // 已進入跟手拖曳模式：食走事件防止誤觸按鍵，並 1:1 序列化更新進度
                                     change.consume()
                                     val safeH = keyboardContainerHeightPx.coerceAtLeast(320f)
-                                    val nextP = (keyboardAnimProgress.value - (delta.y / safeH))
-                                        .coerceIn(0f, 1f)
-                                    scope.launch { keyboardAnimProgress.snapTo(nextP) }
+                                    dragP = (dragP - (delta.y / safeH)).coerceIn(0f, 1f)
+                                    dragSnapChannel.trySend(dragP)
                                 }
                             }
                         }
@@ -4788,10 +4841,10 @@ private fun BoxScope.KeyboardAndFabLayer(
             )
         }
 
-        // [3] FAB 按鈕層 (頂層)
+        // [3] FAB 按鈕層 (頂層) — 73.93 傳穩定 restChromePad，避免 IME 收起期間 FAB relayout 抖動
         AnimatedFabLayer(
             progressProvider = progressProvider,
-            bottomPadding = bottomChromePad,
+            bottomPadding = restChromePad,
             onFabTap = onFabTap,
             onVoiceResult = wrappedOnVoiceResult,
             voiceLaunchToken = voiceLaunchToken,
@@ -4937,15 +4990,13 @@ private fun AnimatedFabLayer(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val currentP = progressProvider()
     // ★ 73.17 豎屏 FAB 固定原位唔跟手隱藏，隱藏只限橫屏
     val fabLandscape = rememberIsLandscapeWide()
     val fabHidePx = 0f // ★ 73.37 橫屏下滑FAB唔消失，淨篩選掣消失
 
-    // Morph：進度一離開 0，鍵盤面板本身就係由 FAB 圓形變出嚟（同位置、同大細、同顏色），
-    // FAB 本體即刻隱藏避免雙重影；收返到 0 嗰陣 morph 圓形同 FAB 完全重合，先至交返畀 FAB
-    val fadeAlpha = if (currentP <= 0.001f) 1f else 0f
-    val expandScale = 1f
+    // ★ 73.93：唔喺 composition 讀 progressProvider() 亦唔再 early return 拆樹重建，
+    // 統一喺 graphicsLayer 內由單一 keyboardAnimProgress 連續插值，徹底消除拖曳閃爍
+    val fabClickable by remember { derivedStateOf { progressProvider() <= 0.02f } }
 
     // Google 系統語音彈窗
     var statusHint by remember { mutableStateOf("") }
@@ -5031,20 +5082,10 @@ private fun AnimatedFabLayer(
         }
     }
 
-    // 完全展開後唔再畫 FAB（語音氣泡除外）
-    if (fadeAlpha <= 0.01f && !voiceBubbleVisible) return
-
     Row(
         modifier = modifier
             .padding(bottom = bottomPadding, end = if (fabLandscape) 16.dp else 20.dp)
-            .offset(x = if (fabLandscape) 82.dp else 0.dp) // ★ 73.36 FAB中心=導航欄中心（離右50dp：88+16-82+28=50），喺導航欄下便
-            .graphicsLayer {
-                alpha = fadeAlpha * (1f - (fabHidePx / 160f).coerceIn(0f, 1f))
-                translationY = fabHidePx
-                scaleX = expandScale
-                scaleY = expandScale
-                transformOrigin = TransformOrigin(1f, 1f)
-            },
+            .offset(x = if (fabLandscape) 82.dp else 0.dp), // ★ 73.36 FAB中心=導航欄中心（離右50dp：88+16-82+28=50），喺導航欄下便
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.End
     ) {
@@ -5099,10 +5140,19 @@ private fun AnimatedFabLayer(
                     FabBoundsState.sizePxState.floatValue = c.size.width.toFloat()
                 }
                 .graphicsLayer {
-                    scaleX = fabPressScale
-                    scaleY = fabPressScale
+                    val p = progressProvider().coerceIn(0f, 1f)
+                    // 0.00 -> 0.18 連續淡出，同 morph 圓形無縫交接（無硬切換重影）
+                    val morphVis = (1f - p / 0.18f).coerceIn(0f, 1f)
+                    val scrollVis = 1f - (fabHidePx / 160f).coerceIn(0f, 1f)
+                    val morphScale = 1f - 0.08f * (1f - morphVis)
+                    alpha = morphVis * scrollVis
+                    translationY = fabHidePx + p * 8.dp.toPx()
+                    scaleX = fabPressScale * morphScale
+                    scaleY = fabPressScale * morphScale
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
                 }
                 .combinedClickable(
+                    enabled = fabClickable,
                     interactionSource = fabInteractionSource,
                     indication = null,
                     onClick = { onFabTap() },
@@ -5209,8 +5259,8 @@ private fun AnimatedKeyboardLayer(
         .coerceAtMost(600f)
     // 鍵盤內容：收細到膠囊形之前先淡走，唔塞喺縮緊形狀入面
     val contentAlpha = ((pClamped - 0.38f) / 0.34f).coerceIn(0f, 1f)
-    // 加號：淡出＋輕微縮細，唔旋轉（舊版轉 90 度真機 + 號斜晒）
-    val plusAlpha = (1f - pClamped / 0.4f).coerceIn(0f, 1f)
+    // 73.93：morph 加號喺 p > 0.04 之後先接棒顯示／淡出，避免同 FAB 0.00..0.18 疊成雙影閃爍
+    val plusAlpha = ((1f - pClamped / 0.40f) * (pClamped / 0.10f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
 
     // FAB 圓心相對面板底邊／右邊嘅距離（dp）：
     // FAB 右邊距 20.dp、直徑 56.dp；面板右邊距 16.dp、底邊距 baseBottom+extra
