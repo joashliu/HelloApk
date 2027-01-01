@@ -25,7 +25,7 @@ data class FabLensParams(
     /** FAB 直徑（px），shader 用嚟正規化半徑。 */
     val sizePx: Float,
     /** 開始出現折射嘅正規化半徑（0..1），中央保留清晰區。 */
-    val edgeStart: Float = 0.25f, // ★ 73.89 真機證實舊版 shader 根本冇套到（modifier 次序錯，見 MainActivity）；今次成塊透鏡折射，中央細區先近乎原樣
+    val edgeStart: Float = 0.15f, // ★ 73.89 真機證實舊版 shader 根本冇套到（modifier 次序錯，見 MainActivity）；今次成塊透鏡折射，中央細區先近乎原樣
     /** 邊緣最大徑向放大強度（0..1）；取樣半徑乘以 (1 - mag*edge)。 */
     val mag: Float = 0.52f, // ★ 73.89 邊緣取樣半徑收縮到 0.48R，背後文字/數字過邊要明顯彎曲放大移位
     /** 邊緣最大 RGB 分離（px），按密度校準。 */
@@ -102,7 +102,12 @@ half4 main(float2 fragCoord) {
     col.b = sB.b;
     col.a = sG.a;
 
-    // ★ 73.89 唔再疊 rim 明暗圈：雙層圓圈就係 rim（rn 0.8 一圈）+描邊+兩條 inset arc 疊出嚟。
+    // ★ 73.90 背景多數近白，扭曲白都係白：取樣後提飽和+對比，
+    // 令背後數字/圖標顏色喺透鏡入面企得住，彎曲移位睇得出；
+    // 唔疊 rim 明暗圈（雙層圈來源之一）。
+    float luma = dot(col.rgb, half3(0.299, 0.587, 0.114));
+    col.rgb = mix(half3(luma), col.rgb, 1.35);
+    col.rgb = (col.rgb - 0.5) * 1.12 + 0.5;
     return col;
 }
 """
