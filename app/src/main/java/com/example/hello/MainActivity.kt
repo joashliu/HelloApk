@@ -5172,15 +5172,18 @@ private fun AnimatedFabLayer(
                             size = Size(size.width - 4.4.dp.toPx(), size.height - 4.4.dp.toPx()),
                             style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx())
                         )
+                        // ★ 73.88 底部唔再畫深色弧（真機見到一條顏色邊就係佢
+                        // 加暖金描邊疊出嚟）；改底邊一圈淡白反光，凸透鏡底
+                        // 反射光，成圈連續、冇硬色邊。
                         drawArc(
-                            color = Color(0xFF4A3A26).copy(alpha = 0.10f),
-                            startAngle = 26f, sweepAngle = 128f, useCenter = false,
+                            color = Color.White.copy(alpha = if (fabPressed) 0.55f else 0.40f),
+                            startAngle = 35f, sweepAngle = 110f, useCenter = false,
                             topLeft = Offset(2.4.dp.toPx(), 2.4.dp.toPx()),
                             size = Size(size.width - 4.8.dp.toPx(), size.height - 4.8.dp.toPx()),
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx())
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx())
                         )
                     }
-                    .border(1.2.dp, fabEdgeBrush, CircleShape)
+                    .border(1.dp, fabEdgeBrush, CircleShape) // ★ 73.88 描邊收薄，唔好成條色邊
             )
             // 層 3：加號圖標固定最上層，唔會被折射/高光/陰影吞沒。
             androidx.compose.animation.Crossfade(
@@ -5211,12 +5214,7 @@ private fun AnimatedFabLayer(
                         if (pressed) Icons.Default.Mic else Icons.Default.Add,
                         contentDescription = if (pressed) "語音記帳（放開手指取消）" else "新增（長按語音）",
                         tint = Color(0xFF6A4E1A),
-                        modifier = Modifier
-                            .size(24.dp)
-                            .graphicsLayer {
-                                // 展開過程中 icon 輕微旋轉，增加流體感
-                                rotationZ = currentP * 90f
-                            }
+                        modifier = Modifier.size(24.dp) // ★ 73.88 + 號唔旋轉，唔好斜
                     )
                 }
             }
@@ -5261,13 +5259,27 @@ private fun AnimatedKeyboardLayer(
     val p = currentP.coerceIn(0f, 1.05f)
     val pClamped = p.coerceIn(0f, 1f)
 
-    // 圓角：起點要夠大令縮細咗嘅面板係正圓形，之後快速收返去面板 34.dp
-    val cornerDp = 34f + 186f * (1f - pClamped) * (1f - pClamped) * (1f - pClamped)
-    // FAB 顏色覆蓋層：開頭全覆蓋，進度一半前完全退走
-    val fabColorAlpha = (1f - pClamped / 0.5f).coerceIn(0f, 1f)
-    // 鍵盤內容：幾何脹到兩成先開始出現，避免細圓形入面塞住內容
-    val contentAlpha = ((pClamped - 0.2f) / 0.45f).coerceIn(0f, 1f)
-    // 加號：開頭完整顯示，跟住淡出＋旋轉＋輕微縮細；收起時反向漸變返出嚟
+    // ★ 73.88 morph 根因：舊圓角公式 34+186(1-p)^3 係面板座標，面板非等比
+    // scale 縮細後視覺圓角 = 公式×scale，中段得返約 30dp，成塊大長方形
+    // 方角縮到尾先變圓（真機三張截圖）。改視覺尺寸計：量面板真闊高，
+    // 視覺闊高由 56dp 同步收窄，視覺圓角中段 = min(視覺闊,視覺高)/2
+    // （膠囊形全圓邊），p>0.65 先放鬆返 34dp，再除 scale 換面板座標。
+    // 逐幀連續：圓→膠囊→圓角矩形，唔保留大矩形到最後。
+    val panelDensity = LocalDensity.current
+    var panelSizeDp by remember { mutableStateOf(androidx.compose.ui.geometry.Size(360f, 420f)) }
+    val visualWDp = 56f + (panelSizeDp.width - 56f) * pClamped
+    val visualHDp = 56f + (panelSizeDp.height - 56f) * pClamped
+    val capsuleCornerDp = minOf(visualWDp, visualHDp) / 2f
+    val cornerRelax = ((pClamped - 0.65f) / 0.35f).coerceIn(0f, 1f)
+    val cornerVisualDp = capsuleCornerDp + (34f - capsuleCornerDp) *
+        (cornerRelax * cornerRelax * (3f - 2f * cornerRelax))
+    val cornerDp = (cornerVisualDp / (visualWDp / panelSizeDp.width).coerceAtLeast(0.05f))
+        .coerceAtMost(600f)
+    // FAB 玻璃覆蓋層：進度六成前退走
+    val fabColorAlpha = (1f - pClamped / 0.6f).coerceIn(0f, 1f)
+    // 鍵盤內容：收細到膠囊形之前先淡走，唔塞喺縮緊形狀入面
+    val contentAlpha = ((pClamped - 0.38f) / 0.34f).coerceIn(0f, 1f)
+    // 加號：淡出＋輕微縮細，唔旋轉（舊版轉 90 度真機 + 號斜晒）
     val plusAlpha = (1f - pClamped / 0.4f).coerceIn(0f, 1f)
 
     // FAB 圓心相對面板底邊／右邊嘅距離（dp）：
@@ -5292,6 +5304,12 @@ private fun AnimatedKeyboardLayer(
                     start = 16.dp
                 )
                 .onGloballyPositioned { panelPosRoot = it.positionInRoot() }
+                .onSizeChanged {
+                    if (it.width > 0) panelSizeDp = androidx.compose.ui.geometry.Size(
+                        with(panelDensity) { it.width.toDp().value },
+                        with(panelDensity) { it.height.toDp().value }
+                    )
+                }
                 .graphicsLayer {
                     val w = size.width
                     val h = size.height
@@ -5329,7 +5347,7 @@ private fun AnimatedKeyboardLayer(
                     // 單一柔和陰影，展開途中隨進度加深
                     .shadow(
                         elevation = (6f + pClamped * 8f).dp,
-                        shape = RoundedCornerShape(34.dp),
+                        shape = RoundedCornerShape(cornerDp.dp), // ★ 73.88 陰影跟形狀，唔好方角影
                         clip = false,
                         ambientColor = Color.Black.copy(alpha = 0.10f),
                         spotColor = Color.Black.copy(alpha = 0.16f)
@@ -5367,7 +5385,7 @@ private fun AnimatedKeyboardLayer(
                                 listOf(
                                     Color.White.copy(alpha = 0.72f * fabColorAlpha),
                                     Color.White.copy(alpha = 0.52f * fabColorAlpha),
-                                    Color(0xFFE9EEF8).copy(alpha = 0.42f * fabColorAlpha)
+                                    Color(0xFFFFF1DA).copy(alpha = 0.42f * fabColorAlpha) // ★ 73.88 暖白，唔好冷藍邊
                                 )
                             )
                         )
@@ -5405,7 +5423,6 @@ private fun AnimatedKeyboardLayer(
                     .size(24.dp)
                     .graphicsLayer {
                         alpha = plusAlpha
-                        rotationZ = pClamped * 90f
                         val s = 1f - 0.25f * pClamped
                         scaleX = s
                         scaleY = s
