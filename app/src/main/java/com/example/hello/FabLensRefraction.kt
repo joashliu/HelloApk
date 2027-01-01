@@ -1,145 +1,86 @@
 package com.example.hello
 
 import android.graphics.RuntimeShader
-import android.graphics.RenderEffect as AndroidRenderEffect
 import android.util.Log
 import androidx.annotation.RequiresApi
-import androidx.compose.ui.graphics.RenderEffect
-import androidx.compose.ui.graphics.asComposeRenderEffect
 
 /**
- * FAB 透鏡邊緣折射（API33+ AGSL）。
+ * FAB 凸透鏡折射（73.91 架構重做）。
  *
- * 設計重點（73.85 修正）：
- * - 中央 [edgeStart] 以內完全恆等於原畫面（唔變形、唔色散），保留清晰透視。
- * - 外圍帶用「凸透鏡放大」徑向映射：取樣半徑向中心收縮，令背景線條/文字喺邊緣向外拉伸，
- *   而唔係只係成塊圖平移；再疊加沿法線嘅微彎曲。
- * - RGB 色散只喺邊緣帶增強，且按密度換成實際 px，避免固定 1.8px 喺高密度機幾乎睇唔到。
- * - 另外保留好克制嘅物理邊緣輪廓（迎光面微亮、背光面微暗），令淨色背景都有鏡片邊；
- *   但主要效果係真實 UV 取樣位移，唔係純 Fresnel/色散弧裝飾。
+ * 前三版（73.88–73.90）失敗根因：用 Haze 0.6.2 hazeChild 做「背景取樣」，
+ * 但 Haze 係模糊庫——blurRadius=0 + tint=Transparent 時 hazeChild 實際
+ * 幾乎唔畫嘢，AGSL 扭曲嘅係透明像素，真機見到嘅 -55.0 只係透鏡後面
+ * 真背景直通，零變形。調 mag/bend/modifier 次序都救唔到，因為取樣
+ * 來源根本係空。
  *
- * 參數全部由 [computeFabLensParams] 按 56dp 實際 px 與密度校準，純函式部分可單測。
- * 無 API33／shader 編譯失敗時回傳 null，由呼叫端降級到清晰冷白漸層（非灰磨砂）。
+ * 73.91 改用導航藥丸已驗證嘅同一架構：頁面內容錄入 GraphicsLayer
+ * （navBlurLayer，FAB 喺錄影範圍外），FAB 喺自己圓形 clip 入面
+ * drawLayer 嗰份錄影，layer.renderEffect 掛呢個 AGSL，shader 以
+ * FAB 圓心（layer 座標）做徑向折射取樣。取樣到嘅係未模糊原內容，
+ * 背後數字/圖標過透鏡邊緣會真彎曲移位。
+ *
+ * 量化（56dp FAB，radius=28dp）：edge=smoothstep(0.15,1,rn)，
+ * 取樣半徑乘 (1-0.52*edge) 再沿法線內彎 bendPx*edge^2。
+ * rn=1（邊緣）：取樣點收縮到 0.48R，位移約 0.52*28+3.5 ≈ 18dp；
+ * rn=0.8：edge≈0.86，位移約 0.45*22.4+2.6 ≈ 12.6dp；
+ * rn=0.5：edge≈0.36，位移約 0.19*14+0.45 ≈ 3.1dp；
+ * 中心 rn<0.15 近乎原樣。唔疊 rim/高光圈，FAB 淨一條外圈描邊。
  */
 data class FabLensParams(
-    /** FAB 直徑（px），shader 用嚟正規化半徑。 */
-    val sizePx: Float,
-    /** 開始出現折射嘅正規化半徑（0..1），中央保留清晰區。 */
-    val edgeStart: Float = 0.15f, // ★ 73.89 真機證實舊版 shader 根本冇套到（modifier 次序錯，見 MainActivity）；今次成塊透鏡折射，中央細區先近乎原樣
-    /** 邊緣最大徑向放大強度（0..1）；取樣半徑乘以 (1 - mag*edge)。 */
-    val mag: Float = 0.52f, // ★ 73.89 邊緣取樣半徑收縮到 0.48R，背後文字/數字過邊要明顯彎曲放大移位
     /** 邊緣最大 RGB 分離（px），按密度校準。 */
     val chromaPx: Float,
     /** 邊緣沿法線額外內彎位移（px），按密度校準。 */
     val bendPx: Float,
-    /** 邊緣明暗輪廓強度（0..1），克制使用。 */
-    val rimStrength: Float = 0f, // ★ 73.89 shader rim 係雙層圈其中一層，拆走；淨留 FAB 外圈描邊
-) {
-    init {
-        require(sizePx > 0f) { "sizePx must be > 0" }
-        require(edgeStart in 0f..1f) { "edgeStart must be in [0,1]" }
-        require(mag in 0f..1f) { "mag must be in [0,1]" }
-        require(chromaPx >= 0f) { "chromaPx must be >= 0" }
-        require(bendPx >= 0f) { "bendPx must be >= 0" }
-        require(rimStrength in 0f..1f) { "rimStrength must be in [0,1]" }
-    }
-}
+)
 
-/**
- * 由 FAB 邏輯尺寸（dp）同設備密度計算 shader 參數。
- * 56dp 直徑下：色散約 1.8dp、內彎約 1.5dp，喺 xxhdpi（density=3）分別約 5.4px/4.5px。
- * 73.87 略為提高，令高對比背景邊緣嘅真實折射更易察覺；色散只跟背景取樣，唔係常駐彩弧。
- */
-fun computeFabLensParams(sizeDp: Float, density: Float): FabLensParams {
+fun computeFabLensParams(density: Float): FabLensParams {
     require(density > 0f) { "density must be > 0" }
-    val d = density
     return FabLensParams(
-        sizePx = sizeDp * d,
-        chromaPx = 1.4f * d, // ★ 73.89 色散跟真取樣走，邊緣高對比先見，唔係固定彩弧
-        bendPx = 3.5f * d, // ★ 73.89 邊緣沿法線再內彎，凸透鏡邊扭曲再明顯啲
+        chromaPx = 1.4f * density,
+        bendPx = 3.5f * density,
     )
 }
 
 /**
- * AGSL：輸入係 Haze 擷取到嘅 FAB 後方畫面。
- * fragCoord 為圖層內實體像素座標，size 為 FAB 直徑 px。
+ * AGSL：content 係錄低嘅頁面內容 GraphicsLayer。
+ * coord / center 都係 layer 座標（px），radius 係 FAB 半徑（px）。
+ * 只喺 FAB 圓形 clip 入面畫，clip 外唔受影響。
  */
-const val FAB_LENS_SHADER = """
-uniform shader inputShader;
-uniform float2 size;
-uniform float edgeStart;
-uniform float mag;
+const val FAB_BACKDROP_SHADER = """
+uniform shader content;
+uniform float2 center;
+uniform float radius;
 uniform float chromaPx;
 uniform float bendPx;
-uniform float rimStrength;
-
-half4 main(float2 fragCoord) {
-    float2 c = size * 0.5;
-    float2 p = fragCoord - c;
+half4 main(float2 coord) {
+    float2 p = coord - center;
     float r = length(p);
-    float radius = max(size.x * 0.5, 1.0);
-    float rn = clamp(r / radius, 0.0, 1.0);
-
-    // 中央清晰區完全不折射，向外平滑增強。
-    float edge = smoothstep(edgeStart, 1.0, rn);
+    float rn = clamp(r / max(radius, 1.0), 0.0, 1.0);
+    float edge = smoothstep(0.15, 1.0, rn);
     float2 n = r > 0.0001 ? p / r : float2(0.0);
-
-    // 凸透鏡放大：邊緣取樣半徑向內收縮，背景線條被向外拉伸；
-    // 再疊一點沿法線嘅內彎，令圓邊有液體鏡片感。
-    float radial = 1.0 - mag * edge;
+    // 凸透鏡放大：邊緣取樣半徑向中心收縮，背景線條向外拉伸彎曲；
+    // 再疊沿法線內彎，邊緣扭曲最強、中心近乎原樣。
+    float radial = 1.0 - 0.52 * edge;
     float bend = bendPx * edge * edge;
-    float2 uv = c + p * radial - n * bend;
-
-    // RGB 色散跟住 edge 增強，只喺外圍帶出現。
+    float2 uv = center + p * radial - n * bend;
     float ca = chromaPx * edge;
-    half4 sR = inputShader.eval(uv + n * ca);
-    half4 sG = inputShader.eval(uv);
-    half4 sB = inputShader.eval(uv - n * ca);
-
     half4 col;
-    col.r = sR.r;
-    col.g = sG.g;
-    col.b = sB.b;
-    col.a = sG.a;
-
-    // ★ 73.90 背景多數近白，扭曲白都係白：取樣後提飽和+對比，
-    // 令背後數字/圖標顏色喺透鏡入面企得住，彎曲移位睇得出；
-    // 唔疊 rim 明暗圈（雙層圈來源之一）。
-    float luma = dot(col.rgb, half3(0.299, 0.587, 0.114));
-    col.rgb = mix(half3(luma), col.rgb, 1.35);
-    col.rgb = (col.rgb - 0.5) * 1.12 + 0.5;
+    col.r = content.eval(uv + n * ca).r;
+    col.g = content.eval(uv).g;
+    col.b = content.eval(uv - n * ca).b;
+    col.a = content.eval(uv).a;
     return col;
 }
 """
 
-/**
- * 建立 FAB 折射 RenderEffect。API33+ 先有 RuntimeShader；
- * 任何編譯/制服設定失敗都回傳 null，由呼叫端走清晰玻璃降級，唔會令 FAB 崩潰。
- */
+/** 建立 FAB backdrop 折射 shader。API33+；失敗回傳 null 走清晰玻璃降級。 */
 @RequiresApi(33)
-fun createFabLensEffect(params: FabLensParams): RenderEffect? =
+fun createFabLensShader(): RuntimeShader? =
     try {
-        val shader = RuntimeShader(FAB_LENS_SHADER)
-        shader.setFloatUniform("size", params.sizePx, params.sizePx)
-        shader.setFloatUniform("edgeStart", params.edgeStart)
-        shader.setFloatUniform("mag", params.mag)
-        shader.setFloatUniform("chromaPx", params.chromaPx)
-        shader.setFloatUniform("bendPx", params.bendPx)
-        shader.setFloatUniform("rimStrength", params.rimStrength)
-        AndroidRenderEffect
-            .createRuntimeShaderEffect(shader, "inputShader")
-            .asComposeRenderEffect()
-            .also {
-                // 73.87：自動記錄實際命中嘅 API/密度/參數，方便日後唔使靠用家手動 log
-                // 都能判斷係咪走咗 AGSL 路徑；只喺建立成功時打一次。
-                Log.i(
-                    "FabLens",
-                    "AGSL refraction active: api=${android.os.Build.VERSION.SDK_INT}, " +
-                        "sizePx=${params.sizePx}, chromaPx=${params.chromaPx}, " +
-                        "bendPx=${params.bendPx}, mag=${params.mag}"
-                )
-            }
+        RuntimeShader(FAB_BACKDROP_SHADER).also {
+            Log.i("FabLens", "backdrop GraphicsLayer refraction active: api=${android.os.Build.VERSION.SDK_INT}")
+        }
     } catch (t: Throwable) {
-        Log.w("FabLens", "refraction effect unavailable, fallback to clear glass", t)
+        Log.w("FabLens", "backdrop shader unavailable, fallback to clear glass", t)
         null
     }

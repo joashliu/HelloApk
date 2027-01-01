@@ -94,10 +94,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.haze
-import dev.chrisbanes.haze.hazeChild
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -3533,18 +3531,26 @@ LaunchedEffect(showKeyboard) {
         WindowInsets.safeDrawing.asPaddingValues()
             .calculateLeftPadding(androidx.compose.ui.platform.LocalLayoutDirection.current) + 16.dp
     } else 0.dp
-    // ★ 73.78 FAB 真折射 PoC：API33+ 用 Haze 只做背景取樣（唔做模糊），
-    // 再由 AGSL RenderEffect 喺邊緣做 UV 折射/色散；API24-32 走清晰玻璃降級。
-    val fabHazeState = remember { HazeState() }
-    // ★ 73.90 根因：Haze source 之前掛喺 root Box，FAB（hazeChild）本身
-    // 喺 source 入面，取樣快照包埋 FAB 自己嘅白面回饋，背景洗到近全白、
-    // 扭曲白底睇唔出。source 只掛內容 Column，FAB 喺 source 外面先係
-    // 正確 backdrop 取樣（同導航欄錄影層分開錄內容同一道理）。
+    // ★ 73.91 FAB 折射架構重做：前三版 Haze hazeChild blurRadius=0
+    // 實際唔畫嘢，shader 扭曲透明像素，真機零變形。改用導航藥丸同一
+    // 架構：內容錄入 navBlurLayer（下面 drawWithContent），FAB 喺錄影
+    // 範圍外，喺自己圓形 clip 入面 drawLayer + AGSL 徑向折射取樣。
+    // fabBackdropFrame 每幀 bump 只失效 FAB draw（讀取點喺 drawBehind），
+    // 令滾動時 backdrop 跟內容更新，唔使等重組；鍵盤開住 FAB 隱藏就停。
+    var fabBackdropFrame by remember { mutableIntStateOf(0) }
+    var fabContentOriginRoot by remember { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(showKeyboard) {
+        if (showKeyboard) return@LaunchedEffect
+        while (true) {
+            androidx.compose.runtime.withFrameNanos { }
+            fabBackdropFrame++
+        }
+    }
     Box(Modifier.fillMaxSize().background(SURFACE_BG)
         .onSizeChanged { rootHeightPx = it.height.toFloat() }) {
 
         // ★ 73.34 還款橫幅全寬（橫屏唔再畀左 padding 同右導航欄收窄）
-        Column(Modifier.fillMaxSize().then(if (Build.VERSION.SDK_INT >= 33) Modifier.haze(fabHazeState) else Modifier)) {
+        Column(Modifier.fillMaxSize()) {
         // ===== 全局最頂到期還錢提示條 =====
         RepaymentReminderBanner(
             info = repaymentReminder,
@@ -3579,17 +3585,17 @@ LaunchedEffect(showKeyboard) {
             Box(
                 modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()
             ) {
-                Box(Modifier.fillMaxSize().drawWithContent {
+                Box(Modifier.fillMaxSize()
+                    .onGloballyPositioned { fabContentOriginRoot = it.positionInRoot() }
+                    .drawWithContent {
                     // 唔好喺 draw 階段寫 state（72.6 navBlurFrame++）：每幀寫入
                     // 會令成版不停失效重組，置頂 Header 快照跟唔切滾動，
                     // 停低嗰陣仲留住推走緊嘅縮入狀態（72.7 真機）。
                     // 切頁即時模糊由上面 LaunchedEffect 逐幀 bump 負責就夠。
-                    // ★ 73.15：橫屏底部模糊帶唔出，navBlurLayer 錄嚟冇用，
-                    // 唔好每幀錄多一層全屏 GraphicsLayer（橫屏闊、GPU 記憶體
-                    // 壓力大，係閃退嫌疑之一）。豎屏照舊錄。
-                    if (!isLandscapeWide) {
-                        navBlurLayer.record { this@drawWithContent.drawContent() }
-                    }
+                    // ★ 73.91：navBlurLayer 同時係 FAB backdrop 錄影層，
+                    // 橫屏 FAB 都要折射，所以兩方向都錄（73.15 曾因 GPU
+                    // 壓力橫屏唔錄；今次只錄一層共用，唔加第二層）。
+                    navBlurLayer.record { this@drawWithContent.drawContent() }
                     drawContent()
                 }) {
 
@@ -3955,7 +3961,9 @@ LaunchedEffect(showKeyboard) {
                 quickInputScrollToFirstTrigger++
             },
             voiceLaunchToken = voiceLaunchToken,
-            hazeState = fabHazeState,
+            backdropLayer = navBlurLayer,
+            backdropOriginProvider = { fabContentOriginRoot },
+            backdropFrameProvider = { fabBackdropFrame },
             keyboardState = keyboardState,
             onKeyboardStateChange = { newState ->
                 if (newState.amountText != keyboardState.amountText) {
@@ -4419,7 +4427,9 @@ private fun BoxScope.KeyboardAndFabLayer(
     onFabTap: () -> Unit,
     onVoiceResult: (note: String, amount: Double?) -> Unit = { _, _ -> },
     voiceLaunchToken: Int = 0,
-    hazeState: HazeState = remember { HazeState() },
+    backdropLayer: GraphicsLayer? = null,
+    backdropOriginProvider: () -> Offset = { Offset.Zero },
+    backdropFrameProvider: () -> Int = { 0 },
     keyboardState: KeyboardState,
     onKeyboardStateChange: (KeyboardState) -> Unit,
     onKeyboardDismiss: () -> Unit,
@@ -4755,7 +4765,9 @@ private fun BoxScope.KeyboardAndFabLayer(
             onFabTap = onFabTap,
             onVoiceResult = wrappedOnVoiceResult,
             voiceLaunchToken = voiceLaunchToken,
-            hazeState = hazeState,
+            backdropLayer = backdropLayer,
+            backdropOriginProvider = backdropOriginProvider,
+            backdropFrameProvider = backdropFrameProvider,
             modifier = Modifier.align(Alignment.BottomEnd)
         )
 
@@ -4886,7 +4898,9 @@ private fun AnimatedFabLayer(
     onFabTap: () -> Unit,
     onVoiceResult: (note: String, amount: Double?) -> Unit = { _, _ -> },
     voiceLaunchToken: Int = 0,
-    hazeState: HazeState = remember { HazeState() },
+    backdropLayer: GraphicsLayer? = null,
+    backdropOriginProvider: () -> Offset = { Offset.Zero },
+    backdropFrameProvider: () -> Int = { 0 },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -5049,7 +5063,7 @@ private fun AnimatedFabLayer(
         // 不再用固定 px，避免高密度機邊緣位移細到睇唔到。
         val fabDensity = LocalDensity.current.density
         val fabLensParams = remember(fabDensity) {
-            computeFabLensParams(56f, fabDensity)
+            computeFabLensParams(fabDensity)
         }
         // ★ 73.78 FAB 清晰玻璃：API33+ 真背景取樣＋邊緣 AGSL 折射（見層 1），
         // API24-32 用近乎透明漸層＋邊緣光學降級；中央都唔會係灰磨砂圓餅。
@@ -5074,13 +5088,7 @@ private fun AnimatedFabLayer(
                     scaleX = fabPressScale
                     scaleY = fabPressScale
                 }
-                .shadow(
-                    elevation = if (fabPressed) 4.dp else 2.dp, // ★ 73.90 大陰影喺白底形成外白圈感，收細
-                    shape = CircleShape,
-                    clip = false,
-                    ambientColor = Color.Black.copy(alpha = 0.08f),
-                    spotColor = Color.Black.copy(alpha = 0.14f)
-                )
+                // ★ 73.91 FAB 唔加 shadow：陰影喺白底就係第二圈，淨一圈描邊
                 // 玻璃背景、邊緣光學同圖標拆成獨立層，見下方。
                 .combinedClickable(
                     interactionSource = fabInteractionSource,
@@ -5090,62 +5098,81 @@ private fun AnimatedFabLayer(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            val refractionEffect = if (Build.VERSION.SDK_INT >= 33) {
-                remember(fabLensParams) { createFabLensEffect(fabLensParams) }
+            val fabLensShader = if (Build.VERSION.SDK_INT >= 33) {
+                remember { createFabLensShader() }
             } else {
                 null
             }
-            // 層 1：玻璃背景。
-            // API33+ 用 Haze 擷取後方畫面（blurRadius=0、透明 tint，唔係磨砂），
-            // 再由 AGSL RenderEffect 只喺邊緣做折射/色散；中央保持清晰透視。
-            // API24-32 無 AGSL RenderEffect，改用近乎透明嘅冷白漸層，仍唔係灰磨砂。
+            // 層 1：凸透鏡 backdrop。錄低嘅頁面內容（backdropLayer）喺
+            // FAB 圓形 clip 入面以 AGSL 徑向折射畫返出嚟：背後數字/圖標
+            // 過邊緣真彎曲移位（邊緣位移約 18dp，見 FabLensRefraction）。
+            // layer 同導航模糊帶共用：嗰邊畫之前自己 set blur effect，
+            // 呢邊畫完即刻清走 renderEffect，唔互相污染。
+            // API24-32 / shader 失敗：近乎透明漸層降級，唔扮折射。
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .clip(CircleShape)
-                    .then(
-                        if (Build.VERSION.SDK_INT >= 33 && refractionEffect != null) {
-                            // ★ 73.89 根因修正：modifier chain 第一條係最外層。
-                            // 舊寫法 hazeChild 在前、graphicsLayer 在後，renderEffect
-                            // 只套住 graphicsLayer 入面嘅空 Box，Haze 背景喺 layer
-                            // 外面畫，shader 從來冇扭曲過背景——真機邊緣零扭曲、
-                            // 同背景同一平面就係咁嚟。graphicsLayer 必須排喺
-                            // hazeChild 之前，令 Haze 取樣畫入 layer 再過 AGSL。
-                            // noiseFactor 預設 0.15 令成個 FAB 起沙磨砂沖淡背景，
-                            // 一併關到 0，透鏡要清、扭曲要睇得出。
-                            Modifier
-                                .graphicsLayer {
-                                    renderEffect = refractionEffect
-                                    shape = CircleShape
-                                    clip = true
-                                }
-                                .hazeChild(
-                                    state = hazeState,
-                                    shape = CircleShape,
-                                    style = HazeStyle(
-                                        tint = Color.Transparent,
-                                        blurRadius = 0.dp,
-                                        noiseFactor = 0f
-                                    )
-                                )
-                        } else {
-                            Modifier.drawBehind {
-                                val topA = if (fabPressed) 0.26f else 0.16f
-                                val midA = if (fabPressed) 0.13f else 0.06f
-                                val botA = if (fabPressed) 0.18f else 0.11f
-                                drawCircle(
-                                    brush = Brush.verticalGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = topA),
-                                            Color.White.copy(alpha = midA),
-                                            // 73.87：低版本降級都用中性暖金，唔好出冷藍底。
-                                            Color(0xFFE9DDC9).copy(alpha = botA)
-                                        )
+                    .drawBehind {
+                        // 讀 frame：內容滾動/更新時 FAB backdrop 跟住重畫
+                        @Suppress("UNUSED_EXPRESSION") backdropFrameProvider()
+                        val layer = backdropLayer
+                        val fabCenterRoot = FabBoundsState.centerRootState.value
+                        if (Build.VERSION.SDK_INT >= 33 && fabLensShader != null &&
+                            layer != null && fabCenterRoot != null && layer.size.width > 0
+                        ) {
+                            val originRoot = backdropOriginProvider()
+                            val centerInLayer = fabCenterRoot - originRoot
+                            val fabTopLeftRoot = fabCenterRoot -
+                                Offset(size.width / 2f, size.height / 2f)
+                            fabLensShader.setFloatUniform(
+                                "center", centerInLayer.x, centerInLayer.y
+                            )
+                            fabLensShader.setFloatUniform(
+                                "radius", size.minDimension / 2f
+                            )
+                            fabLensShader.setFloatUniform(
+                                "chromaPx", fabLensParams.chromaPx
+                            )
+                            fabLensShader.setFloatUniform(
+                                "bendPx", fabLensParams.bendPx
+                            )
+                            layer.renderEffect =
+                                android.graphics.RenderEffect.createRuntimeShaderEffect(
+                                    fabLensShader, "content"
+                                ).asComposeRenderEffect()
+                            val circle = Path().apply {
+                                addOval(
+                                    androidx.compose.ui.geometry.Rect(
+                                        Offset.Zero, size
                                     )
                                 )
                             }
+                            clipPath(circle) {
+                                withTransform({
+                                    translate(
+                                        originRoot.x - fabTopLeftRoot.x,
+                                        originRoot.y - fabTopLeftRoot.y
+                                    )
+                                }) {
+                                    drawLayer(layer)
+                                }
+                            }
+                            layer.renderEffect = null
+                        } else {
+                            val topA = if (fabPressed) 0.26f else 0.16f
+                            val midA = if (fabPressed) 0.13f else 0.06f
+                            val botA = if (fabPressed) 0.18f else 0.11f
+                            drawCircle(
+                                brush = Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = topA),
+                                        Color.White.copy(alpha = midA),
+                                        Color(0xFFE9DDC9).copy(alpha = botA)
+                                    )
+                                )
+                            )
                         }
-                    )
+                    }
             )
             // 層 2：淨返 FAB 自己一個圈。
             // ★ 73.89 雙層圓圈根因：外圈 border + 兩條 inset 2.2/2.4dp arc +
@@ -5235,8 +5262,6 @@ private fun AnimatedKeyboardLayer(
         (cornerRelax * cornerRelax * (3f - 2f * cornerRelax))
     val cornerDp = (cornerVisualDp / (visualWDp / panelSizeDp.width).coerceAtLeast(0.05f))
         .coerceAtMost(600f)
-    // FAB 玻璃覆蓋層：進度六成前退走
-    val fabColorAlpha = (1f - pClamped / 0.6f).coerceIn(0f, 1f)
     // 鍵盤內容：收細到膠囊形之前先淡走，唔塞喺縮緊形狀入面
     val contentAlpha = ((pClamped - 0.38f) / 0.34f).coerceIn(0f, 1f)
     // 加號：淡出＋輕微縮細，唔旋轉（舊版轉 90 度真機 + 號斜晒）
@@ -5306,7 +5331,7 @@ private fun AnimatedKeyboardLayer(
                     .fillMaxWidth()
                     // 單一柔和陰影，展開途中隨進度加深
                     .shadow(
-                        elevation = (6f + pClamped * 8f).dp,
+                        elevation = (pClamped * 14f).dp, // ★ 73.91 縮到 FAB 大細時零陰影，唔出八角影
                         shape = RoundedCornerShape(cornerDp.dp), // ★ 73.88 陰影跟形狀，唔好方角影
                         clip = false,
                         ambientColor = Color.Black.copy(alpha = 0.10f),
@@ -5335,25 +5360,10 @@ private fun AnimatedKeyboardLayer(
                 )
             }
 
-            // FAB 顏色層：令起點同 FAB 本體一模一樣，之後漸變退走露出面板
-            if (fabColorAlpha > 0.001f) {
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .background(
-                            // ★ 73.90 morph 白層 alpha 0.72 非等比縮放後就係
-                            // 加號周圍嗰塊白色八角形（真機截圖內圈），降到近透明
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = 0.16f * fabColorAlpha),
-                                    Color.White.copy(alpha = 0.08f * fabColorAlpha),
-                                    Color(0xFFFFF1DA).copy(alpha = 0.10f * fabColorAlpha)
-                                )
-                            )
-                        )
-                        // ★ 73.90 morph 層唔畫邊，唔好同 FAB 外圈疊成雙圈
-                )
-            }
+            // ★ 73.91 morph 白色覆蓋層全拆：嗰層 matchParentSize 白漸層
+            // 被面板 RoundedCornerShape(cornerDp) clip 再非等比 scale，
+            // 圓角 x/y 縮放唔同就變成白色八角形（73.90 真機截圖 FAB 入面
+            // 嗰嚿）。起點形狀靠面板本身膠囊圓角，唔再疊任何顏色層。
         }
 
         // 加號：固定喺 FAB 圓心位置，唔跟面板縮放，淡出旋轉消失／收起時漸變返嚟
