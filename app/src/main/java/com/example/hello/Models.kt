@@ -128,6 +128,10 @@ data class KeyboardState(
     val selectAmountOnInput: Boolean = false,
     val currency: String = "HKD",
     val exchangeRateText: String = "0.052",
+    // 使用者本次輸入曾經手動改過匯率；預設值或自動帶入值不會設為 true。
+    val rateManuallyEdited: Boolean = false,
+    // 編輯/複製舊記錄時鎖定該記錄自己的匯率，避免被新增記錄的上次手動值覆蓋。
+    val rateLockedFromRecord: Boolean = false,
     val focusedField: String = "amount"
 )
 
