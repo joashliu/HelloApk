@@ -12189,6 +12189,7 @@ fun SwipeableRecordItem(
     isActiveItem: Boolean = false
 ) {
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
     val bw = 56.dp; val bh = 44.dp; val gap = 6.dp
     val bwPx = remember(density) { with(density) { bw.toPx() } }
     val edgePx = remember(density) { with(density) { 8.dp.toPx() } }
@@ -12297,11 +12298,17 @@ fun SwipeableRecordItem(
             .pointerInput("longPress_${record.id}", onLongPressOverride) {
                 if (onLongPressOverride != null) {
                     detectTapGestures(
-                        onLongPress = { onLongPressOverride.invoke(latestRecord) }
+                        onLongPress = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLongPressOverride.invoke(latestRecord)
+                        }
                     )
                 } else {
                     detectDragGesturesAfterLongPress(
                         onDragStart = { localOffset ->
+                            // 長按門檻完成後、pie 開始展開先給一次確認震動；
+                            // onDragCancel/onDragEnd 不會經過這裡，未達門檻也不會觸發。
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             // ★ 73.25 用 localToRoot 絕對座標（計埋 scale／偏移），
                             // 唔用 boundsInRoot.topLeft＋local 估算
                             val rootOffset = layoutCoordsHolder[0]?.localToRoot(localOffset)
