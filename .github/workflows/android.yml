@@ -46,7 +46,8 @@ jobs:
         run: |
           gradle testDebugUnitTest \
             --tests "com.example.hello.ExchangeRateMemoryTest" \
-            --tests "com.example.hello.DateSectionLayoutTest"
+            --tests "com.example.hello.DateSectionLayoutTest" \
+            --tests "com.example.hello.FilterDeckExpansionTest"
 
       - name: Build debug APK
         env:

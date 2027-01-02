@@ -104,3 +104,43 @@ object FilterDeckStateMachine {
         gapPx: Float,
     ): Float = headerBottomRelativeToRootPx + gapPx
 }
+
+/**
+ * 篩選區頂部觸發列與網格收合的幾何規則。
+ *
+ * 類別／日期 trigger 固定由真實頂部 Row 左右排列；網格只在各自 trigger 下方展開，
+ * 滾動收合時網格高度跟手縮為 0。這樣日期 trigger 不會沿用舊版絕對座標停在時間軸、
+ * 圖表或日期分組 Header 上。
+ */
+object FilterDeckGeometry {
+    fun triggerWidthDp(totalWidthDp: Float, gapDp: Float): Float =
+        (totalWidthDp - gapDp) / 2f
+
+    fun triggerRightXpx(leftXpx: Float, triggerWidthPx: Float, gapPx: Float): Float =
+        leftXpx + triggerWidthPx + gapPx
+
+    fun gridShellHeightScale(
+        manualExpandProgress: Float,
+        scrollCollapseProgress: Float,
+    ): Float =
+        manualExpandProgress.coerceIn(0f, 1f) *
+            (1f - scrollCollapseProgress.coerceIn(0f, 1f))
+
+    fun gridShellHeightPx(
+        naturalHeightPx: Float,
+        manualExpandProgress: Float,
+        scrollCollapseProgress: Float,
+    ): Float =
+        naturalHeightPx.coerceAtLeast(0f) *
+            gridShellHeightScale(manualExpandProgress, scrollCollapseProgress)
+
+    /**
+     * 日期分組 Header 必須位於整個篩選 deck 底部再加統一間距；
+     * 頂部 trigger 自身底邊不得越過 deck 底部。
+     */
+    fun dateHeaderTopPx(filterDeckBottomPx: Float, gapPx: Float): Float =
+        filterDeckBottomPx + gapPx
+
+    fun triggerBottomPx(triggerTopPx: Float, triggerHeightPx: Float): Float =
+        triggerTopPx + triggerHeightPx
+}
