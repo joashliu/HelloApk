@@ -172,6 +172,61 @@ class FilterDeckExpansionTest {
     }
 
     @Test
+    fun topTriggersShareSameRowAndDateHeaderStaysBelowDeck() {
+        val availableWidthDp = 390f
+        val gapDp = 6f
+        val triggerWidth = FilterDeckGeometry.triggerWidthDp(availableWidthDp, gapDp)
+        assertEquals(192f, triggerWidth, 0.01f)
+
+        val leftX = 16f
+        val triggerWidthPx = triggerWidth * 3f // 測試用密度 3
+        val gapPx = gapDp * 3f
+        val dateX = FilterDeckGeometry.triggerRightXpx(leftX, triggerWidthPx, gapPx)
+        assertEquals(16f + triggerWidthPx + gapPx, dateX, 0.01f)
+
+        val triggerTop = 100f
+        val triggerHeight = 34f * 3f
+        val triggerBottom = FilterDeckGeometry.triggerBottomPx(triggerTop, triggerHeight)
+        val filterDeckBottom = triggerBottom
+        val dateHeaderTop = FilterDeckGeometry.dateHeaderTopPx(filterDeckBottom, 10f * 3f)
+
+        assertTrue(dateHeaderTop > triggerBottom)
+        assertEquals(triggerBottom + 30f, dateHeaderTop, 0.01f)
+    }
+
+    @Test
+    fun optionGridsShrinkWithManualAnimationAndScrollCollapse() {
+        val naturalGridPx = 300f
+
+        assertEquals(
+            300f,
+            FilterDeckGeometry.gridShellHeightPx(naturalGridPx, 1f, 0f),
+            0.01f
+        )
+        assertEquals(
+            150f,
+            FilterDeckGeometry.gridShellHeightPx(naturalGridPx, 1f, 0.5f),
+            0.01f
+        )
+        assertEquals(
+            0f,
+            FilterDeckGeometry.gridShellHeightPx(naturalGridPx, 1f, 1f),
+            0.01f
+        )
+        assertEquals(
+            0f,
+            FilterDeckGeometry.gridShellHeightPx(naturalGridPx, 0f, 0f),
+            0.01f
+        )
+        // 快速 fling／未到頂不應由 velocity 改變高度；滾動進度為 0 時網格保持原高。
+        assertEquals(
+            300f,
+            FilterDeckGeometry.gridShellHeightPx(naturalGridPx, 1f, 0f),
+            0.01f
+        )
+    }
+
+    @Test
     fun pinGeometryUsesSameGapForBandAndContentPadding() {
         val headerBottom = 320f
         val gap = 30f
