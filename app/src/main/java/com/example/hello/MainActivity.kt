@@ -9727,17 +9727,16 @@ private fun DeckOptionGrid(
             ) {
                 content()
             }
-        },
-        measure = { measurable, constraints ->
-            val placeable = measurable.measure(
-                constraints.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
-            )
-            val heightPx = (placeable.height * progress).toInt().coerceAtLeast(0)
-            layout(constraints.maxWidth, heightPx) {
-                placeable.placeRelative(0, 0)
-            }
         }
-    )
+    ) { measurable, constraints ->
+        val placeable = measurable.measure(
+            constraints.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
+        )
+        val heightPx = (placeable.height * progress).toInt().coerceAtLeast(0)
+        layout(constraints.maxWidth, heightPx) {
+            placeable.placeRelative(0, 0)
+        }
+    }
 }
 
 @Composable
