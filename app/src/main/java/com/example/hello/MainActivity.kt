@@ -9713,28 +9713,28 @@ private fun DeckOptionGrid(
     content: @Composable () -> Unit
 ) {
     val progress = expandProgress.coerceIn(0f, 1f)
-    Layout(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clipToBounds()
-            .graphicsLayer { alpha = progress },
-        content = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (hasContent) Modifier.padding(top = 8.dp) else Modifier)
-                    .onSizeChanged { onNaturalHeightChanged(it.height.toFloat()) }
-            ) {
-                content()
+            .graphicsLayer { alpha = progress }
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(
+                    constraints.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
+                )
+                val heightPx = (placeable.height * progress).toInt().coerceAtLeast(0)
+                layout(constraints.maxWidth, heightPx) {
+                    placeable.placeRelative(0, 0)
+                }
             }
-        }
-    ) { measurable, constraints ->
-        val placeable = measurable.measure(
-            constraints.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
-        )
-        val heightPx = (placeable.height * progress).toInt().coerceAtLeast(0)
-        layout(constraints.maxWidth, heightPx) {
-            placeable.placeRelative(0, 0)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (hasContent) Modifier.padding(top = 8.dp) else Modifier)
+                .onSizeChanged { onNaturalHeightChanged(it.height.toFloat()) }
+        ) {
+            content()
         }
     }
 }
