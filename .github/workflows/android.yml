@@ -42,8 +42,11 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Run exchange-rate memory unit tests
-        run: gradle testDebugUnitTest --tests "com.example.hello.ExchangeRateMemoryTest"
+      - name: Run focused unit tests
+        run: |
+          gradle testDebugUnitTest \
+            --tests "com.example.hello.ExchangeRateMemoryTest" \
+            --tests "com.example.hello.DateSectionLayoutTest"
 
       - name: Build debug APK
         env:
@@ -84,16 +87,16 @@ jobs:
             GRADLE_FILE="app/build.gradle"
           fi
           echo "搵到嘅 Gradle 檔案: $GRADLE_FILE"
-          
+
           # 使用正則表達式提取版本號，兼容有無引號、有無空格
           VERSION_NAME=$(grep -oP 'versionName\s*=\s*"?\K[^"]+' "$GRADLE_FILE" | head -n 1)
-          
+
           # 如果抽唔到版本號，直接報錯停止 Workflow，避免發布錯誤的 v
           if [ -z "$VERSION_NAME" ]; then
             echo "❌ 錯誤: 無法從 $GRADLE_FILE 提取 versionName"
             exit 1
           fi
-          
+
           echo "✅ 成功提取版本號: $VERSION_NAME"
           echo "VERSION_NAME=$VERSION_NAME" >> $GITHUB_OUTPUT
 
