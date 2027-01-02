@@ -6746,29 +6746,34 @@ fun LedgerContent(
         }
     }
 
-    // 關閉日期卡本身嘅 fadeIn/fadeOut，徹底消除進出篩選模式時嘅漸變閃動
-    val listPlacementSpec = if (isModeSwitching) null else spring<androidx.compose.ui.unit.IntOffset>(0.9f, 350f)
+    // 關閉日期卡本身嘅 fadeIn/fadeOut，徹底消除進出篩選模式時嘅漸變閃動。
+    // 快速 fling/回收時亦關閉 placement spring：否則舊位置動畫可能令日期 Header
+    // 同所屬項目群短暫分離或疊蓋。真正新增/刪除仍由項目級動畫處理。
+    val listPlacementSpec = if (
+        isModeSwitching || listState.isScrollInProgress
+    ) {
+        null
+    } else {
+        spring<androidx.compose.ui.unit.IntOffset>(0.9f, 350f)
+    }
 
     val currentYear = remember { getTimestampMeta(System.currentTimeMillis()).year }
 
 
     // 日期 Header 撳落去彈現代日期選擇器，跳去嗰日（冇記錄就跳最近嗰日）
     var dateJumpInitialKey by remember { mutableStateOf<String?>(null) }
-    val headerIndexByDate: Map<String, Int> = remember(displayGroups, dayStats) {
-        val map = HashMap<String, Int>()
-        var idx = 2 // weekly_chart + magic_top_anchor
-        var prevYear: Int? = null
-        for ((dateKey, _) in displayGroups) {
+    val headerIndexByDate: Map<String, Int> = remember(displayGroups, dayStats, currentYear) {
+        val visibleDateKeys = displayGroups.mapNotNull { (dateKey, _) ->
             val stat = dayStats[dateKey]
-            if (stat != null && stat.isGroupDeleting) continue
-            val y = dateKey.substringBefore("-").toIntOrNull()
-            val showDivider = y != null && ((prevYear == null && y != currentYear) || (prevYear != null && y != prevYear))
-            if (showDivider) idx++
-            if (y != null) prevYear = y
-            map[dateKey] = idx
-            idx += 3 // header + group + spacer
+            if (stat != null && stat.isGroupDeleting) null else dateKey
         }
-        map
+        // Header、項目群同底部間距已合併為單一 date section，每個日期只佔一個 lazy item；
+        // 年份分隔線仍係獨立 item，由純邏輯統一計算索引。
+        DateSectionLayout.sectionIndices(
+            dateKeys = visibleDateKeys,
+            initialIndex = 2,
+            currentYear = currentYear,
+        )
     }
     if (dateJumpInitialKey != null) {
         val initialKey = dateJumpInitialKey!!
@@ -6956,6 +6961,9 @@ fun LedgerContent(
     // 置頂 Header 跟住滾入 TopStats）；篩選頁 pin 喺成個 header 底（篩選區下面）
     var listTopInRoot by remember { mutableFloatStateOf(0f) }
     var listViewportTopInRoot by remember { mutableFloatStateOf(0f) }
+    // 列表視口正常佈局後可以位於 root y=0（為咗伸到狀態欄後面），
+    // 所以唔可以用座標係 0 判斷未初始化；要用首次 global position 回調。
+    var listGeometryReady by remember { mutableStateOf(false) }
     var headerTopInRoot by remember { mutableFloatStateOf(0f) }
     var headerHeightPx by remember { mutableFloatStateOf(0f) }
     var topStatsBottomInRoot by remember { mutableFloatStateOf(0f) }
@@ -6971,9 +6979,17 @@ fun LedgerContent(
             val info = listState.layoutInfo
             val visible = info.visibleItemsInfo
             if (visible.isEmpty() || headerEntries.isEmpty()) return@derivedStateOf null
-            if (listViewportTopInRoot == 0f && rootTopInRoot == 0f) return@derivedStateOf null
+            if (!DateSectionLayout.canResolvePinnedBand(
+                    listGeometryReady = listGeometryReady,
+                    isFilterMode = filterMode,
+                    isLandscape = isLandscapeLedger,
+                    headerHeightPx = headerHeightPx,
+                    topStatsBottomInRoot = topStatsBottomInRoot,
+                )
+            ) {
+                return@derivedStateOf null
+            }
             val pinRootY = if (filterMode) {
-                if (headerHeightPx <= 0f) return@derivedStateOf null
                 // ★ 73.29 橫屏篩選：列表 contentPadding 頂 = header 底+8dp，
                 // 篩選區收起時 pin 線同 Header 一齊上移，Header 永遠差 8dp
                 // 到唔到 pin 線、唔識凍結俾裁走。判斷線加返 8dp，Header
@@ -6987,7 +7003,6 @@ fun LedgerContent(
                 // 會令置頂 Header 消失。快速輸入收起／展開都停同一位。
                 rootTopInRoot + with(density) { topInsetDp.toPx() + 3.dp.toPx() }
             } else {
-                if (topStatsBottomInRoot <= 0f) return@derivedStateOf null
                 topStatsBottomInRoot + with(density) { 3.dp.toPx() }
             }
             val firstIdx = visible.first().index
@@ -7053,31 +7068,36 @@ fun LedgerContent(
                 }
                 if (groupYear != null) prevVisibleYear = groupYear
 
-                item(key = "header_$dateKey", contentType = "day_header") {
-                    // 置頂模糊由列表外 overlay 負責（避免遞迴繪製閃退），呢度係跟列表郁嘅普通 Header
-                    // 置頂緊嗰日嘅真 Header 隱藏：唔准清晰重影透出 overlay／模糊副本，永遠得一個
-                    Box(
-                        modifier = Modifier.fillMaxWidth().height(60.dp)
-                            // 直接讀 pinnedState（draw phase），唔經多一層 derived，避免隱藏慢一拍重影
-                            .graphicsLayer {
-                                alpha = LayerMath.realHeaderAlphaByIndex(
-                                    headerIndexByDate[dateKey], pinnedState?.index
-                                )
-                            }
-                            .background(SURFACE_BG)
+                item(key = "date_section_$dateKey", contentType = "date_section") {
+                    // Header、該日項目群同底部間距必須係同一個 Lazy section：
+                    // 快速 fling 回收/預取或資料插入時，Header 同內容先唔會各自位移、
+                    // 分離或互相疊蓋。section 級 placement 動畫只喺靜止/模式切換穩定時先容許。
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateItem(
+                                fadeInSpec = null,
+                                fadeOutSpec = null,
+                                placementSpec = listPlacementSpec
+                            )
                     ) {
-                        DayHeader(dateKey = dateKey, income = stat.income, expense = stat.expense, listState = listState, onClick = { dateJumpInitialKey = dateKey })
-                    }
-                }
-                item(key = "group_$dateKey", contentType = "day_group") {
-                    Box(
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = null,
-                            fadeOutSpec = null,
-                            placementSpec = listPlacementSpec
-                        )
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(34.dp)).background(SURFACE_CARD)) { // ★ 73.34 項目卡大圓角
+                        // 置頂模糊由列表外 overlay 負責（避免遞迴繪製閃退），呢度係跟列表郁嘅普通 Header
+                        // 置頂緊嗰日嘅真 Header 隱藏：唔准清晰重影透出 overlay／模糊副本，永遠得一個
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(60.dp)
+                                // 直接讀 pinnedState（draw phase），唔經多一層 derived，避免隱藏慢一拍重影
+                                .graphicsLayer {
+                                    alpha = LayerMath.realHeaderAlphaByIndex(
+                                        headerIndexByDate[dateKey], pinnedState?.index
+                                    )
+                                }
+                                .background(SURFACE_BG)
+                        ) {
+                            DayHeader(dateKey = dateKey, income = stat.income, expense = stat.expense, listState = listState, onClick = { dateJumpInitialKey = dateKey })
+                        }
+                        // 頂部 10dp 係日期 Header 底到首張記錄卡嘅淨距；底部保留 4dp，
+                        // 再由 section 末尾 10dp spacer 處理日期群組之間距。
+                        Column(modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp).clip(RoundedCornerShape(34.dp)).background(SURFACE_CARD)) { // ★ 73.34 項目卡大圓角
                             val activeCount = if (deletingIds.isEmpty()) dayRecords.size else dayRecords.count { it.id !in deletingIds }
                             var renderedVisibleIdx = 0
                             for (r in dayRecords) {
@@ -7095,18 +7115,11 @@ fun LedgerContent(
                                 }
                             }
                         }
+                        Spacer(
+                            modifier = Modifier
+                                .height(10.dp)
+                        )
                     }
-                }
-                item(key = "spacer_$dateKey", contentType = "day_spacer") {
-                    Spacer(
-                        modifier = Modifier
-                            .height(10.dp)
-                            .animateItem(
-                                fadeInSpec = null,
-                                fadeOutSpec = null,
-                                placementSpec = listPlacementSpec
-                            )
-                    )
                 }
             }
         }
@@ -8138,7 +8151,10 @@ fun LedgerContent(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize()
-                            .onGloballyPositioned { listViewportTopInRoot = it.positionInRoot().y }
+                            .onGloballyPositioned {
+                                listViewportTopInRoot = it.positionInRoot().y
+                                listGeometryReady = true
+                            }
                             .drawWithContent {
                             // 73.8：模糊副本先墊實 SURFACE_BG，避免卡片之間嘅透明罅位
                             // 經 Gaussian Blur 稀釋邊緣透明度、令後面清晰項目透出
